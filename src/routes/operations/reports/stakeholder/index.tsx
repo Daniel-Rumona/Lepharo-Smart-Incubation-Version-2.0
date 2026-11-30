@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import DepartmentReportExport from '@/components/reports/DepartmentReportExport'
 import {
     Layout,
     Row,
@@ -6,13 +7,13 @@ import {
     Card,
     Space,
     Typography,
-    DatePicker,
     Select,
     Button,
     message
 } from 'antd'
 import { FilterOutlined, ReloadOutlined } from '@ant-design/icons'
 import dayjs, { Dayjs } from 'dayjs'
+import { currentMonthRange, setDashboardDateRange, useDashboardDateRange } from '@/lib/useDashboardDateRange'
 import {
     collection,
     onSnapshot,
@@ -37,7 +38,6 @@ Highcharts.setOptions({
 })
 
 const { Title, Text } = Typography
-const { RangePicker } = DatePicker
 const { Option } = Select
 
 type StakeholderType =
@@ -115,10 +115,16 @@ export const StakeholderEngagementAnalytics: React.FC = () => {
     const [engagements, setEngagements] = useState<Engagement[]>([])
 
     // Filters
-    const [dateRange, setDateRange] = useState<[Dayjs, Dayjs]>([
-        dayjs().startOf('month'),
-        dayjs().endOf('month')
-    ])
+    // The reporting window comes from the period control in the top bar.
+    // "All time" runs from the earliest engagement to today, since the daily
+    // charts below need real bounds.
+    const { range: dashboardRange } = useDashboardDateRange()
+    const dateRange = useMemo<[Dayjs, Dayjs]>(() => {
+        if (dashboardRange) return dashboardRange
+        const times = engagements.map(e => (e.date as any)?.toDate?.()?.getTime?.()).filter((t): t is number => Number.isFinite(t))
+        const earliest = times.length ? dayjs(Math.min(...times)) : dayjs().startOf('month')
+        return [earliest.startOf('day'), dayjs().endOf('day')]
+    }, [dashboardRange, engagements])
     const [typeFilter, setTypeFilter] = useState<StakeholderType | 'All'>('All')
     const [modeFilter, setModeFilter] = useState<EngagementMode | 'All'>('All')
     const [stakeholderFilter, setStakeholderFilter] = useState<string | 'All'>(
@@ -295,7 +301,7 @@ export const StakeholderEngagementAnalytics: React.FC = () => {
     const onModeSliceClick = (mode: EngagementMode) => setModeFilter(mode)
     const onStakeholderBarClick = (name: string) => setStakeholderFilter(name)
     const resetFilters = () => {
-        setDateRange([dayjs().startOf('month'), dayjs().endOf('month')])
+        setDashboardDateRange(currentMonthRange())
         setTypeFilter('All')
         setModeFilter('All')
         setStakeholderFilter('All')
@@ -336,11 +342,7 @@ export const StakeholderEngagementAnalytics: React.FC = () => {
                         <Text strong>Filters</Text>
                     </Space>
 
-                    <RangePicker
-                        value={dateRange}
-                        onChange={v => v && setDateRange(v as [Dayjs, Dayjs])}
-                        allowClear={false}
-                    />
+                    <DepartmentReportExport range={dateRange} />
 
                     <Select
                         value={typeFilter}

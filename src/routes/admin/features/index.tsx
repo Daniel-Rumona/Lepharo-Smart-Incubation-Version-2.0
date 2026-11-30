@@ -1928,7 +1928,8 @@ const FeatureGovernancePage: React.FC = () => {
           branches: Object.fromEntries(branches.map((b) => [b.id, b.name])),
         },
         exportMeetings,
-        reportRange
+        reportRange,
+        schedules
       );
       message.success("PowerPoint generated");
     } catch (error) {

@@ -214,6 +214,7 @@ const InterventionsRequests = lazy(() => import("./routes/operations/requests"))
 const InterventionsTrackingView = lazy(() => import("./routes/incubatee/interventions"));
 const InvoicesView = lazy(() => import("./routes/operations/inhouse/verifications"));
 const JobsManagementPage = lazy(() => import("./routes/coordinator/interventions/hse/JobManagement"));
+const IncidentManagementPage = lazy(() => import("./routes/coordinator/interventions/hse/incidents"));
 const KPIManager = lazy(() => import("./routes/kpis"));
 const KPITrackerView = lazy(() => import("./routes/kpis/KPITrackerView"));
 const LandingPage = lazy(() => import("./routes/landing"));
@@ -809,6 +810,10 @@ const App = () => {
                                                         <Route
                                                             path="metrics/jobs"
                                                             element={<JobsManagementPage />}
+                                                        />
+                                                        <Route
+                                                            path="metrics/incidents"
+                                                            element={<IncidentManagementPage />}
                                                         />
                                                         <Route path="calendar" element={<MyCalendarPage />} />
                                                         <Route path="timesheet" element={<ClockinPage />} />

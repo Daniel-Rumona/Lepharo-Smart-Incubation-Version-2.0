@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import DepartmentReportExport from '@/components/reports/DepartmentReportExport'
+import { useDashboardDateRange } from '@/lib/useDashboardDateRange'
 import {
     Row,
     Col,
@@ -226,6 +228,13 @@ const HRMReportsPage: React.FC = () => {
     const [users, setUsers] = useState<UserDoc[]>([])
     const [sheets, setSheets] = useState<Timesheet[]>([])
     const [leaves, setLeaves] = useState<Leave[]>([])
+    // The department report export follows the top bar period ("All time" = up to today);
+    // the charts here keep their own fixed windows.
+    const { range: dashboardRange } = useDashboardDateRange()
+    const reportRange = useMemo(
+        () => dashboardRange ?? ([dayjs('2000-01-01').startOf('day'), dayjs().endOf('day')] as [ReturnType<typeof dayjs>, ReturnType<typeof dayjs>]),
+        [dashboardRange]
+    )
 
     const load = async () => {
         setLoading(true)
@@ -564,6 +573,9 @@ const HRMReportsPage: React.FC = () => {
 
     return (
         <div style={{ padding: '5px 24px' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end', marginBottom: 16 }}>
+                <DepartmentReportExport range={reportRange} />
+            </div>
             <Row gutter={[16, 16]}>
                 <Col xs={24} lg={12}>
                     <ChartCard title='Worked Hours (Last 30 Days)' options={hoursLine} />

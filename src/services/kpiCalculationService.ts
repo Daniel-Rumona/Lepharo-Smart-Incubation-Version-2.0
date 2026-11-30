@@ -212,7 +212,31 @@ export async function computeKpi(params: ComputeParams): Promise<ComputeResult> 
 
 /* ================= FETCH HELPERS ================= */
 
-async function fetchInterventions(programId?: string | null, isAllPrograms?: boolean) {
+// A report computes many KPIs at once, and each would otherwise read the same
+// whole collection again. withKpiDataCache shares one read per collection and
+// programme for the duration of fn; outside it every call reads fresh data.
+let dataCache: Map<string, Promise<any>> | null = null
+
+export async function withKpiDataCache<T>(fn: () => Promise<T>): Promise<T> {
+  const outer = dataCache
+  dataCache = outer || new Map()
+  try {
+    return await fn()
+  } finally {
+    dataCache = outer
+  }
+}
+
+const cached = <T,>(key: string, load: () => Promise<T>): Promise<T> => {
+  if (!dataCache) return load()
+  if (!dataCache.has(key)) dataCache.set(key, load())
+  return dataCache.get(key)!
+}
+
+const scopeKey = (programId?: string | null, isAllPrograms?: boolean) => (!isAllPrograms && programId ? programId : 'all')
+
+function fetchInterventions(programId?: string | null, isAllPrograms?: boolean) {
+  return cached('assignedInterventions:' + scopeKey(programId, isAllPrograms), async () => {
   const reference = collection(db, 'assignedInterventions')
   const qRef = !isAllPrograms && programId
     ? query(reference, where('programId', '==', programId))
@@ -220,9 +244,11 @@ async function fetchInterventions(programId?: string | null, isAllPrograms?: boo
 
   const snap = await getDocs(qRef)
   return snap.docs.map(d => ({ id: d.id, ...d.data() }))
+  })
 }
 
-async function fetchApplications(programId?: string | null, isAllPrograms?: boolean) {
+function fetchApplications(programId?: string | null, isAllPrograms?: boolean) {
+  return cached('applications:' + scopeKey(programId, isAllPrograms), async () => {
   const reference = collection(db, 'applications')
   const qRef = !isAllPrograms && programId
     ? query(reference, where('programId', '==', programId))
@@ -230,9 +256,11 @@ async function fetchApplications(programId?: string | null, isAllPrograms?: bool
 
   const snap = await getDocs(qRef)
   return snap.docs.map(d => ({ id: d.id, ...d.data() }))
+  })
 }
 
-async function fetchMetrics(programId?: string | null, isAllPrograms?: boolean) {
+function fetchMetrics(programId?: string | null, isAllPrograms?: boolean) {
+  return cached('participantMonthlyMetrics:' + scopeKey(programId, isAllPrograms), async () => {
   const reference = collection(db, 'participantMonthlyMetrics')
   const qRef = !isAllPrograms && programId
     ? query(reference, where('programId', '==', programId))
@@ -240,6 +268,7 @@ async function fetchMetrics(programId?: string | null, isAllPrograms?: boolean) 
 
   const snap = await getDocs(qRef)
   return snap.docs.map(d => ({ id: d.id, ...d.data() }))
+  })
 }
 
 /* ================= JOBS ================= */
@@ -257,8 +286,8 @@ async function computeJobsKpi(params: ComputeParams): Promise<ComputeResult> {
   const scope = !isAllPrograms && programId ? programId : null
 
   const [contracts, { baselines }] = await Promise.all([
-    loadJobContracts(scope),
-    loadJobsBaselines(scope)
+    cached('jobContracts:' + (scope || 'all'), () => loadJobContracts(scope)),
+    cached('jobsBaselines:' + (scope || 'all'), () => loadJobsBaselines(scope))
   ])
 
   const filters = kpi.filters || []

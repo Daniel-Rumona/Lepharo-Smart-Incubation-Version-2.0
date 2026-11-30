@@ -15,6 +15,7 @@ import { db } from "@/firebase"
 import type { MonthlyReportData, InterventionRow } from "@/utils/monthlyReportDocx"
 import { buildMeProgramDeptCharts } from "@/utils/consolidatedReportCharts"
 import { buildMonthlyInterventionTrackerRows } from "./buildMonthlyInterventionTrackerRows"
+import { departmentHasRole, normalizeDepartmentRoles } from "@/services/departmentRoleLogic"
 
 type BuildParams = {
   programId?: string | null
@@ -43,6 +44,7 @@ type AssignedInterventionDoc = {
   interventionId?: string
 
   status?: string
+  assignmentStatus?: string
   assigneeAcceptanceStatus?: string
   participantAcceptanceStatus?: string
   assigneeCompletionStatus?: string
@@ -55,6 +57,7 @@ type AssignedInterventionDoc = {
   createdAt?: any
   updatedAt?: any
   completedAt?: any
+  dueDate?: any
 }
 
 type ApplicationDoc = {
@@ -104,9 +107,24 @@ function formatPeriodLabel(start: dayjs.Dayjs, end: dayjs.Dayjs, span: number) {
 
 const tsToDate = (v: any): Date | undefined => v?.toDate?.() ?? (v instanceof Date ? v : undefined)
 
+// Dates may be Timestamps, plain {seconds} maps or ISO strings.
+const anyToDate = (v: any): Date | undefined => {
+  const ts = tsToDate(v)
+  if (ts) return ts
+  if (v && typeof v === "object" && Number.isFinite(v.seconds)) return new Date(v.seconds * 1000)
+  if (typeof v === "string" && v.trim()) {
+    const d = dayjs(v)
+    return d.isValid() ? d.toDate() : undefined
+  }
+  return undefined
+}
+
+// The month an intervention belongs to: when it was completed, else when it is
+// due, else when it was assigned. Never updatedAt: any edit (a sync function or
+// a backfill touching every document) moves updatedAt to today, which pulled
+// hundreds of old interventions into the current month.
 function eventDate(ai: AssignedInterventionDoc): Date | undefined {
-  // IMPORTANT: never assume updatedAt exists
-  return tsToDate(ai.updatedAt) || tsToDate(ai.createdAt) || tsToDate(ai.completedAt)
+  return anyToDate(ai.completedAt) || anyToDate(ai.dueDate) || anyToDate(ai.createdAt)
 }
 
 function inPeriod(d: Date | undefined, start: dayjs.Dayjs, end: dayjs.Dayjs) {
@@ -118,7 +136,7 @@ function inPeriod(d: Date | undefined, start: dayjs.Dayjs, end: dayjs.Dayjs) {
 }
 
 function pickDateForRow(d: AssignedInterventionDoc) {
-  const ts = tsToDate(d.completedAt) || tsToDate(d.updatedAt) || tsToDate(d.createdAt)
+  const ts = eventDate(d)
   return ts ? dayjs(ts).format("YYYY-MM-DD") : ""
 }
 
@@ -216,13 +234,30 @@ export async function buildConsolidatedMeProgramReport(
   })
 
 
+  // Names come from every department, matched by id, so work recorded against a
+  // department that isn't flagged as an interventions department (e.g. Training
+  // Academy, ROM) still shows under its own name. Older application plans saved
+  // only the department's name, with no departmentId; those are counted apart
+  // rather than matched on name text.
+  const allDepSnap = await getDocs(collection(db, "departments"))
   const depNameById = new Map<string, string>()
-  for (const d of departments) {
-    const n = (d.name || "").trim()
+  allDepSnap.docs.forEach(d => {
+    const x = d.data() as DocumentData
+    const n = norm(x.name ?? x.title)
     if (n) depNameById.set(d.id, n)
-  }
+  })
   const deptNameFromId = (departmentId?: string) =>
-    depNameById.get(norm(departmentId)) || "Unmapped"
+    norm(departmentId)
+      ? depNameById.get(norm(departmentId)) || "Unknown department"
+      : "No department recorded"
+
+  // M&E (the department holding the "monitoring" role, and its sub-departments)
+  // reviews the work rather than delivering it, so it stays out of the workload.
+  const rolesSnap = await getDoc(doc(db, "systemSettings", "departmentRoles")).catch(() => null)
+  const departmentRoles = normalizeDepartmentRoles(rolesSnap?.data?.())
+  const departmentList = allDepSnap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))
+  const isMonitoringDept = (departmentId?: string) =>
+    !!norm(departmentId) && departmentHasRole(norm(departmentId), "monitoring", departmentRoles, departmentList)
 
   // -----------------------------
   // Required (from applications)
@@ -352,6 +387,8 @@ export async function buildConsolidatedMeProgramReport(
       completedByDept.set(dept, (completedByDept.get(dept) || 0) + 1)
     }
 
+    if (isMonitoringDept(ai.departmentId)) return
+
     if (stRaw === "assigned") {
       workloadAssignedByDept.set(dept, (workloadAssignedByDept.get(dept) || 0) + 1)
       const r = assignedStuckReason(ai)
@@ -393,9 +430,18 @@ const points = deptNames.map(dept => {
     }
   })
 
-  const overallRequired = points.reduce((s, p) => s + p.required, 0)
-  const overallCompleted = points.reduce((s, p) => s + p.completed, 0)
-  const overallPending = Math.max(0, overallRequired - overallCompleted)
+  // Completion status for the period: of the interventions in this period, how
+  // many are backed by evidence or confirmed complete, and how many are not yet.
+  const overallCompleted = assignedInPeriod.filter(hasEvidenceOrCompletion).length
+  const overallPending = assignedInPeriod.length - overallCompleted
+  const overallRequired = assignedInPeriod.length
+
+  // SMEs (by participantId) reached in the period, and those with at least one
+  // intervention backed by evidence.
+  const smesReached = new Set(assignedInPeriod.map(ai => norm(ai.participantId)).filter(Boolean))
+  const smesServiced = new Set(
+    assignedInPeriod.filter(hasEvidenceOrCompletion).map(ai => norm(ai.participantId)).filter(Boolean)
+  )
 
 
   // -----------------------------
@@ -486,7 +532,9 @@ if (participantIds.length) {
       if (!pid) return
 
       participantsByParticipantId.set(pid, {
+        id: pid,
         participantId: pid,
+        beneficiaryName: participant.beneficiaryName || participant.businessName,
         email: participant.email,
         phone:
           participant.phone ||
@@ -510,8 +558,21 @@ const interventionsThisMonth = await buildMonthlyInterventionTrackerRows({
       movAttached: hasEvidenceOrCompletion(ai)
     })),
     deptNameFromId,
-    applicationsByParticipantId
+    applicationsByParticipantId,
+    participantsByParticipantId
   })
+
+  // The SME is identified by participantId; the name copied onto the
+  // assignment is only a fallback (many older assignments carry none).
+  const smeNameFor = (ai: AssignedInterventionDoc) => {
+    const pid = norm(ai.participantId)
+    return (
+      norm(participantsByParticipantId.get(pid)?.beneficiaryName) ||
+      norm(applicationsByParticipantId.get(pid)?.beneficiaryName) ||
+      norm(ai.beneficiaryName) ||
+      "Unknown SMME"
+    )
+  }
 
 
 
@@ -528,7 +589,7 @@ const interventionsThisMonth = await buildMonthlyInterventionTrackerRows({
       const reason =
         st === "assigned" ? assignedStuckReason(ai) : "Work not yet closed"
       return {
-        smmeName: norm(ai.beneficiaryName) || "Unknown SMME",
+        smmeName: smeNameFor(ai),
         contact: norm(ai.participantEmail) || "—",
         stage: reason,
         sector: "—",
@@ -537,6 +598,10 @@ const interventionsThisMonth = await buildMonthlyInterventionTrackerRows({
         date: pickDateForRow(ai) || undefined
       }
     })
+    // Keep each SME's rows together, oldest first.
+    .sort((a, b) =>
+      a.smmeName.localeCompare(b.smmeName) || String(a.date || "").localeCompare(String(b.date || ""))
+    )
 
   const charts = await buildMeProgramDeptCharts({
     periodLabel,
@@ -565,15 +630,18 @@ const interventionsThisMonth = await buildMonthlyInterventionTrackerRows({
 
     executiveSummary:
       `This consolidated report summarises activity for ${programName || "the selected program"} ` +
-      `for ${periodLabel}. It reflects planned vs completed work and period workload, ` +
-      `broken down by department.`,
+      `for ${periodLabel}: interventions completed and outstanding, department workload, ` +
+      `the SMEs reached and the MOV evidence submitted to M&E.`,
 
     charts,
 
     beneficiaryStats: {
-      totalAssigned: interventionsThisMonth.length,
-      servicedThisMonth: interventionsThisMonth.filter(x => x.movAttached).length,
+      // Interventions in the period, with and without evidence.
+      totalAssigned: assignedInPeriod.length,
+      servicedThisMonth: overallCompleted,
       notServiced: engagementsWithoutMOV.length,
+      smesReached: smesReached.size,
+      smesServiced: smesServiced.size,
       notServicedReasons: reasonRows.length ? reasonRows : undefined
     },
 

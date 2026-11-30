@@ -6,6 +6,7 @@ import {
     Typography,
     Badge,
     Button,
+    Checkbox,
     Dropdown,
     Popover,
     message,
@@ -24,10 +25,14 @@ import {
     doc
 } from 'firebase/firestore'
 import {
+    CheckOutlined,
     CloseOutlined,
     DownOutlined,
     FilterOutlined,
     FileTextOutlined,
+    FilePdfOutlined,
+    FilePptOutlined,
+    FileWordOutlined,
     BarChartOutlined,
     TeamOutlined,
     SolutionOutlined,
@@ -63,6 +68,10 @@ import { filterReportRecords } from '@/utils/reportVisibility'
 
 // DOCX export + Programme Summary builder
 import { exportMonthlyDepartmentReportDocx } from '@/utils/monthlyReportDocx'
+import { reportFileName } from '@/utils/reportFileName'
+import { exportMeProgrammeReportPdf, exportMeProgrammeReportPptx } from '@/utils/meProgrammeReportExports'
+import { loadReportFunders } from '@/utils/reportFunders'
+import { buildMovEngagementTracker, type MovComparisonMode } from '@/utils/movEngagementTracker'
 import { buildConsolidatedMeProgramReport } from '@/utils/buildProgramSummaryReportWithCharts'
 import type { MonthlyReportData } from '@/utils/monthlyReportDocx'
 import { buildExecutiveQuarterlyReportData } from '@/utils/buildExecutiveQuarterlyReport'
@@ -81,20 +90,15 @@ const reportMenuLabel = (title: string, description: string) => (
     </div>
 )
 
+const MOV_COMPARISON_LABELS: Record<MovComparisonMode, string> = {
+    previous: 'Previous period',
+    lastYear: 'Same period last year',
+    none: 'No comparison'
+}
+
 // Report exports used to be capped at a quarter (3 months); the underlying builders
 // support any span, so this only bounds the export to a sensible upper limit (2 years).
 const EXPORT_MAX_SPAN_MONTHS = 24
-
-const exportSpanLabel = (spanMonths: number): string => {
-    switch (spanMonths) {
-        case 1: return 'Monthly'
-        case 3: return 'Quarterly'
-        case 6: return 'Half-Yearly'
-        case 12: return 'Annual'
-        case 24: return 'Biennial'
-        default: return 'Custom-Range'
-    }
-}
 
 
 type Intervention = {
@@ -126,6 +130,10 @@ const MonitoringReports: React.FC = () => {
 
     const [isMainDept, setIsMainDept] = useState(false)
     const [exporting, setExporting] = useState(false)
+    const [reportMenuOpen, setReportMenuOpen] = useState(false)
+    // Row-per-SME lists make the programme report long, so they are opt-in.
+    const [includeSmeLists, setIncludeSmeLists] = useState(false)
+    const [movComparison, setMovComparison] = useState<MovComparisonMode>('previous')
 
     // The reporting window comes from the period control in the topbar, shared
     // with the other dashboards. "All time" has no bounds, but the charts and
@@ -433,22 +441,41 @@ const MonitoringReports: React.FC = () => {
         return { reportData, spanMonths, start, end }
     }
 
-    const handleExportProgrammeSummary = async () => {
+    const handleExportProgrammeSummary = async (format: 'docx' | 'pdf' | 'pptx') => {
         try {
             setExporting(true)
 
-            const built = await buildProgrammeSummaryReportData()
+            // Every format can cover all programmes; the MOV tracker's regions are
+            // then the programmes, and centres within one programme.
+            const built = await buildProgrammeSummaryReportData({ allowAllPrograms: true })
             if (!built) return
             const { reportData, spanMonths, start, end } = built
-
-            const fileLabel =
-                spanMonths === 1
-                    ? start.format('MMMM-YYYY')
-                    : `${start.format('MMM-YYYY')}_to_${end.format('MMM-YYYY')}`
-
-            await exportMonthlyDepartmentReportDocx(reportData, {
-                filenameBase: `M&E-Programme-Consolidated-${fileLabel}-${exportSpanLabel(spanMonths)}-Report`
+            reportData.movTracker = await buildMovEngagementTracker({
+                programId: isAllPrograms ? null : activeProgramId,
+                start,
+                end,
+                comparison: movComparison
             })
+            // Footer logos: this programme's funder, or for all programmes the
+            // funders of every programme with activity in the period.
+            reportData.funders = await loadReportFunders(
+                isAllPrograms
+                    ? (reportData.programsBreakdown || []).map(p => p.programId)
+                    : [activeProgramId]
+            )
+
+            // e.g. "SRMCDT M&E Report - November 2026", "All Programmes M&E Report - Jul-Sep 2026"
+            const filenameBase = reportFileName({
+                programme: isAllPrograms ? null : reportData.meta.name,
+                report: 'M&E Report',
+                start,
+                end
+            })
+
+            const opts = { includeSmeLists }
+            if (format === 'pdf') await exportMeProgrammeReportPdf(reportData, filenameBase, opts)
+            else if (format === 'pptx') await exportMeProgrammeReportPptx(reportData, filenameBase, opts)
+            else await exportMonthlyDepartmentReportDocx(reportData, { filenameBase, ...opts })
 
             message.success('Programme summary exported.')
         } catch (err) {
@@ -513,15 +540,16 @@ const MonitoringReports: React.FC = () => {
                 preparedBy: (user as any)?.name || (user as any)?.email || 'Lepharo / ROM Department'
             })
 
-            const fileLabel =
-                spanMonths === 1
-                    ? start.format('MMMM-YYYY')
-                    : `${start.format('MMM-YYYY')}_to_${end.format('MMM-YYYY')}`
-
             await fillDocxTemplateAndDownload({
                 templateUrl: '/templates/SRMCDT_Quarterly_Report_Template.docx',
                 data: reportData as unknown as Record<string, unknown>,
-                filenameBase: `${reportData.project_code}-${fileLabel}-Executive-Report`
+                // e.g. "SRMCDT Executive Report - Jul-Sep 2026"
+                filenameBase: reportFileName({
+                    programme: reportData.project_name || reportData.project_code,
+                    report: 'Executive Report',
+                    start,
+                    end
+                })
             })
 
             message.success('Executive report exported.')
@@ -593,7 +621,17 @@ const MonitoringReports: React.FC = () => {
                                     trigger={['click']}
                                     placement='bottomRight'
                                     disabled={exporting || playerLoading}
+                                    open={reportMenuOpen}
+                                    // Ticking the SME-lists option keeps the menu open;
+                                    // choosing a report closes it.
+                                    onOpenChange={(next, info) => {
+                                        if (!next && info.source === 'menu') return
+                                        setReportMenuOpen(next)
+                                    }}
                                     menu={{
+                                        onClick: ({ key }) => {
+                                            if (!key.startsWith('programme-opt-')) setReportMenuOpen(false)
+                                        },
                                         items: [
                                             {
                                                 key: 'play',
@@ -608,14 +646,61 @@ const MonitoringReports: React.FC = () => {
                                             {
                                                 key: 'programme',
                                                 icon: <BarChartOutlined />,
-                                                disabled: isAllPrograms,
                                                 label: reportMenuLabel(
                                                     'Export programme report',
                                                     isAllPrograms
-                                                        ? 'Choose a programme first'
-                                                        : 'Detailed: interventions, departments, incubatees and delivery'
+                                                        ? 'All programmes: MOVs compared by programme'
+                                                        : 'Interventions, delivery and the MOV engagement tracker'
                                                 ),
-                                                onClick: () => void handleExportProgrammeSummary()
+                                                children: [
+                                                    {
+                                                        key: 'programme-opt-compare',
+                                                        label: reportMenuLabel(
+                                                            'Compare MOVs with',
+                                                            MOV_COMPARISON_LABELS[movComparison]
+                                                        ),
+                                                        children: (Object.keys(MOV_COMPARISON_LABELS) as MovComparisonMode[]).map(mode => ({
+                                                            key: `programme-opt-compare-${mode}`,
+                                                            icon: <CheckOutlined style={{ visibility: movComparison === mode ? 'visible' : 'hidden' }} />,
+                                                            label: MOV_COMPARISON_LABELS[mode],
+                                                            onClick: () => setMovComparison(mode)
+                                                        }))
+                                                    },
+                                                    {
+                                                        key: 'programme-opt-sme-lists',
+                                                        label: (
+                                                            <Checkbox
+                                                                checked={includeSmeLists}
+                                                                style={{ pointerEvents: 'none' }}
+                                                            >
+                                                                {reportMenuLabel(
+                                                                    'Include SME lists',
+                                                                    'Adds the intervention tracker and engagements without MOV'
+                                                                )}
+                                                            </Checkbox>
+                                                        ),
+                                                        onClick: () => setIncludeSmeLists(v => !v)
+                                                    },
+                                                    { type: 'divider' },
+                                                    {
+                                                        key: 'programme-pdf',
+                                                        icon: <FilePdfOutlined />,
+                                                        label: 'PDF report',
+                                                        onClick: () => void handleExportProgrammeSummary('pdf')
+                                                    },
+                                                    {
+                                                        key: 'programme-pptx',
+                                                        icon: <FilePptOutlined />,
+                                                        label: 'PowerPoint deck',
+                                                        onClick: () => void handleExportProgrammeSummary('pptx')
+                                                    },
+                                                    {
+                                                        key: 'programme-docx',
+                                                        icon: <FileWordOutlined />,
+                                                        label: 'Word document',
+                                                        onClick: () => void handleExportProgrammeSummary('docx')
+                                                    }
+                                                ]
                                             },
                                             {
                                                 key: 'executive',

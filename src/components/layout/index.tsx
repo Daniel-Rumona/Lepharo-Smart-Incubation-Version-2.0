@@ -9,6 +9,7 @@ import {
     Badge,
     Dropdown,
     Result,
+    ConfigProvider,
     theme,
 } from "antd";
 import { useLogout } from "@refinedev/core";
@@ -93,6 +94,7 @@ import {
     RightOutlined,
     RadarChartOutlined,
     ToolOutlined,
+    AlertOutlined,
 } from "@ant-design/icons";
 import { useFullIdentity } from "@/hooks/useFullIdentity";
 import { DepartmentRoleKey, useDepartmentRoles } from "@/services/departmentRoles";
@@ -294,6 +296,8 @@ const NAV_DESCRIPTIONS: Record<string, string> = {
     compliance: "Monitor required documents, expiry dates, and compliance gaps.",
     risk: "Identify at-risk incubatees and record mitigation or follow-up actions.",
     jobs: "Track jobs created, retained, and reported by supported businesses.",
+    "hse-trackers": "Track SME jobs and safety: jobs created and sustained, incidents, risk assessments and statutory training.",
+    incidents: "Record monthly incident statistics, baseline risk assessments and OHS statutory training.",
     "analytics-visualisations": "Explore visual trends across interventions and programme outcomes.",
     feedback: "Review incubatee feedback and identify service improvement themes.",
     "quality-objectives": "Set quality objectives and monitor progress against their measures.",
@@ -365,6 +369,17 @@ const DIRECT_DESTINATION_SECTIONS: Record<string, string> = {
     "user-management": "Personnel",
     programs: "Programs",
     resources: "Resources",
+};
+
+// Pages under the Analytics menus (Analytics, Impact Analytics, GAP Analytics).
+// Their buttons take the Segmented control's corner radius instead of the
+// app-wide pill, so the filter bars read as one set of controls.
+const ANALYTICS_ROUTE_SEGMENTS = new Set(["analytics", "reports", "reported", "data-export", "impact", "gap"]);
+const isAnalyticsRoute = (pathname: string) =>
+    pathname.split("/").some((segment) => ANALYTICS_ROUTE_SEGMENTS.has(segment));
+// Same radii the Segmented control uses (theme borderRadius / SM / LG).
+const ANALYTICS_BUTTON_THEME = {
+    components: { Button: { borderRadius: 6, borderRadiusSM: 4, borderRadiusLG: 8 } },
 };
 
 const TRAINING_ONLY_PROGRAM_ROUTES = [
@@ -1408,10 +1423,23 @@ export const CustomLayout: React.FC = () => {
                 ],
             },
             {
-                key: "jobs",
-                to: "/metrics/jobs",
-                label: "Jobs Tracker",
-                icon: <ShopOutlined />,
+                key: "hse-trackers",
+                label: "HSE Trackers",
+                icon: <SafetyCertificateOutlined />,
+                children: [
+                    {
+                        key: "jobs",
+                        to: "/metrics/jobs",
+                        label: "Jobs Tracker",
+                        icon: <ShopOutlined />,
+                    },
+                    {
+                        key: "incidents",
+                        to: "/metrics/incidents",
+                        label: "Incidents",
+                        icon: <AlertOutlined />,
+                    },
+                ],
             },
             // SECTION: PERSONAL
             {
@@ -1722,12 +1750,25 @@ export const CustomLayout: React.FC = () => {
                 label: "Home",
                 icon: <HomeOutlined />,
             },
-            // Only departments with "jobs" in OPERATIONS_ACCESS see this (HSE).
+            // Only departments with "hse-trackers" in OPERATIONS_ACCESS see this (HSE).
             {
-                key: "jobs",
-                to: "/metrics/jobs",
-                label: "Jobs Tracker",
-                icon: <ShopOutlined />,
+                key: "hse-trackers",
+                label: "HSE Trackers",
+                icon: <SafetyCertificateOutlined />,
+                children: [
+                    {
+                        key: "jobs",
+                        to: "/metrics/jobs",
+                        label: "Jobs Tracker",
+                        icon: <ShopOutlined />,
+                    },
+                    {
+                        key: "incidents",
+                        to: "/metrics/incidents",
+                        label: "Incidents",
+                        icon: <AlertOutlined />,
+                    },
+                ],
             },
             {
                 key: "proposals",
@@ -2626,7 +2667,7 @@ export const CustomLayout: React.FC = () => {
         },
 
         hse: {
-            topLevel: [...SHARED_OPERATIONS_TOP, "coordinators", "jobs"],
+            topLevel: [...SHARED_OPERATIONS_TOP, "coordinators", "hse-trackers"],
         },
 
         hr: {
@@ -2771,7 +2812,7 @@ export const CustomLayout: React.FC = () => {
             topLevel: [...SHARED_COORDINATOR_TOP, "smes"],
         },
         hse: {
-            topLevel: [...SHARED_COORDINATOR_TOP, "analytics", "jobs"],
+            topLevel: [...SHARED_COORDINATOR_TOP, "analytics", "hse-trackers"],
         },
         financialCompliance: {
             topLevel: [...SHARED_COORDINATOR_TOP, "finance"],
@@ -3113,7 +3154,7 @@ export const CustomLayout: React.FC = () => {
       Routes that read the reporting period directly rather than through a
       department dashboard.
     */
-    const ROUTES_WITH_PERIOD_FILTER = ["/projectadmin", "/operations", "/projectadmin/reports", "/system_admin", "/system_admin/usage", "/system_admin/email", "/finance", "/participants"];
+    const ROUTES_WITH_PERIOD_FILTER = ["/projectadmin", "/operations", "/projectadmin/reports", "/system_admin", "/system_admin/usage", "/system_admin/email", "/finance", "/participants", "/metrics/incidents"];
 
     /*
       Extend one of these lists as each page is migrated. A page that consumes
@@ -3121,17 +3162,16 @@ export const CustomLayout: React.FC = () => {
       user can neither see nor change.
     */
     /*
-      /operations/reports shows a different page per department; only the
-      M&E (monitoring) reports read the reporting period.
+      /operations/reports shows a different page per department; every one of
+      them reads the reporting period from this control.
     */
-    const isMonitoringReports =
+    const isPeriodReports =
         role === "operations" &&
-        departmentRole === "monitoring" &&
         location.pathname.replace(/\/+$/, "") === "/operations/reports";
 
     const showDashboardFilter =
         ROUTES_WITH_PERIOD_FILTER.includes(location.pathname.replace(/\/+$/, "")) ||
-        isMonitoringReports ||
+        isPeriodReports ||
         (role === "operations" &&
             location.pathname === "/operations" &&
             !!departmentRole &&
@@ -3767,6 +3807,10 @@ export const CustomLayout: React.FC = () => {
                                         </Button>
                                     }
                                 />
+                            ) : isAnalyticsRoute(location.pathname) ? (
+                                <ConfigProvider theme={ANALYTICS_BUTTON_THEME}>
+                                    <Outlet />
+                                </ConfigProvider>
                             ) : (
                                 <Outlet />
                             )}

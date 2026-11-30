@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
+import DepartmentReportExport from "@/components/reports/DepartmentReportExport"
 import {
     Button,
     Card,
     Col,
-    DatePicker,
     Drawer,
     Empty,
     InputNumber,
@@ -31,6 +31,7 @@ import {
     WarningOutlined,
 } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
+import { useDashboardDateRange } from "@/lib/useDashboardDateRange";
 import isoWeek from "dayjs/plugin/isoWeek";
 import quarterOfYear from "dayjs/plugin/quarterOfYear";
 import isBetween from "dayjs/plugin/isBetween";
@@ -68,10 +69,8 @@ dayjs.extend(isBetween);
 
 
 const { Text, Title } = Typography;
-const { RangePicker } = DatePicker;
 
 type PageSegment = "recruitment" | "onboarding" | "maintenance" | "reach";
-type TimePeriod = "week" | "month" | "quarter";
 type DateRange = [Dayjs, Dayjs];
 type StatusKey =
     | "submitted"
@@ -236,46 +235,6 @@ const getAcceptedDate = (app: Application) =>
     toDate(app.updatedAt) ||
     toDate(app.createdAt) ||
     toDate(app.submittedAt);
-
-const getRange = (period: TimePeriod): DateRange => {
-    const now = dayjs();
-    if (period === "week") return [now.startOf("isoWeek"), now.endOf("isoWeek")];
-    if (period === "quarter")
-        return [now.startOf("quarter"), now.endOf("quarter")];
-    return [now.startOf("month"), now.endOf("month")];
-};
-
-/**
- * Quick ranges shown inside the RangePicker dropdown.
- *
- * These replace what used to be a separate "Period" Segmented sitting next to
- * the picker. Two controls for one value meant the Segmented had to carry a
- * "Custom" option purely to unlock the picker, and picking a preset then
- * disabled the very control it was setting.
- *
- * Recomputed per call rather than memoised, so a tab left open overnight does
- * not keep resolving "This Week" against the day it was mounted.
- */
-const buildRangePresets = (): { label: string; value: DateRange }[] => {
-    const now = dayjs();
-    const lastMonth = now.subtract(1, "month");
-    const lastQuarter = now.subtract(1, "quarter");
-
-    return [
-        { label: "This Week", value: getRange("week") },
-        { label: "This Month", value: getRange("month") },
-        { label: "This Quarter", value: getRange("quarter") },
-        {
-            label: "Last Month",
-            value: [lastMonth.startOf("month"), lastMonth.endOf("month")],
-        },
-        {
-            label: "Last Quarter",
-            value: [lastQuarter.startOf("quarter"), lastQuarter.endOf("quarter")],
-        },
-        { label: "Year to Date", value: [now.startOf("year"), now.endOf("day")] },
-    ];
-};
 
 const getAgeFromID = (idNumber?: string): number | null => {
     const value = String(idNumber || "").trim();
@@ -473,14 +432,10 @@ const ROMSegmentedReportsPage: React.FC = () => {
     const { isDark } = useColorMode();
 
     const [segment, setSegment] = useState<PageSegment>("recruitment");
-    /**
-     * The single source of truth for the reporting window. Presets in the
-     * RangePicker dropdown write here just like a hand-picked range does, so
-     * there is no longer a separate period mode to keep in sync.
-     */
-    const [dateRange, setDateRange] = useState<DateRange>(() =>
-        getRange("month")
-    );
+    // The reporting window comes from the period control in the top bar,
+    // shared with the other dashboards. Resolved further down, once the
+    // applications are loaded ("All time" starts at the earliest one).
+    const { range: dashboardRange } = useDashboardDateRange();
     const [advancedOpen, setAdvancedOpen] = useState(false);
 
     const [advancedBeeLevels, setAdvancedBeeLevels] = useState<number[]>([]);
@@ -499,8 +454,6 @@ const ROMSegmentedReportsPage: React.FC = () => {
     const [manualComplianceMap, setManualComplianceMap] =
         useState<ManualComplianceFlags>({});
 
-    const [dateFrom, dateTo] = dateRange;
-    const rangeValue = dateRange;
 
     useEffect(() => {
         const constraints = [];
@@ -519,6 +472,21 @@ const ROMSegmentedReportsPage: React.FC = () => {
 
         return () => unsubscribe();
     }, [activeProgramId, isAllPrograms]);
+
+    // "All time" has no bounds; the monthly charts need real ones, so it runs
+    // from the earliest application to today.
+    const dateRange = useMemo<DateRange>(() => {
+        if (dashboardRange) return dashboardRange;
+        const earliest = applications.reduce<Dayjs | null>((min, app) => {
+            const d = getApplicationDate(app);
+            if (!d) return min;
+            const day = dayjs(d);
+            return !min || day.isBefore(min) ? day : min;
+        }, null);
+        return [(earliest || dayjs()).startOf("month"), dayjs().endOf("day")];
+    }, [dashboardRange, applications]);
+    const [dateFrom, dateTo] = dateRange;
+    const rangeValue = dateRange;
 
     const timeFilteredApplications = useMemo(() => {
         return applications.filter((app) => {
@@ -1490,21 +1458,6 @@ const ROMSegmentedReportsPage: React.FC = () => {
                     />
                 </div>
 
-                <div className="rom-filter-control rom-filter-date">
-                    <Text type="secondary">Date Range</Text>
-                    <RangePicker
-                        value={rangeValue}
-                        allowClear={false}
-                        presets={buildRangePresets()}
-                        format="DD MMM YYYY"
-                        onChange={(value) => {
-                            if (!value?.[0] || !value?.[1]) return;
-                            setDateRange([value[0], value[1]]);
-                        }}
-                        style={{ width: "100%" }}
-                    />
-                </div>
-
                 <div className="rom-filter-actions">
                     <Button
                         icon={<FilterOutlined />}
@@ -1512,6 +1465,7 @@ const ROMSegmentedReportsPage: React.FC = () => {
                     >
                         Advanced Filters
                     </Button>
+                    <DepartmentReportExport range={rangeValue} />
                 </div>
             </div>
 

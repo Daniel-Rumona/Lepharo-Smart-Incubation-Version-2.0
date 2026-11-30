@@ -1,9 +1,8 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
     Button,
     Card,
     Col,
-    DatePicker,
     Row,
     Segmented,
     Select,
@@ -38,8 +37,9 @@ import { useFullIdentity } from "@/hooks/useFullIdentity";
 import { DashboardFilterBar } from "@/components/dashboards/metrics/Header";
 import { MetricTile } from "@/components/dashboards/metrics/MetricTile";
 import { useActiveProgramId } from "@/lib/useActiveProgramId";
-import { buildMonthlyReportWithCharts } from "@/utils/buildMonthlyReportWithCharts";
-import { exportMonthlyDepartmentReportDocx } from "@/utils/monthlyReportDocx";
+import DepartmentReportExport from "@/components/reports/DepartmentReportExport";
+import PageSkeleton from "@/components/shared/PageSkeleton";
+import { useDashboardDateRange } from "@/lib/useDashboardDateRange";
 import { ChartSpecRenderer } from "@/components/ai/ChartSpecRenderer";
 import type { ChartSpec } from "@/services/aiAssistantService";
 import ReachAnalytics from "@/components/reports/ReachAnalytics";
@@ -71,7 +71,6 @@ import {
 dayjs.extend(isoWeek);
 
 
-const { RangePicker } = DatePicker;
 
 const ReportingDashboard: React.FC = () => {
     const {
@@ -96,17 +95,31 @@ const ReportingDashboard: React.FC = () => {
     const [loading, setLoading] =
         useState(true);
 
-    const [dateRange, setDateRange] =
-        useState<[Dayjs, Dayjs]>([
-            dayjs().startOf("month"),
-            dayjs().endOf("month"),
-        ]);
+    // The reporting period comes from the period control in the top bar, shared
+    // with the other dashboards. "All time" has no bounds, so it becomes
+    // everything up to today (as on the M&E reports page).
+    const { range: dashboardRange } = useDashboardDateRange();
+    const dateRange = useMemo<[Dayjs, Dayjs]>(
+        () => dashboardRange ?? [dayjs("2000-01-01").startOf("day"), dayjs().endOf("day")],
+        [dashboardRange]
+    );
+
+    // Skeletons for a moment after the period changes, so the new figures
+    // arrive as a reload rather than numbers silently swapping.
+    const [rangeChanging, setRangeChanging] = useState(false);
+    const firstRange = useRef(true);
+    useEffect(() => {
+        if (firstRange.current) {
+            firstRange.current = false;
+            return;
+        }
+        setRangeChanging(true);
+        const timer = window.setTimeout(() => setRangeChanging(false), 350);
+        return () => window.clearTimeout(timer);
+    }, [dateRange]);
 
     const [view, setView] =
         useState<ReportingView>("Overview");
-
-    const [exporting, setExporting] =
-        useState(false);
 
     const [aiChart, setAiChart] =
         useState<ChartSpec | null>(null);
@@ -285,6 +298,8 @@ const ReportingDashboard: React.FC = () => {
             setLoading(false);
             return;
         }
+
+        setLoading(true);
 
         const rowsByBatch =
             new Map<
@@ -685,172 +700,17 @@ const ReportingDashboard: React.FC = () => {
             )
             : 0;
 
-    const handleExportMonthlyReport =
-        async () => {
-            try {
-                if (
-                    !user?.departmentId
-                ) {
-                    return message.error(
-                        "Missing department."
-                    );
-                }
-
-                if (
-                    !activeProgramId
-                ) {
-                    return message.error(
-                        "Missing active program."
-                    );
-                }
-
-                const start =
-                    dateRange[0].startOf(
-                        "day"
-                    );
-
-                const end =
-                    dateRange[1].endOf(
-                        "day"
-                    );
-
-                const isStartAtMonthBoundary =
-                    start.isSame(
-                        start.startOf(
-                            "month"
-                        ),
-                        "day"
-                    );
-
-                const isEndAtMonthBoundary =
-                    end.isSame(
-                        end.endOf(
-                            "month"
-                        ),
-                        "day"
-                    );
-
-                const spanMonths =
-                    end
-                        .startOf("month")
-                        .diff(
-                            start.startOf(
-                                "month"
-                            ),
-                            "month"
-                        ) + 1;
-
-                const isValidSpan =
-                    spanMonths >= 1 &&
-                    spanMonths <= 12;
-
-                if (
-                    !isStartAtMonthBoundary ||
-                    !isEndAtMonthBoundary ||
-                    !isValidSpan
-                ) {
-                    message.warning(
-                        "Select a FULL range of 1–12 months (month boundaries)."
-                    );
-                    return;
-                }
-
-                setExporting(true);
-
-                const departmentName =
-                    (user as any)
-                        ?.departmentName ||
-                    "Department";
-
-                const reportData =
-                    await buildMonthlyReportWithCharts(
-                        {
-                            programId:
-                                activeProgramId,
-                            departmentId:
-                                user.departmentId,
-                            departmentName,
-                            period: {
-                                month:
-                                    start.month() +
-                                    1,
-                                year: start.year(),
-                                spanMonths,
-                            },
-                            scopeLabel: `Program: ${activeProgramId}`,
-                            meta: {
-                                preparedBy:
-                                    (user as any)
-                                        ?.name ||
-                                    (user as any)
-                                        ?.email ||
-                                    "—",
-                            },
-                        }
-                    );
-
-                const fileLabel =
-                    spanMonths === 1
-                        ? start.format(
-                            "MMMM-YYYY"
-                        )
-                        : `${start.format(
-                            "MMM-YYYY"
-                        )}_to_${end.format(
-                            "MMM-YYYY"
-                        )}`;
-
-                const spanLabel =
-                    spanMonths === 1
-                        ? "Monthly"
-                        : spanMonths === 3
-                            ? "Quarterly"
-                            : spanMonths === 6
-                                ? "Half-Yearly"
-                                : spanMonths === 12
-                                    ? "Annual"
-                                    : "Custom-Range";
-
-                await exportMonthlyDepartmentReportDocx(
-                    reportData,
-                    {
-                        filenameBase: `${departmentName}-${fileLabel}-${spanLabel}-Report`,
-                    }
-                );
-
-                message.success(
-                    "Report exported."
-                );
-            } catch (error) {
-                console.error(error);
-                message.error(
-                    "Failed to export report."
-                );
-            } finally {
-                setExporting(false);
-            }
-        };
-
-    if (
-        identityLoading ||
-        loading
-    ) {
+    if (identityLoading) {
         return (
-            <div
-                style={{
-                    padding: 24,
-                    minHeight: "100vh",
-                    display: "flex",
-                    alignItems:
-                        "center",
-                    justifyContent:
-                        "center",
-                }}
-            >
-                <Spin size="large" />
+            <div style={{ padding: "10px 24px" }}>
+                <PageSkeleton variant="analytics" tiles={5} />
             </div>
         );
     }
+
+    // Data loading (first load or a programme change) or the period just changed:
+    // keep the filters usable and show skeletons in place of the figures.
+    const busy = loading || rangeChanging;
 
     return (
         <div
@@ -930,6 +790,7 @@ const ReportingDashboard: React.FC = () => {
                         }
                     >
                         <MetricTile
+                            loading={busy}
                             title={
                                 metric.title
                             }
@@ -996,26 +857,9 @@ const ReportingDashboard: React.FC = () => {
                             }}
                         />
                     </Col>
-                    {/* Date Range */}
-                    <Col
-                        flex="1 1 260px"
-                        style={{
-                            minWidth: 0,
-                        }}
-                    >
-                        <RangePicker
-                            value={dateRange}
-                            onChange={(value) =>
-                                value &&
-                                setDateRange([
-                                    value[0] as Dayjs,
-                                    value[1] as Dayjs,
-                                ])
-                            }
-                            style={{
-                                width: "100%",
-                            }}
-                        />
+                    {/* Department report */}
+                    <Col flex="0 0 auto">
+                        <DepartmentReportExport range={dateRange} />
                     </Col>
 
                     {/* Department */}
@@ -1146,7 +990,14 @@ const ReportingDashboard: React.FC = () => {
                     </Row>
                 )}
 
-            {view ===
+            {busy && (
+                <PageSkeleton
+                    variant="analytics"
+                    tiles={0}
+                />
+            )}
+
+            {!busy && view ===
                 "Overview" && (
                     <OverviewReportView
                         filteredRows={
@@ -1170,7 +1021,7 @@ const ReportingDashboard: React.FC = () => {
                     />
                 )}
 
-            {view ===
+            {!busy && view ===
                 "Facilitators" && (
                     <FacilitatorsReportView
                         filteredRows={
@@ -1182,7 +1033,7 @@ const ReportingDashboard: React.FC = () => {
                     />
                 )}
 
-            {view === "Reach" && (
+            {!busy && view === "Reach" && (
                 <ReachAnalytics
                     rows={
                         filteredRows
@@ -1228,7 +1079,7 @@ const ReportingDashboard: React.FC = () => {
                 />
             )}
 
-            {view ===
+            {!busy && view ===
                 "Bottlenecks" && (
                     <BottlenecksReportView
                         filteredRows={

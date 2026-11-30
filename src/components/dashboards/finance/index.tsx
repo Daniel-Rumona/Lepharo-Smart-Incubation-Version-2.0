@@ -16,7 +16,6 @@ import {
 import { collection, getDocs, query, where } from 'firebase/firestore'
 import { db } from '@/firebase'
 import dayjs from 'dayjs'
-import axios from 'axios'
 import { useFullIdentity } from '@/hooks/useFullIdentity'
 import FinanceSnapshotCard from './FinanceSnapshotCard'
 import { loadSyntheticFinanceAccounts } from '@/services/syntheticFinance'
@@ -34,12 +33,10 @@ import {
 } from '@/services/complianceResolver'
 import { loadInterventionMetrics, type InterventionMetricSummary } from '@/services/interventionMetricsService'
 import InterventionMetricsGrid from '../metrics/InterventionMetricsGrid'
-import { loginToQuantNow } from '@/lib/quantNowAuth'
+import { loadQuantNowRevenue, normaliseMonthlyFinance } from '@/services/smeRevenue'
 
 
 const { Text } = Typography
-const API_BASE_URL = 'https://quantnow-sa1e.onrender.com'
-const FINANCE_SESSION_KEY = 'qx_finance_session'
 
 const normalize = (s?: string) => (s || '').toString().trim().toLowerCase()
 
@@ -110,19 +107,6 @@ type FinanceSummary = {
     smeMonths: Array<Array<{ month: string; label: string; revenue: number }>>
 }
 
-type FirestoreParticipant = {
-    id: string
-    beneficiaryName?: string
-    participantName?: string
-    companyName?: string
-    businessName?: string
-    email?: string
-    programId?: string
-    activeProgramId?: string
-    programIds?: string[]
-    programs?: Array<string | { id?: string; programId?: string }>
-}
-
 const keyForReq = (r: RequiredDoc) => complianceRequirementKey(r)
 
 const keyForDoc = (d: ComplianceDoc) => complianceDocumentKey(d)
@@ -139,101 +123,6 @@ const statusColor = (s: string) =>
                     : 'default'
 
 const toDay = (v?: string) => (v ? dayjs(v) : null)
-
-const normaliseMonthlyFinance = (rows: any[]) => {
-    if (!Array.isArray(rows)) return []
-    return rows.map(row => ({
-        month: String(row.month || row.monthLabel || row.month_label || ''),
-        label: String(row.monthLabel || row.month_label || row.month || ''),
-        revenue: Number(row.revenue || 0)
-    }))
-}
-
-const getCompanyName = (company: any) =>
-    String(company.name || company.company || company.companyName || 'Unknown')
-
-const getCompanyEmail = (company: any) => String(company.email || '')
-
-const getParticipantProgramIds = (participant: FirestoreParticipant) => {
-    const source = participant as any
-    const programValues = [
-        source.programId,
-        source.activeProgramId,
-        source.programmeId,
-        source.program?.id,
-        source.program?.programId,
-        ...(Array.isArray(source.programIds) ? source.programIds : []),
-        ...(Array.isArray(source.programs)
-            ? source.programs.map((program: any) =>
-                typeof program === 'string' ? program : program?.id || program?.programId
-            )
-            : [])
-    ]
-
-    return new Set(programValues.map(value => String(value || '').trim()).filter(Boolean))
-}
-
-const isParticipantInProgram = (participant: FirestoreParticipant, activeProgramId?: string) => {
-    if (!activeProgramId) return true
-    return getParticipantProgramIds(participant).has(activeProgramId)
-}
-
-const isSameIdentity = (
-    client: { name?: string; email?: string },
-    participant: FirestoreParticipant
-) => {
-    const clientEmail = String(client.email || '').trim().toLowerCase()
-    const participantEmail = String(participant.email || '').trim().toLowerCase()
-    if (clientEmail && participantEmail && clientEmail === participantEmail) return true
-
-    const clientName = String(client.name || '').trim().toLowerCase()
-    const participantNames = [
-        participant.beneficiaryName,
-        participant.participantName,
-        participant.companyName,
-        participant.businessName
-    ]
-        .filter(Boolean)
-        .map(name => String(name).trim().toLowerCase())
-
-    return Boolean(clientName && participantNames.includes(clientName))
-}
-
-const getFinanceToken = async () => {
-    if (typeof window !== 'undefined') {
-        const raw = window.localStorage.getItem(FINANCE_SESSION_KEY)
-        if (raw) {
-            try {
-                const stored = JSON.parse(raw)
-                if (stored?.token && (!stored.expiresAt || stored.expiresAt > Date.now())) {
-                    return stored.token as string
-                }
-            } catch {
-                window.localStorage.removeItem(FINANCE_SESSION_KEY)
-            }
-        }
-
-        const legacyToken = window.sessionStorage.getItem('qx_token')
-        if (legacyToken) return legacyToken
-    }
-
-    const { token, user } = await loginToQuantNow()
-
-    if (typeof window !== 'undefined') {
-        window.localStorage.setItem(
-            FINANCE_SESSION_KEY,
-            JSON.stringify({
-                token,
-                user,
-                email: user?.email,
-                savedAt: Date.now(),
-                expiresAt: Date.now() + 8 * 60 * 60 * 1000
-            })
-        )
-    }
-
-    return token as string
-}
 
 const FinanceDashboard: React.FC = () => {
     const { user } = useFullIdentity()
@@ -643,74 +532,9 @@ const FinanceDashboard: React.FC = () => {
                 let qxEntries: FinanceEntry[] = []
 
                 try {
-                const token = await getFinanceToken()
-                const [participantsSnap, membershipsResponse] = await Promise.all([
-                    getDocs(collection(db, 'participants')),
-                    axios.get(`${API_BASE_URL}/admin/all-memberships`, {
-                        headers: { Authorization: `Bearer ${token}` }
-                    })
-                ])
-
-                const participants = participantsSnap.docs
-                    .map(item => ({ id: item.id, ...item.data() }) as FirestoreParticipant)
-                    .filter(participant => isParticipantInProgram(participant, programId || undefined))
-
-                const companies = Array.isArray(membershipsResponse.data?.companies)
-                    ? membershipsResponse.data.companies
-                    : []
-
-                const scopedCompanies = programId
-                    ? companies.filter((company: any) =>
-                        participants.some(participant =>
-                            isSameIdentity(
-                                {
-                                    name: getCompanyName(company),
-                                    email: getCompanyEmail(company)
-                                },
-                                participant
-                            )
-                        )
-                    )
-                    : companies
-
-                const results = await Promise.allSettled(
-                    scopedCompanies.map(async (company: any) => {
-                        const email = getCompanyEmail(company)
-                        if (!email) return { revenue: 0, growth: 'unknown', months: [] }
-
-                        const [revenueResult, monthlyResult] = await Promise.allSettled([
-                            axios.get(`${API_BASE_URL}/api/stats/public/revenue`, {
-                                params: { email }
-                            }),
-                            axios.get(`${API_BASE_URL}/api/stats/public/revenue-monthly`, {
-                                params: { email, months: 12 }
-                            })
-                        ])
-
-                        const revenue =
-                            revenueResult.status === 'fulfilled'
-                                ? Number(revenueResult.value.data?.value || 0)
-                                : 0
-                        const months =
-                            monthlyResult.status === 'fulfilled'
-                                ? normaliseMonthlyFinance(
-                                    monthlyResult.value.data?.months ||
-                                    monthlyResult.value.data ||
-                                    []
-                                )
-                                : []
-                        const current = Number(months[months.length - 1]?.revenue || 0)
-                        const previous = Number(months[months.length - 2]?.revenue || 0)
-                        const growth = current > previous ? 'growing' : current < previous ? 'declining' : 'flat'
-
-                        return { revenue, growth, months }
-                    })
-                )
-
-                qxClientCount = scopedCompanies.length
-                qxEntries = results
-                    .filter((result): result is PromiseFulfilledResult<FinanceEntry> => result.status === 'fulfilled')
-                    .map(result => result.value)
+                    const qx = await loadQuantNowRevenue(programId)
+                    qxClientCount = qx.clients
+                    qxEntries = qx.entries
                 } catch (error) {
                     console.error('Qx finance unavailable for the dashboard snapshot:', error)
                 }

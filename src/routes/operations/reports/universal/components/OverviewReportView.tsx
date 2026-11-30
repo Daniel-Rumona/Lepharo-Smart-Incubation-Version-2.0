@@ -314,16 +314,12 @@ const OverviewReportView: React.FC<
                             transition={{
                                 duration: 0.4,
                             }}
-                            style={{
-                                height: "100%",
-                            }}
                         >
                             <Card
                                 title="Intervention Health"
                                 extra={<Text type="secondary" style={{ fontSize: 12 }}>{`${dateRange[0].format("DD MMM")} – ${dateRange[1].format("DD MMM YYYY")}`}</Text>}
                                 style={{
                                     ...cardStyle,
-                                    height: "100%",
                                     borderRadius: 16,
                                 }}
                                 styles={{

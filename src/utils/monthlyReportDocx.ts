@@ -20,6 +20,8 @@ import {
 } from 'docx'
 import { saveAs } from 'file-saver'
 import { getDoc, doc } from 'firebase/firestore'
+import { movCentreNote, movEmptyNote } from '@/utils/movEngagementTracker'
+import { layoutFunders, type ReportFunder } from '@/lib/reportTemplates'
 
 /** -----------------------------
  * Types (Phase 1: pure data input)
@@ -43,7 +45,7 @@ export type ReportMeta = {
 }
 
 export type ReportChartImage = {
-    key: "confirmation" | "typeStatus" | "gapVariance"
+    key: "confirmation" | "typeStatus" | "gapVariance" | "reqVsCompleted" | "workload"
     title: string
     pngDataUrl: string // data:image/png;base64,...
     caption?: string
@@ -65,9 +67,16 @@ export type KPIItem = {
 }
 
 export type BeneficiaryStats = {
+    /** Interventions in the period. */
     totalAssigned?: number
+    /** Interventions backed by evidence or confirmed complete. */
     servicedThisMonth?: number
+    /** Interventions without evidence yet. */
     notServiced?: number
+    /** SMEs (distinct participants) with interventions in the period. */
+    smesReached?: number
+    /** SMEs with at least one intervention backed by evidence. */
+    smesServiced?: number
     notServicedReasons?: Array<{
         reason: string
         count?: number
@@ -142,6 +151,12 @@ export type MonthlyReportData = {
         itemsValidated: number
     }
 
+    /** Programme funders shown in the footer (their logos, or names when there is no logo). */
+    funders?: ReportFunder[]
+
+    /** MOV engagement tracker (department × region, received vs approved, comparison, issues). */
+    movTracker?: import('@/utils/movEngagementTracker').MovTrackerData
+
     /** Delivery totals by department, for a per-department summary rather than a raw row list. */
     interventionsByDepartment?: Array<{ department: string; count: number }>
 
@@ -185,6 +200,8 @@ export type MonthlyReportData = {
 export type ExportMonthlyReportParams = {
     logoUrl?: string // default: '/assets/images/lepharo.png'
     filenameBase?: string
+    /** Row-per-SME tables (6.3 tracker, 6.4 engagements without MOV). Default true. */
+    includeSmeLists?: boolean
 }
 
 /** -----------------------------
@@ -194,9 +211,29 @@ export async function exportMonthlyDepartmentReportDocx(
     data: MonthlyReportData,
     params: ExportMonthlyReportParams = {}
 ) {
-    const { logoUrl = '/assets/images/lepharo.png' } = params
+    const { logoUrl = '/assets/images/lepharo.png', includeSmeLists = true } = params
 
     const logoBuf = await safeFetchArrayBuffer(logoUrl)
+
+    // MOV tracker charts (rendered here so callers only pass data). The tracker
+    // replaces the older pack-level MOV figures so the report shows one MOV count.
+    let trackerCharts: TrackerCharts | null = null
+    if (data.movTracker) {
+        try {
+            const { renderMovTrackerCharts } = await import('@/utils/movTrackerCharts')
+            trackerCharts = await renderMovTrackerCharts(data.movTracker)
+        } catch {
+            trackerCharts = null
+        }
+    }
+    // Numbered after the last section-6 subsection that is actually present.
+    const lastSection6 = Math.max(
+        data.interventionsByDepartment?.length ? 1 : 0,
+        data.servicesCatalogue?.length ? 2 : 0,
+        includeSmeLists ? 3 : 0,
+        includeSmeLists && data.engagementsWithoutMOV?.length ? 4 : 0
+    )
+    const trackerNum = `6.${lastSection6 + 1}`
 
     const doc = new DDocument({
         sections: [
@@ -206,7 +243,7 @@ export async function exportMonthlyDepartmentReportDocx(
                     default: buildHeader(logoBuf, data.meta)
                 },
                 footers: {
-                    default: buildFooter()
+                    default: buildFooter(data.funders)
                 },
                 children: [
                     ...buildCoverPage(data.meta),
@@ -277,7 +314,7 @@ export async function exportMonthlyDepartmentReportDocx(
                             spacer()
                         ]),
 
-                    ...(data.movStats
+                    ...(data.movStats && !data.movTracker
                         ? [...buildMovStatsBlock(data.movStats), spacer()]
                         : []),
 
@@ -293,17 +330,25 @@ export async function exportMonthlyDepartmentReportDocx(
                         ]
                         : []),
 
-                    heading('6.3 Monthly Intervention Tracker', 2),
-                    ...(data.interventionsThisMonth?.length
-                        ? buildInterventionsTable(data.interventionsThisMonth)
-                        : [para('No interventions recorded for this reporting period.')]),
-                    spacer(),
+                    ...(includeSmeLists
+                        ? [
+                            heading('6.3 Monthly Intervention Tracker', 2),
+                            ...(data.interventionsThisMonth?.length
+                                ? buildInterventionsTable(data.interventionsThisMonth)
+                                : [para('No interventions recorded for this reporting period.')]),
+                            spacer()
+                        ]
+                        : []),
 
-                    ...(data.engagementsWithoutMOV?.length
+                    ...(includeSmeLists && data.engagementsWithoutMOV?.length
                         ? [
                             heading('6.4 Engagements Without MOV', 2),
                             ...buildInterventionsTable(data.engagementsWithoutMOV)
                         ]
+                        : []),
+
+                    ...(data.movTracker
+                        ? [spacer(4), ...buildMovTrackerBlock(data.movTracker, trackerCharts, trackerNum)]
                         : []),
 
                     ...(data.systemUsage
@@ -378,7 +423,7 @@ export async function exportMonthlyDepartmentReportDocx(
  * Header / Footer
  * ------------------------------ */
 
-function buildHeader(logoBuf: ArrayBuffer | null, meta: ReportMeta) {
+export function buildHeader(logoBuf: ArrayBuffer | null, meta: ReportMeta) {
     const title = meta.companyName || 'Departmental Monthly Report'
 
     // ✅ prefer name, fall back to scopeLabel, finally programId
@@ -479,16 +524,39 @@ function noBorders() {
     }
 }
 
-function buildFooter() {
+/** Each funder's logo (or name) on one line, with no label, sized like the PDF and deck. */
+function funderLine(funders: ReportFunder[]) {
+    const GAP = '    '
+    const layout = layoutFunders(funders, {
+        height: 26,
+        // Text width is ~600px; leave room for the gaps.
+        maxWidth: 520,
+        gap: 0,
+        textWidth: name => name.length * 6
+    })
+    const runs: Array<TextRun | ImageRun> = []
+    layout.items.forEach((item, i) => {
+        if (i) runs.push(new TextRun({ text: GAP }))
+        const buf = item.funder.logo ? dataUrlToArrayBuffer(item.funder.logo.dataUrl) : null
+        if (buf)
+            runs.push(
+                new ImageRun({
+                    type: 'png',
+                    data: buf,
+                    transformation: { width: Math.round(item.w), height: Math.round(item.h) }
+                })
+            )
+        else runs.push(new TextRun({ text: item.funder.name, bold: true, size: 15, color: '54595F' }))
+    })
+    return new Paragraph({ children: runs, alignment: AlignmentType.CENTER, spacing: { after: 80 } })
+}
+
+export function buildFooter(funders: ReportFunder[] = []) {
     return new Footer({
         children: [
+            ...(funders.length ? [funderLine(funders)] : []),
             new Paragraph({
-                children: [
-                    new TextRun('Page '),
-                    PageNumber.CURRENT,
-                    new TextRun(' of '),
-                    PageNumber.TOTAL_PAGES
-                ],
+                children: [new TextRun({ children: ['Page ', PageNumber.CURRENT, ' of ', PageNumber.TOTAL_PAGES], size: 16 })],
                 alignment: AlignmentType.CENTER
             })
         ]
@@ -641,7 +709,7 @@ function buildChartsBlock(charts: ReportChartImage[]) {
     ])
 }
 
-function chartImage(dataUrl: string, width: number, height: number) {
+export function chartImage(dataUrl: string, width: number, height: number) {
     const buf = dataUrlToArrayBuffer(dataUrl)
     if (!buf) return para('Chart unavailable.')
 
@@ -753,9 +821,15 @@ function buildDepartmentBreakdownTable(rows: NonNullable<MonthlyReportData['inte
 
 function buildBeneficiaryBlock(stats: BeneficiaryStats) {
     const quick = [
-        { label: 'Total Assigned', value: stats.totalAssigned },
-        { label: 'Serviced This Month', value: stats.servicedThisMonth },
-        { label: 'Not Serviced', value: stats.notServiced }
+        ...(stats.smesReached != null
+            ? [
+                { label: 'SMEs Reached', value: stats.smesReached },
+                { label: 'SMEs Serviced', value: stats.smesServiced }
+            ]
+            : []),
+        { label: 'Interventions in Period', value: stats.totalAssigned },
+        { label: 'Interventions Serviced', value: stats.servicedThisMonth },
+        { label: 'Interventions Not Serviced', value: stats.notServiced }
     ]
 
     const blocks: any[] = [
@@ -1030,7 +1104,7 @@ function buildSignOff(data: MonthlyReportData) {
  * Small helpers
  * ------------------------------ */
 
-function heading(text: string, level: 1 | 2 | 3) {
+export function heading(text: string, level: 1 | 2 | 3) {
     const map = {
         1: HeadingLevel.HEADING_1,
         2: HeadingLevel.HEADING_2,
@@ -1039,25 +1113,25 @@ function heading(text: string, level: 1 | 2 | 3) {
     return new Paragraph({ text, heading: map[level] })
 }
 
-function para(text: string) {
+export function para(text: string) {
     return new Paragraph({
         children: [new TextRun({ text: text || '', size: 22 })],
         spacing: { after: 180 }
     })
 }
 
-function bulletList(items: string[]) {
+export function bulletList(items: string[]) {
     return items.map(i => new Paragraph({ text: i, bullet: { level: 0 } }))
 }
 
-function spacer(lines: number = 10) {
+export function spacer(lines: number = 10) {
     return new Paragraph({
         children: [new TextRun({ text: ' '.repeat(1) })],
         spacing: { after: lines * 120 }
     })
 }
 
-function pageBreak() {
+export function pageBreak() {
     return new Paragraph({ children: [new TextRun({ break: 1 })] })
 }
 
@@ -1069,7 +1143,7 @@ function headerCell(text: string) {
     })
 }
 
-function cell(
+export function cell(
     text: string,
     opts?: { bold?: boolean; shading?: string; align?: AlignmentType }
 ) {
@@ -1120,7 +1194,7 @@ function safeFile(s: string) {
         .trim()
 }
 
-async function safeFetchArrayBuffer(url: string) {
+export async function safeFetchArrayBuffer(url: string) {
     try {
         const res = await fetch(url)
         if (!res.ok) return null
@@ -1128,4 +1202,182 @@ async function safeFetchArrayBuffer(url: string) {
     } catch {
         return null
     }
+}
+
+/** -----------------------------
+ * MOV engagement tracker (department × region, received vs approved,
+ * period comparison, month-by-month, MOV issues)
+ * ------------------------------ */
+type MovTracker = import('@/utils/movEngagementTracker').MovTrackerData
+type MovCountsRow = { received: number; approved: number }
+type TrackerCharts = import('@/utils/movTrackerCharts').MovTrackerChartImages
+
+const nf = (n: number) => Number(n || 0).toLocaleString('en-ZA')
+const movAccuracy = (c?: MovCountsRow) => (c && c.received ? `${Math.round((c.approved / c.received) * 100)}%` : '—')
+const movChange = (now: number, before: number) => {
+    if (!before) return now ? 'New' : '—'
+    const diff = Math.round(((now - before) / before) * 100)
+    return `${diff > 0 ? '+' : ''}${diff}%`
+}
+
+/** Header row + body; first column left-aligned, the rest centred, last row bold when `totalRow`. */
+export function gridTable(head: string[], body: string[][], opts: { totalRow?: boolean } = {}) {
+    const lastIndex = body.length - 1
+    return new DTable({
+        width: { size: 100, type: WidthType.PERCENTAGE },
+        rows: [
+            new DRow({ tableHeader: true, children: head.map(h => headerCell(h)) }),
+            ...body.map(
+                (row, ri) =>
+                    new DRow({
+                        children: row.map((v, ci) => {
+                            const total = !!opts.totalRow && ri === lastIndex
+                            return cell(v, {
+                                bold: total,
+                                shading: total ? 'FBF6F6' : undefined,
+                                align: ci === 0 ? AlignmentType.LEFT : AlignmentType.CENTER
+                            })
+                        })
+                    })
+            )
+        ]
+    })
+}
+
+/** Scale a rendered chart to the page width, capped in height. */
+function fitChart(img: { png: string; width: number; height: number }, maxHeight: number) {
+    const width = 600
+    const height = Math.min(maxHeight, Math.round((img.height / img.width) * width))
+    return chartImage(img.png, width, height)
+}
+
+function buildMovTrackerBlock(t: MovTracker, charts: TrackerCharts | null, num: string) {
+    const regionWord = t.regionLabel.toLowerCase()
+    const c = t.comparison
+    const out: Array<Paragraph | DTable> = []
+    let sub = 0
+    const h3 = (text: string) => heading(`${num}.${++sub} ${text}`, 3)
+
+    const empty = movEmptyNote(t)
+    if (empty) return [heading(`${num} MOV Engagement Tracker`, 2), para(empty), spacer()]
+
+    out.push(
+        heading(`${num} MOV Engagement Tracker`, 2),
+        para(
+            `MOVs submitted to M&E for ${t.periodLabel}, one per SME per department per month. ` +
+                'Approved means M&E has validated the evidence. ' +
+                movCentreNote(t)
+        ),
+        ...buildKeyValueTable([
+            { label: 'MOVs received', value: nf(t.totals.received) },
+            { label: 'MOVs approved', value: nf(t.totals.approved) },
+            { label: 'Accuracy (approved of received)', value: movAccuracy(t.totals) },
+            ...(c?.hasData
+                ? [
+                    {
+                        label: `Change vs ${c.label}`,
+                        value: `${movChange(t.totals.approved, c.totals.approved)} (${nf(c.totals.approved)} approved)`
+                    }
+                ]
+                : [])
+        ]),
+        spacer(4)
+    )
+
+    out.push(
+        h3(`Approved MOVs by department and ${regionWord}`),
+        gridTable(
+            ['Department', ...t.regions, 'Total'],
+            [
+                ...t.departments.map(dep => [
+                    dep,
+                    ...t.regions.map(reg => nf(t.matrix[dep]?.[reg]?.approved || 0)),
+                    nf(t.byDepartment[dep]?.approved || 0)
+                ]),
+                ['Total', ...t.regions.map(reg => nf(t.byRegion[reg]?.approved || 0)), nf(t.totals.approved)]
+            ],
+            { totalRow: true }
+        ),
+        spacer(4)
+    )
+
+    if (charts) {
+        out.push(h3('MOVs per department'), fitChart(charts.byDepartment, 480))
+        if (t.regions.length > 1) out.push(h3(`MOVs by ${regionWord}`), fitChart(charts.byRegion, 360))
+    }
+
+    if (c) {
+        out.push(h3(`${t.periodLabel} vs ${c.label}`))
+        if (!c.hasData) {
+            out.push(para(`No MOVs were recorded for ${c.label}, so there is nothing to compare against yet.`))
+        } else {
+            if (charts?.comparison) out.push(fitChart(charts.comparison, 420))
+            out.push(
+                gridTable(
+                    ['Department', c.label, t.periodLabel, 'Change'],
+                    [
+                        ...t.departments.map(dep => [
+                            dep,
+                            nf(c.byDepartment[dep]?.approved || 0),
+                            nf(t.byDepartment[dep]?.approved || 0),
+                            movChange(t.byDepartment[dep]?.approved || 0, c.byDepartment[dep]?.approved || 0)
+                        ]),
+                        ['Total', nf(c.totals.approved), nf(t.totals.approved), movChange(t.totals.approved, c.totals.approved)]
+                    ],
+                    { totalRow: true }
+                )
+            )
+        }
+        out.push(spacer(4))
+    }
+
+    const rvRows = (keys: string[], src: Record<string, MovCountsRow>) => [
+        ...keys.map(k => [k, nf(src[k]?.received || 0), nf(src[k]?.approved || 0), movAccuracy(src[k])]),
+        ['Total', nf(t.totals.received), nf(t.totals.approved), movAccuracy(t.totals)]
+    ]
+    out.push(
+        h3('Received vs approved by department'),
+        gridTable(['Department', 'Received', 'Approved', 'Accuracy'], rvRows(t.departments, t.byDepartment), { totalRow: true }),
+        spacer(4)
+    )
+    if (t.regions.length > 1)
+        out.push(
+            h3(`Received vs approved by ${regionWord}`),
+            gridTable([t.regionLabel, 'Received', 'Approved', 'Accuracy'], rvRows(t.regions, t.byRegion), { totalRow: true }),
+            spacer(4)
+        )
+
+    if (t.months.length > 1) {
+        const rows = t.departments.map(dep => {
+            const vals = t.months.map(m => t.byMonth[dep]?.[m] || 0)
+            return [dep, ...vals.map(nf), nf(vals.reduce((a, b) => a + b, 0))]
+        })
+        const colTotals = t.months.map(m => t.departments.reduce((s, dep) => s + (t.byMonth[dep]?.[m] || 0), 0))
+        rows.push(['Total', ...colTotals.map(nf), nf(colTotals.reduce((a, b) => a + b, 0))])
+        out.push(
+            h3('Approved MOVs per department by month'),
+            gridTable(['Department', ...t.months.map(m => dayjs(`${m}-01`).format('MMM YYYY')), 'Total'], rows, { totalRow: true }),
+            spacer(4)
+        )
+    }
+
+    out.push(h3(`MOV issues – ${t.periodLabel}`))
+    if (!t.issues.length) {
+        out.push(para('No queries were raised on the MOVs for this period.'))
+    } else {
+        out.push(
+            para('Queries raised on the period’s MOVs, grouped by wording. Departments get feedback and can resolve each one.'),
+            gridTable(
+                [t.regionLabel, 'Issues', 'Type of issue', 'Status'],
+                t.issues.map((x, i) => [
+                    i > 0 && t.issues[i - 1].region === x.region ? '' : x.region,
+                    nf(x.count),
+                    x.issue,
+                    x.ongoing && x.resolved ? `${x.resolved} resolved, ${x.ongoing} ongoing` : x.ongoing ? 'Ongoing' : 'Resolved'
+                ])
+            )
+        )
+    }
+    out.push(spacer())
+    return out
 }

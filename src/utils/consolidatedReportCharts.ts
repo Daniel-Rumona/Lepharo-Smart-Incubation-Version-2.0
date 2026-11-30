@@ -32,152 +32,165 @@ type BuildParams = {
 const capLabel = (s: string, max = 32) =>
   s.length > max ? s.slice(0, max - 3) + "..." : s
 
-const sortByRequiredDesc = (a: DeptPoint, b: DeptPoint) =>
-  (b.required || 0) - (a.required || 0)
+
+
+// Lepharo look for the report charts (Word, PDF and PowerPoint exports).
+// The report headings already name each chart, so the images carry no title.
+export const BRAND = {
+  maroon: "#7C1518",
+  accent: "#DE2126",
+  muted: "#B9A3A4",
+  remaining: "#EAD9D9",
+  ink: "#1F2128",
+  slate: "#54595F",
+  line: "#EAEAEA",
+  font: "Arial, Helvetica, sans-serif",
+}
+
+export const brandBase: Highcharts.Options = {
+  chart: { style: { fontFamily: BRAND.font }, spacing: [12, 16, 12, 12] },
+  title: { text: undefined },
+  subtitle: { text: undefined },
+  credits: { enabled: false },
+  legend: {
+    align: "center",
+    verticalAlign: "bottom",
+    itemStyle: { color: BRAND.slate, fontWeight: "600", fontSize: "13px" },
+  },
+}
+
+export const categoryAxis = (categories: string[]): Highcharts.XAxisOptions => ({
+  categories,
+  title: { text: undefined },
+  lineColor: BRAND.line,
+  tickLength: 0,
+  labels: { style: { color: BRAND.slate, fontSize: "12px" } },
+})
+
+export const valueAxis = (extra: Highcharts.YAxisOptions = {}): Highcharts.YAxisOptions => ({
+  min: 0,
+  allowDecimals: false,
+  title: { text: undefined },
+  gridLineColor: BRAND.line,
+  labels: { style: { color: "#7A7A7A", fontSize: "11px" } },
+  ...extra,
+})
+
+export const valueLabels = {
+  enabled: true,
+  style: { textOutline: "none", fontWeight: "700", color: BRAND.ink, fontSize: "11px" },
+}
 
 export async function buildMeProgramDeptCharts(
   params: BuildParams
 ): Promise<ReportChartImage[]> {
-  const { periodLabel, programName, points, overall } = params
-  const subtitle = `${programName || "Program"} • ${periodLabel} • All Departments`
+  const { points, overall } = params
 
-  const sorted = points.slice().sort(sortByRequiredDesc)
-  const categories = sorted.map(p => capLabel(p.dept || "Unmapped", 32))
-
-  // 0) Overall donut (Completed vs Pending)
+  // 0) Completion status for the period: completed vs outstanding interventions.
+  // Figures appear on the slices, in the legend and as the total in the middle,
+  // so they survive however the chart is scaled into a document.
+  const total = (overall.completed || 0) + (overall.pending || 0)
   const overallDonutOptions: Highcharts.Options = {
-    chart: { type: "pie" },
-    title: { text: "Program Completion Status (Overall)" },
-    subtitle: { text: subtitle },
-    credits: { enabled: false },
-    tooltip: { pointFormat: "<b>{point.y}</b> ({point.percentage:.1f}%)" },
+    ...brandBase,
+    chart: { ...brandBase.chart, type: "pie" },
+    title: {
+      text: `<span style="font-size:30px;font-weight:700;color:${BRAND.ink}">${total.toLocaleString("en-ZA")}</span><br/><span style="font-size:13px;color:${BRAND.slate}">interventions</span>`,
+      align: "center",
+      verticalAlign: "middle",
+      y: -10,
+      style: { fontFamily: BRAND.font },
+    },
+    legend: {
+      ...(brandBase.legend as any),
+      enabled: true,
+      labelFormat: "{name}: {y} ({percentage:.0f}%)",
+    },
     plotOptions: {
       pie: {
         innerSize: "62%",
-        dataLabels: {
-          enabled: true,
-          format: "<b>{point.name}</b>: {point.y} ({point.percentage:.1f}%)",
-          style: { textOutline: "none" }
-        }
-      }
+        borderWidth: 2,
+        borderColor: "#ffffff",
+        showInLegend: true,
+        dataLabels: [
+          {
+            enabled: true,
+            distance: 18,
+            format: "<b>{point.y}</b> ({point.percentage:.0f}%)",
+            style: { textOutline: "none", color: BRAND.ink, fontSize: "14px", fontWeight: "400" },
+            connectorColor: BRAND.muted,
+          },
+        ] as any,
+      },
     },
     series: [
       {
         type: "pie",
-        name: "Status",
+        name: "Interventions",
         data: [
-          { name: "Completed", y: overall.completed || 0 },
-          { name: "Remaining", y: overall.pending || 0 }
-        ]
-      }
-    ]
-  }
-
-  // 1) Required vs Completed (per dept) — two bars
-  const requiredVsCompletedOptions: Highcharts.Options = {
-    chart: { type: "bar" },
-    title: { text: "Required vs Completed (by Department)" },
-    subtitle: { text: subtitle },
-    credits: { enabled: false },
-    xAxis: { categories, title: { text: "Department" } },
-    yAxis: { min: 0, title: { text: "Count" }, allowDecimals: false },
-    legend: { align: "center", verticalAlign: "bottom" },
-    tooltip: { shared: true },
-    plotOptions: {
-      series: {
-        dataLabels: {
-          enabled: true,
-          style: { textOutline: "none", fontWeight: "700" }
-        }
-      }
-    },
-    series: [
-      {
-        type: "bar",
-        name: "Required",
-        data: sorted.map(p => p.required || 0)
+          { name: "Completed", y: overall.completed || 0, color: BRAND.maroon },
+          { name: "Outstanding", y: overall.pending || 0, color: BRAND.remaining },
+        ],
       },
-      {
-        type: "bar",
-        name: "Completed",
-        data: sorted.map(p => p.completed || 0)
-      }
-    ]
+    ],
   }
 
-  // 2) Workload for period — stacked: Assigned / In Progress / Completed
+  // 1) Workload for the period, stacked by status. Departments with no work in
+  // the period are left out (including "No department recorded" when it is 0).
+  const workloadRows = points
+    .map(p => ({ ...p, total: (p.assigned || 0) + (p.inProgress || 0) + (p.completedPeriod || 0) }))
+    .filter(p => p.total > 0)
+    .sort((a, b) => b.total - a.total)
   const workloadOptions: Highcharts.Options = {
-    chart: { type: "bar" },
-    title: { text: "Department Workload (Selected Period)" },
-    subtitle: { text: subtitle },
-    credits: { enabled: false },
-    xAxis: { categories, title: { text: "Department" } },
-    yAxis: {
-      min: 0,
-      title: { text: "Count" },
-      allowDecimals: false,
-      stackLabels: {
-        enabled: true,
-        style: { fontWeight: "700", textOutline: "none" }
-      }
-    },
-    legend: { align: "center", verticalAlign: "bottom" },
-    tooltip: { shared: true },
+    ...brandBase,
+    chart: { ...brandBase.chart, type: "bar" },
+    xAxis: categoryAxis(workloadRows.map(p => capLabel(p.dept || "No department recorded", 32))),
+    yAxis: valueAxis({
+      stackLabels: { enabled: true, style: { fontWeight: "700", textOutline: "none", color: BRAND.ink } },
+    }),
     plotOptions: {
+      bar: { borderWidth: 0, groupPadding: 0.1 },
       series: {
         stacking: "normal",
-        dataLabels: { enabled: true, style: { textOutline: "none" } }
-      }
+        dataLabels: {
+          enabled: true,
+          filter: { property: "y", operator: ">", value: 0 },
+          style: { textOutline: "none", color: "#ffffff", fontSize: "10px", fontWeight: "600" },
+        },
+      },
     },
     series: [
-      {
-        type: "bar",
-        name: "Assigned",
-        data: sorted.map(p => p.assigned || 0)
-      },
-      {
-        type: "bar",
-        name: "In Progress",
-        data: sorted.map(p => p.inProgress || 0)
-      },
-      {
-        type: "bar",
-        name: "Completed",
-        data: sorted.map(p => p.completedPeriod || 0)
-      }
-    ]
+      { type: "bar", name: "Assigned", color: BRAND.muted, data: workloadRows.map(p => p.assigned || 0) },
+      { type: "bar", name: "In Progress", color: BRAND.accent, data: workloadRows.map(p => p.inProgress || 0) },
+      { type: "bar", name: "Completed", color: BRAND.maroon, data: workloadRows.map(p => p.completedPeriod || 0) },
+    ],
   }
+  const workloadHeight = Math.max(300, Math.min(620, 110 + workloadRows.length * 44))
 
-  const [donutPng, reqVsDonePng, workloadPng] = await Promise.all([
-    renderHighchartsToPngDataUrl(overallDonutOptions, { width: 860, height: 420 }),
-    renderHighchartsToPngDataUrl(requiredVsCompletedOptions, { width: 860, height: 520 }),
-    renderHighchartsToPngDataUrl(workloadOptions, { width: 860, height: 520 })
+  const [donutPng, workloadPng] = await Promise.all([
+    renderHighchartsToPngDataUrl(overallDonutOptions, { width: 860, height: 440 }),
+    workloadRows.length
+      ? renderHighchartsToPngDataUrl(workloadOptions, { width: 860, height: workloadHeight })
+      : Promise.resolve(""),
   ])
 
-  return [
+  const charts: ReportChartImage[] = [
     {
       key: "confirmation",
       title: "3.3.1 Completion Status (Overall)",
       pngDataUrl: donutPng,
-      caption: "Overall completed vs remaining for the program and period.",
+      caption: "Interventions in the period: completed (evidence or confirmation) vs outstanding.",
       width: 620,
-      height: 290
+      height: 317,
     },
-    {
-      key: "reqVsCompleted",
-      title: "3.3.2 Required vs Completed (By Department)",
-      pngDataUrl: reqVsDonePng,
-      caption: "",
-      width: 620,
-      height: 380
-    },
-    {
-      key: "workload",
-      title: "3.3.3 Department Workload (Selected Period)",
-      pngDataUrl: workloadPng,
-      caption: "",
-      width: 620,
-      height: 380
-    }
   ]
+  if (workloadPng)
+    charts.push({
+      key: "workload",
+      title: "3.3.2 Department Workload (Selected Period)",
+      pngDataUrl: workloadPng,
+      caption: "Interventions in the period by status, by delivering department (M&E excluded).",
+      width: 620,
+      height: Math.round((workloadHeight / 860) * 620),
+    })
+  return charts
 }
