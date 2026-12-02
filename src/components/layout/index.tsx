@@ -2688,6 +2688,7 @@ export const CustomLayout: React.FC = () => {
                 "control-tower",
                 "timesheet",
                 "documentation",
+                "op-library",
                 "surveys-portal",
                 "personnel",
                 "inquiries",

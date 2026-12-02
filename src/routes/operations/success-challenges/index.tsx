@@ -17,9 +17,11 @@ import {
     Row,
     Segmented,
     Select,
+    Skeleton,
     Space,
     Table,
     Tag,
+    Tooltip,
     Typography,
     Upload,
     message,
@@ -27,11 +29,12 @@ import {
 } from 'antd'
 import './success-story.css'
 import { listEvents, type EventRecord } from '@/services/eventService'
-import { departmentNameOf, loadDepartmentRoles } from '@/services/departmentRoles'
+import { departmentHasRole, departmentNameOf, loadDepartmentRoles } from '@/services/departmentRoles'
 import { getStoryInvitees } from './storyEvent'
 import type { ColumnsType } from 'antd/es/table'
 import {
     BankOutlined,
+    BellOutlined,
     CalendarOutlined,
     CheckCircleOutlined,
     ArrowLeftOutlined,
@@ -75,10 +78,11 @@ import { getDownloadURL, ref, uploadBytes } from 'firebase/storage'
 import { withOwner, type UploadOwner } from '@/lib/storageOwner'
 import EventNatureCards, { natureFromFormat, type EventNature } from './EventNatureCards'
 import ChallengeCheckInModal, { type CheckInValues } from './ChallengeCheckInModal'
+import { notifyMonitoringOfCheckIn, sendChallengeFollowUp } from './challengeNotifications'
 import ChallengeFormModal from './ChallengeFormModal'
 import StoryReaderModal from './StoryReaderModal'
+import ChallengeSummaryModal from './ChallengeSummaryModal'
 import './story-reader.css'
-import { previewEventStory } from './previewStory'
 import { DashboardFilterBar, MotionCard } from '@/components/dashboards/metrics/Header'
 import { MetricTile } from '@/components/dashboards/metrics/MetricTile'
 const { Paragraph } = Typography
@@ -157,9 +161,21 @@ type Challenge = {
     dueDate?: any
     checkIns?: ChallengeCheckIn[]
     lastCheckInAt?: any
+    followUps?: ChallengeFollowUp[]
+    lastFollowUpAt?: any
     status?: string
+    departmentId?: string
     departmentName?: string
+    createdById?: string
+    createdByName?: string
     createdAt?: any
+}
+
+type ChallengeFollowUp = {
+    at?: any
+    byId?: string | null
+    byName?: string | null
+    note?: string | null
 }
 
 type ChallengeCheckIn = {
@@ -338,7 +354,10 @@ const resolveStoryDepartmentScope = async (user: any) => {
         if (userIds.length && (userIds.includes(clean(row?.createdById)) || userIds.includes(clean(row?.createdBy)))) return true
         return !!departmentId && clean(row?.departmentId) === departmentId
     }
-    return { departmentId, departmentName, isMainDepartment, canSeeAll, belongsToDepartment }
+    // M&E oversees every department's challenges (not their stories).
+    const { roles, departments } = await loadDepartmentRoles()
+    const isMonitoring = role === 'operations' && !!departmentId && departmentHasRole(departmentId, 'monitoring', roles, departments)
+    return { departmentId, departmentName, isMainDepartment, canSeeAll, isMonitoring, departments, belongsToDepartment }
 }
 
 const dateLikeToDayjs = (value: any) => {
@@ -448,8 +467,12 @@ const SuccessChallengesPage: React.FC = () => {
     const eventInvitees = useMemo(() => getStoryInvitees(selectedEvent), [selectedEvent])
     const [stories, setStories] = useState<SuccessStory[]>([])
     const [challenges, setChallenges] = useState<Challenge[]>([])
-    const [loading, setLoading] = useState(false)
+    // Starts true so the first paint shows skeletons, not zeros.
+    const [loading, setLoading] = useState(true)
     const [savingStory, setSavingStory] = useState(false)
+    const storySubmitLock = useRef(false)
+    const challengeSubmitLock = useRef(false)
+    const checkInSubmitLock = useRef(false)
     const [draftingStory, setDraftingStory] = useState(false)
     const [savingChallenge, setSavingChallenge] = useState(false)
     const [storyModalOpen, setStoryModalOpen] = useState(false)
@@ -469,6 +492,12 @@ const SuccessChallengesPage: React.FC = () => {
     const [storyKindFilter, setStoryKindFilter] = useState<'all' | 'SMME' | 'Event'>('all')
     const [storySourceFilter, setStorySourceFilter] = useState<'all' | 'SME' | 'Department'>('all')
     const [crossDepartmentStoryView, setCrossDepartmentStoryView] = useState(false)
+    // M&E sees every department's challenges and follows up instead of checking in.
+    const [monitoringView, setMonitoringView] = useState(false)
+    const [myDepartmentId, setMyDepartmentId] = useState('')
+    const [followUpChallenge, setFollowUpChallenge] = useState<Challenge | null>(null)
+    const [followUpNote, setFollowUpNote] = useState('')
+    const [sendingFollowUp, setSendingFollowUp] = useState(false)
     const [storyDepartmentLabel, setStoryDepartmentLabel] = useState('My department')
     const [statusFilter, setStatusFilter] = useState<ChallengeStatus | 'all'>('all')
     const [challengeTypeFilter, setChallengeTypeFilter] = useState<ChallengeType | 'all'>('all')
@@ -480,6 +509,8 @@ const SuccessChallengesPage: React.FC = () => {
             try {
                 const scope = await resolveStoryDepartmentScope(user)
                 setCrossDepartmentStoryView(scope.canSeeAll)
+                setMonitoringView(scope.isMonitoring)
+                setMyDepartmentId(scope.departmentId)
                 setStoryDepartmentLabel(scope.departmentName || 'My department')
                 const deptId = scope.departmentId
                 const assignedConstraints: any[] = []
@@ -547,18 +578,20 @@ const SuccessChallengesPage: React.FC = () => {
                     [...storyRows, ...smeStoryRows]
                         .filter((row: any) => isAllPrograms || !activeProgramId || !clean(row.programId) || clean(row.programId) === clean(activeProgramId))
                         .filter(scope.belongsToDepartment)
-                        .concat(import.meta.env.DEV ? [previewEventStory] : [])
                         .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0))
                 )
 
                 const challengeSnap = await getDocs(collection(db, 'operationalChallenges'))
                 const challengeRows = challengeSnap.docs
-                    .map(d => ({ id: d.id, ...(d.data() as any) })) as Challenge[]
+                    .map(d => {
+                        const row = { id: d.id, ...(d.data() as any) }
+                        return { ...row, departmentName: firstText(row.departmentName, departmentNameOf(row.departmentId, scope.departments, '')) }
+                    }) as Challenge[]
                 setChallenges(
                     challengeRows
                         .filter((row: any) => {
                             if (!isAllPrograms && activeProgramId && clean(row.programId) && clean(row.programId) !== clean(activeProgramId)) return false
-                            return scope.canSeeAll || (!!deptId && clean(row.departmentId) === deptId)
+                            return scope.canSeeAll || scope.isMonitoring || (!!deptId && clean(row.departmentId) === deptId)
                         })
                         .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0))
                 )
@@ -758,7 +791,9 @@ const SuccessChallengesPage: React.FC = () => {
     }
 
     const handleStorySubmit = async (values: any) => {
-        if (storyStep !== 3 || savingStory) return
+        // A ref, not state: a fast second click runs before the re-render
+        // that would make `savingStory` true, and would save a second copy.
+        if (storyStep !== 3 || storySubmitLock.current) return
         const isEvent = values.storyKind === 'Event'
         if (!user || (!isEvent && !selectedSme)) return
         const event = isEvent && values.eventId ? storyEvents.find(item => item.id === values.eventId) : undefined
@@ -779,6 +814,7 @@ const SuccessChallengesPage: React.FC = () => {
         } : {}
         const departmentId = event?.departmentId || clean(user?.departmentId) || null
         const departmentName = firstText(event?.departmentName, event?.department, !crossDepartmentStoryView ? storyDepartmentLabel : '')
+        storySubmitLock.current = true
         setSavingStory(true)
         try {
             const intervention = interventions.find(item => item.id === values.interventionId)
@@ -872,12 +908,14 @@ const SuccessChallengesPage: React.FC = () => {
             console.error(error)
             message.error('Failed to save success story.')
         } finally {
+            storySubmitLock.current = false
             setSavingStory(false)
         }
     }
 
     const handleChallengeSubmit = async (values: any) => {
-        if (!user) return
+        if (!user || challengeSubmitLock.current) return
+        challengeSubmitLock.current = true
         setSavingChallenge(true)
         try {
             const isUnresponsive = values.challengeType === 'Unresponsive SMEs'
@@ -942,11 +980,16 @@ const SuccessChallengesPage: React.FC = () => {
             console.error(error)
             message.error('Failed to save challenge.')
         } finally {
+            challengeSubmitLock.current = false
             setSavingChallenge(false)
         }
     }
 
     const openChallengeModal = (record?: Challenge) => {
+        if (record && !ownsChallenge(record)) {
+            message.info('Only the department that logged this challenge can update it.')
+            return
+        }
         setEditingChallenge(record || null)
         setChallengeInitial(record ? {
             challengeType: record.challengeType || 'General',
@@ -971,7 +1014,8 @@ const SuccessChallengesPage: React.FC = () => {
     }
 
     const handleCheckInSubmit = async (values: CheckInValues) => {
-        if (!user || !checkInChallenge) return
+        if (!user || !checkInChallenge || checkInSubmitLock.current) return
+        checkInSubmitLock.current = true
         setSavingCheckIn(true)
         try {
             const mitigated = values.outcome === 'mitigated'
@@ -997,12 +1041,23 @@ const SuccessChallengesPage: React.FC = () => {
             }
             await updateDoc(doc(db, 'operationalChallenges', checkInChallenge.id), { ...update, checkIns: arrayUnion(entry) })
             setChallenges(prev => prev.map(item => item.id === checkInChallenge.id ? { ...item, ...update, checkIns: [...(item.checkIns || []), entry] } : item))
+            // M&E hears what the department reported; a failed notice must not undo the check-in.
+            try {
+                await notifyMonitoringOfCheckIn(
+                    checkInChallenge,
+                    { ...entry, status: update.status },
+                    getAuth().currentUser?.uid
+                )
+            } catch (notifyError) {
+                console.error('Failed to notify M&E of the check-in', notifyError)
+            }
             message.success(mitigated ? 'Marked as mitigated.' : 'Check-in saved and target date updated.')
             setCheckInChallenge(null)
         } catch (error) {
             console.error(error)
             message.error('Failed to save the check-in.')
         } finally {
+            checkInSubmitLock.current = false
             setSavingCheckIn(false)
         }
     }
@@ -1015,7 +1070,7 @@ const SuccessChallengesPage: React.FC = () => {
         setSegment('challenges')
         const target = challenges.find(item => item.id === challengeId)
         if (!target) message.info('That challenge is not available in your current view.')
-        else if (searchParams.get('checkin')) setCheckInChallenge(target)
+        else if (searchParams.get('checkin') && ownsChallenge(target) && !isClosedStatus(target.status)) setCheckInChallenge(target)
         else setViewChallenge(target)
         setSearchParams({}, { replace: true })
     }, [challenges, loading, searchParams, setSearchParams])
@@ -1052,12 +1107,19 @@ const SuccessChallengesPage: React.FC = () => {
             entry.supportNeeded ? `Support needed: ${entry.supportNeeded}` : '',
             entry.newDueDate?.toDate?.() ? `New target ${dayjs(entry.newDueDate.toDate()).format('YYYY-MM-DD')}` : ''
         ].filter(Boolean).join(' - ')).join('\n')
+        const followUps = (record.followUps || []).map(entry => [
+            formatDateTime(entry.at),
+            entry.byName,
+            entry.note
+        ].filter(Boolean).join(' - ')).join('\n')
         return ([
+            ['Department', clean(record.departmentName)],
             ['What happened', clean(record.details)],
             ['SMEs involved', record.smeNames?.join(', ') || ''],
             ['Awaiting response on', record.communicationItems?.join(', ') || ''],
             ['Communication attempts', attempts],
             ['Proposed mitigation', mitigation],
+            ['M&E follow-ups', followUps],
             ['Check-ins', checkIns],
             ['Status and timeline', [record.status || 'Open', due ? `Due ${due}` : ''].filter(Boolean).join(' - ')]
         ] as Array<[string, string]>).filter(([, value]) => !!clean(value))
@@ -1080,6 +1142,60 @@ const SuccessChallengesPage: React.FC = () => {
             ]
     }
 
+    // Only the department that logged a challenge updates it or checks in on it.
+    // Older challenges without a department belong to whoever logged them.
+    const ownsChallenge = (record: Challenge) => {
+        const departmentId = clean(record.departmentId)
+        if (departmentId) return !!myDepartmentId && departmentId === myDepartmentId
+        const myIds = [user?.id, user?.uid].map(clean).filter(Boolean)
+        return !!clean(record.createdById) && myIds.includes(clean(record.createdById))
+    }
+    // Mitigated: marked resolved, or the latest check-in says so.
+    const isMitigated = (record: Challenge) => {
+        if (norm(record.status) === 'resolved') return true
+        const checkIns = record.checkIns || []
+        return checkIns[checkIns.length - 1]?.outcome === 'mitigated'
+    }
+    // M&E follows up on other departments' challenges.
+    const followsUpOn = (record: Challenge) => monitoringView && !ownsChallenge(record)
+    const showDepartmentColumn = monitoringView || crossDepartmentStoryView
+    const isOverdue = (record: Challenge) =>
+        !isClosedStatus(record.status) && !!record.dueDate?.toDate?.() && dayjs(record.dueDate.toDate()).isBefore(dayjs(), 'day')
+
+    const handleSendFollowUp = async () => {
+        const target = followUpChallenge
+        if (!user || !target || sendingFollowUp) return
+        setSendingFollowUp(true)
+        try {
+            const senderName = user.name || user.email || 'M&E'
+            const sentTo = await sendChallengeFollowUp(target, followUpNote, senderName)
+            if (!sentTo) {
+                message.warning(`Nobody in ${target.departmentName || 'that department'} can receive this follow-up. Check who manages the department.`)
+                return
+            }
+            const entry: ChallengeFollowUp = {
+                at: Timestamp.now(),
+                byId: user.id || user.uid || null,
+                byName: senderName,
+                note: clean(followUpNote) || null
+            }
+            await updateDoc(doc(db, 'operationalChallenges', target.id), {
+                followUps: arrayUnion(entry),
+                lastFollowUpAt: entry.at
+            })
+            setChallenges(prev => prev.map(item => item.id === target.id
+                ? { ...item, followUps: [...(item.followUps || []), entry], lastFollowUpAt: entry.at }
+                : item))
+            message.success(`Follow-up sent to ${sentTo} ${sentTo === 1 ? 'person' : 'people'} in ${target.departmentName || 'the department'}.`)
+            setFollowUpChallenge(null)
+        } catch (error) {
+            console.error(error)
+            message.error('Failed to send the follow-up.')
+        } finally {
+            setSendingFollowUp(false)
+        }
+    }
+
     const challengeColumns: ColumnsType<Challenge> = [
         {
             title: 'Challenge',
@@ -1091,6 +1207,16 @@ const SuccessChallengesPage: React.FC = () => {
                 </Space>
             )
         },
+        ...(showDepartmentColumn ? [{
+            title: 'Department',
+            key: 'department',
+            render: (_: unknown, record: Challenge) => record.departmentName || '-',
+            sorter: (a: Challenge, b: Challenge) => clean(a.departmentName).localeCompare(clean(b.departmentName)),
+            filters: Array.from(new Set(challenges.map(item => clean(item.departmentName)).filter(Boolean)))
+                .sort()
+                .map(name => ({ text: name, value: name })),
+            onFilter: (value: any, record: Challenge) => clean(record.departmentName) === value
+        }] : []),
         {
             title: 'SMEs',
             render: (_, record) => record.smeNames?.length ? record.smeNames.join(', ') : '-'
@@ -1125,8 +1251,21 @@ const SuccessChallengesPage: React.FC = () => {
             render: (_, record) => (
                 <Space size={6}>
                     <Button size='small' icon={<EyeOutlined />} onClick={() => setViewChallenge(record)}>View</Button>
-                    {!isClosedStatus(record.status) && <Button size='small' icon={<CheckCircleOutlined />} onClick={() => setCheckInChallenge(record)}>Check in</Button>}
-                    <Button size='small' onClick={() => openChallengeModal(record)}>Update</Button>
+                    {!isClosedStatus(record.status) && (ownsChallenge(record) ? (
+                        <Button size='small' icon={<CheckCircleOutlined />} onClick={() => setCheckInChallenge(record)}>Check in</Button>
+                    ) : followsUpOn(record) && (
+                        <Tooltip title={record.lastFollowUpAt ? `Last followed up ${formatDateTime(record.lastFollowUpAt)}` : 'Ask the department whether this has been mitigated'}>
+                            <Button
+                                size='small'
+                                danger={isOverdue(record)}
+                                icon={<BellOutlined />}
+                                onClick={() => { setFollowUpNote(''); setFollowUpChallenge(record) }}
+                            >
+                                Follow up
+                            </Button>
+                        </Tooltip>
+                    ))}
+                    {ownsChallenge(record) && <Button size='small' onClick={() => openChallengeModal(record)}>Update</Button>}
                 </Space>
             )
         }
@@ -1159,6 +1298,7 @@ const SuccessChallengesPage: React.FC = () => {
             return (
                 norm(row.title).includes(q) ||
                 norm(row.details).includes(q) ||
+                norm(row.departmentName).includes(q) ||
                 (row.smeNames || []).some(name => norm(name).includes(q)) ||
                 (row.communicationItems || []).some(item => norm(item).includes(q)) ||
                 (row.communicationAttempts || []).some(attempt => norm(`${attempt.channel} ${attempt.notes}`).includes(q)) ||
@@ -1186,7 +1326,7 @@ const SuccessChallengesPage: React.FC = () => {
         { name: 'In Progress', y: challenges.filter(item => clean(item.status) === 'In Progress').length, color: '#1677ff' },
         { name: 'Resolved', y: challenges.filter(item => clean(item.status) === 'Resolved').length, color: '#52c41a' },
         { name: 'Closed', y: challenges.filter(item => clean(item.status) === 'Closed').length, color: '#8c8c8c' }
-    ]
+    ].filter(item => item.y > 0)
 
     const largestStatusCount = Math.max(1, ...challengeStatusData.map(item => item.y))
 
@@ -1278,12 +1418,13 @@ const SuccessChallengesPage: React.FC = () => {
                         { icon: <LockOutlined />, tone: 'neutral' as const, title: 'Closed', value: statusCount('Closed'), active: statusFilter === 'Closed', onClick: () => setStatusFilter(statusFilter === 'Closed' ? 'all' : 'Closed') }
                     ]).map(metric => (
                         <Col xs={24} sm={12} xl={segment === 'stories' ? 8 : undefined} className={segment === 'stories' ? undefined : 'metric-col-5'} key={metric.title}>
-                            <MetricTile icon={metric.icon} tone={metric.tone} title={metric.title} value={metric.value} onClick={metric.onClick} wrapperStyle={metric.active ? { border: '1px solid var(--app-accent, #1677ff)', boxShadow: '0 4px 14px rgba(22,119,255,0.15)' } : undefined} />
+                            <MetricTile loading={loading} icon={metric.icon} tone={metric.tone} title={metric.title} value={metric.value} onClick={metric.onClick} wrapperStyle={metric.active ? { border: '1px solid var(--app-accent, #1677ff)', boxShadow: '0 4px 14px rgba(22,119,255,0.15)' } : undefined} />
                         </Col>
                     ))}
                 </Row>
 
-                <DashboardFilterBar>
+                {/* The surrounding Space already spaces the sections. */}
+                <DashboardFilterBar marginBottom={0}>
                     <Segmented<PageSegment>
                         block
                         value={segment}
@@ -1307,6 +1448,19 @@ const SuccessChallengesPage: React.FC = () => {
                                 </div>
                             }
                             filterBarProps={{ className: 'success-page-filter-container' }}
+                            loading={loading}
+                            skeleton={
+                                <Row gutter={[16, 16]}>
+                                    {[0, 1, 2].map(index => (
+                                        <Col xs={24} md={12} xl={8} key={index}>
+                                            <Card style={{ borderRadius: 14 }} styles={{ body: { padding: 16 } }}>
+                                                <Skeleton.Node active style={{ width: '100%', height: 160 }}><span /></Skeleton.Node>
+                                                <Skeleton active title paragraph={{ rows: 3 }} style={{ marginTop: 16 }} />
+                                            </Card>
+                                        </Col>
+                                    ))}
+                                </Row>
+                            }
                         >
                             {filteredStories.length ? (
                                 <Row gutter={[16, 16]}>{filteredStories.map(record => <Col xs={24} md={12} xl={8} key={record.id}>{renderStoryCard(record)}</Col>)}</Row>
@@ -1318,9 +1472,9 @@ const SuccessChallengesPage: React.FC = () => {
                         </MotionCard>
                     ) : (
                         <Row gutter={[16, 16]}>
-                            {totalChallenges > 0 && (
-                                <Col xs={24} xl={8}>
-                                    <MotionCard>
+                            {(loading || totalChallenges > 0) && (
+                                <Col xs={24} lg={7} xl={5}>
+                                    <MotionCard loading={loading} skeletonRows={4}>
                                         <Space direction='vertical' size={20} style={{ width: '100%' }}>
                                             <Typography.Text type='secondary'>{totalChallenges} challenges in total</Typography.Text>
                                             {challengeStatusData.map(item => <div key={item.name} aria-label={`${item.name}: ${item.y} challenges`}>
@@ -1333,8 +1487,12 @@ const SuccessChallengesPage: React.FC = () => {
                                     </MotionCard>
                                 </Col>
                             )}
-                            <Col xs={24} xl={totalChallenges > 0 ? 16 : 24}>
+                            <Col xs={24} lg={loading || totalChallenges > 0 ? 17 : 24} xl={loading || totalChallenges > 0 ? 19 : 24}>
                                 <MotionCard
+                                    loading={loading}
+                                    skeleton='table'
+                                    skeletonRows={6}
+                                    skeletonColumns={showDepartmentColumn ? 7 : 6}
                                     filterBarProps={{ className: 'success-page-filter-container' }}
                                     filterBar={
                                         <div className='success-page-filters challenge-library-filters'>
@@ -1349,7 +1507,6 @@ const SuccessChallengesPage: React.FC = () => {
                                         rowKey='id'
                                         columns={challengeColumns}
                                         dataSource={filteredChallenges}
-                                        loading={loading}
                                         scroll={{ x: 900 }}
                                         expandable={{
                                             expandedRowRender: record => (
@@ -1542,8 +1699,60 @@ const SuccessChallengesPage: React.FC = () => {
                 onSubmit={handleCheckInSubmit}
             />
 
+            <Modal
+                title='Follow up on this challenge'
+                open={!!followUpChallenge}
+                onCancel={() => setFollowUpChallenge(null)}
+                okText='Send follow-up'
+                okButtonProps={{ icon: <BellOutlined />, loading: sendingFollowUp }}
+                onOk={handleSendFollowUp}
+                destroyOnClose
+            >
+                {followUpChallenge && (() => {
+                    const due = followUpChallenge.dueDate?.toDate?.() ? dayjs(followUpChallenge.dueDate.toDate()) : null
+                    const overdue = isOverdue(followUpChallenge)
+                    return (
+                        <Space direction='vertical' size={12} style={{ width: '100%' }}>
+                            <div>
+                                <Space wrap size={6}>
+                                    <Tag>{followUpChallenge.departmentName || 'Unknown department'}</Tag>
+                                    <Tag color={overdue ? 'red' : 'gold'} icon={<CalendarOutlined />}>
+                                        {due ? `${overdue ? 'Overdue since' : 'Due'} ${due.format('D MMM YYYY')}` : 'No due date'}
+                                    </Tag>
+                                </Space>
+                                <Typography.Title level={5} style={{ margin: '8px 0 0' }}>{followUpChallenge.title}</Typography.Title>
+                            </div>
+                            <Typography.Text type='secondary'>
+                                The department gets an in-app message asking whether this has been mitigated, with a link straight to its check-in.
+                                You'll be notified when they check in.
+                            </Typography.Text>
+                            {followUpChallenge.lastFollowUpAt && (
+                                <Alert type='info' showIcon message={`Last followed up ${formatDateTime(followUpChallenge.lastFollowUpAt)}${followUpChallenge.followUps?.length ? ` (${followUpChallenge.followUps.length} so far)` : ''}.`} />
+                            )}
+                            <TextArea
+                                rows={3}
+                                maxLength={300}
+                                showCount
+                                placeholder='Add a note (optional), e.g. "Please include the revised timeline."'
+                                value={followUpNote}
+                                onChange={event => setFollowUpNote(event.target.value)}
+                            />
+                        </Space>
+                    )
+                })()}
+            </Modal>
+
+            <ChallengeSummaryModal
+                challenge={viewChallenge && !isMitigated(viewChallenge) ? viewChallenge : null}
+                onClose={() => setViewChallenge(null)}
+                onCheckIn={viewChallenge && ownsChallenge(viewChallenge) && !isClosedStatus(viewChallenge.status)
+                    ? () => { const target = viewChallenge; setViewChallenge(null); setCheckInChallenge(target) }
+                    : undefined}
+            />
+
+            {/* The story view is kept for challenges that were mitigated. */}
             <StoryReaderModal
-                story={viewChallenge ? { title: viewChallenge.title, attachments: [] } : null}
+                story={viewChallenge && isMitigated(viewChallenge) ? { title: viewChallenge.title, attachments: [] } : null}
                 modalTitle='Challenge'
                 sections={viewChallenge ? getChallengeSections(viewChallenge) : []}
                 cover=''
@@ -1553,8 +1762,8 @@ const SuccessChallengesPage: React.FC = () => {
                     <Tag color={isClosedStatus(viewChallenge.status) ? 'green' : viewChallenge.status === 'In Progress' ? 'blue' : 'gold'}>{viewChallenge.status || 'Open'}</Tag>
                 </> : undefined}
                 outcomeLabels={['Proposed mitigation']}
-                celebrate={!!viewChallenge && isClosedStatus(viewChallenge.status)}
-                finaleHeading={viewChallenge && isClosedStatus(viewChallenge.status) ? 'Challenge resolved' : 'That is the full picture'}
+                celebrate
+                finaleHeading='Challenge resolved'
                 onClose={() => setViewChallenge(null)}
             />
         </div>
