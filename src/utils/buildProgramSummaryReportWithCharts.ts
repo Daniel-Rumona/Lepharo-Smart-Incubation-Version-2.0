@@ -67,6 +67,69 @@ type ApplicationDoc = {
 const norm = (s: any) => String(s ?? "").trim()
 const low = (s: any) => norm(s).toLowerCase()
 
+/** First non-empty line, cut to a short sentence: the report wants headlines, not the story. */
+const headline = (value: unknown, max = 160) => {
+  const line = norm(value).split(/\r?\n/).map(norm).find(Boolean) || ""
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line
+}
+
+const toJsDate = (value: any): Date | null => {
+  const date = value?.toDate?.() ? value.toDate() : value?.seconds ? new Date(value.seconds * 1000) : value ? new Date(value) : null
+  return date && !Number.isNaN(date.getTime()) ? date : null
+}
+
+/**
+ * Success stories and events captured in the period, across every department
+ * (department-submitted stories and SME-submitted ones), one line each.
+ */
+async function loadPeriodStories(params: {
+  start: dayjs.Dayjs
+  end: dayjs.Dayjs
+  programId?: string | null
+  departmentName: (id: unknown) => string
+}): Promise<NonNullable<MonthlyReportData["successStories"]>> {
+  const { start, end, programId, departmentName } = params
+  const [departmentSnap, smeSnap] = await Promise.all([
+    getDocs(collection(db, "successStories")),
+    getDocs(query(collection(db, "smeFeedback"), where("type", "==", "success_story")))
+  ])
+  const inScope = (row: any) => {
+    const created = toJsDate(row.createdAt)
+    if (!created || created < start.toDate() || created > end.toDate()) return false
+    // Same rule as the stories page: untagged stories show under every programme.
+    return !programId || !norm(row.programId) || norm(row.programId) === norm(programId)
+  }
+  const rows = [
+    ...departmentSnap.docs.map(d => ({ ...(d.data() as any), source: "Department" })),
+    ...smeSnap.docs.map(d => ({ ...(d.data() as any), source: "SME" }))
+  ].filter(inScope)
+
+  return rows
+    .map(row => {
+      const isEvent = row.storyKind === "Event"
+      const department = norm(row.departmentName) || departmentName(row.departmentId) || (row.source === "SME" ? "SME submitted" : "—")
+      const attendance = isEvent && Number(row.attendeeCount) > 0
+        ? `${row.attendeeCount} ${row.attendeeCountBasis === "invited" ? "invited" : "attended"}`
+        : ""
+      const outcome = isEvent
+        ? headline(row.eventBenefits || row.summary)
+        : headline(row.achievement || row.summary || row.message)
+      return {
+        title: norm(row.title) || norm(row.eventTitle) || (isEvent ? "Event" : "Success story"),
+        kind: isEvent ? "Event" : "SMME story",
+        department,
+        subject: isEvent ? [norm(row.eventTitle) || "Lepharo event", attendance].filter(Boolean).join(" · ") : norm(row.smeName) || "—",
+        date: dayjs(toJsDate(row.createdAt)!).format("D MMM YYYY"),
+        sortKey: toJsDate(row.createdAt)!.getTime(),
+        context: isEvent ? norm(row.eventTitle) : norm(row.smeName),
+        intervention: norm(row.interventionTitle) || department,
+        outcome: outcome || "—"
+      }
+    })
+    .sort((a, b) => a.department.localeCompare(b.department) || a.sortKey - b.sortKey)
+    .map(({ sortKey: _sortKey, ...story }) => story)
+}
+
 function periodRange(period: {
   month: number
   year: number
@@ -618,6 +681,19 @@ const interventionsThisMonth = await buildMonthlyInterventionTrackerRows({
     }
   } as any)
 
+  // A missing stories section must not stop the rest of the report.
+  let successStories: MonthlyReportData["successStories"] = []
+  try {
+    successStories = await loadPeriodStories({
+      start,
+      end,
+      programId,
+      departmentName: id => depNameById.get(norm(id)) || ""
+    })
+  } catch (error) {
+    console.error("[report] could not load success stories", error)
+  }
+
   return {
     meta: {
       departmentName: reportTitleDepartmentName,
@@ -651,6 +727,8 @@ const interventionsThisMonth = await buildMonthlyInterventionTrackerRows({
 
     interventionsThisMonth,
     engagementsWithoutMOV,
+
+    successStories,
 
     conclusion:
       "Focus on moving Assigned items forward and ensure evidence is uploaded or completion is confirmed once work is done."

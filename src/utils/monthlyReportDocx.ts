@@ -117,7 +117,15 @@ export type SuccessStory = {
     title?: string
     context: string
     intervention: string
+    /** One line: the key result or benefit. */
     outcome: string
+    /** 'SMME story' or 'Event'. */
+    kind?: string
+    department?: string
+    /** The SME, or the event (with attendance). */
+    subject?: string
+    /** When it was captured, e.g. "2 Oct 2026". */
+    date?: string
 }
 
 export type MonthlyReportData = {
@@ -367,16 +375,10 @@ export async function exportMonthlyDepartmentReportDocx(
                     ...(data.successStories?.length
                         ? [
                             spacer(),
-                            heading('8. Success Stories / Highlights', 1),
-                            ...data.successStories.flatMap((s, idx) => [
-                                heading(s.title || `Success Story ${idx + 1}`, 2),
-                                bulletList([
-                                    `Context: ${s.context}`,
-                                    `Intervention: ${s.intervention}`,
-                                    `Outcome: ${s.outcome}`
-                                ]),
-                                spacer(6)
-                            ])
+                            heading('8. Success Stories & Events', 1),
+                            para(storiesSummaryLine(data.successStories)),
+                            ...buildStoriesTable(data.successStories),
+                            spacer(6)
                         ]
                         : []),
 
@@ -961,6 +963,42 @@ function buildInterventionsTable(rows: InterventionRow[]) {
 /** -----------------------------
  * Risks & actions
  * ------------------------------ */
+/** "5 success stories and 2 events were captured across 4 departments." */
+export function storiesSummaryLine(stories: SuccessStory[]) {
+    const events = stories.filter(s => s.kind === 'Event').length
+    const smmeStories = stories.length - events
+    const departments = new Set(stories.map(s => s.department).filter(Boolean)).size
+    const parts = [
+        smmeStories ? `${smmeStories} success ${smmeStories === 1 ? 'story' : 'stories'}` : '',
+        events ? `${events} ${events === 1 ? 'event' : 'events'}` : ''
+    ].filter(Boolean).join(' and ')
+    const verb = stories.length === 1 ? 'was' : 'were'
+    return `${parts} ${verb} captured this period${departments > 1 ? ` across ${departments} departments` : ''}.`.replace(/^./, c => c.toUpperCase())
+}
+
+/** One row per story or event: the headline only, not the full write-up. */
+export const storyTableRow = (s: SuccessStory) => [
+    s.date || '—',
+    s.kind || 'Story',
+    s.department || '—',
+    s.subject ? `${s.title || '—'} (${s.subject})` : s.title || '—',
+    s.outcome || '—'
+]
+
+function buildStoriesTable(rows: SuccessStory[]) {
+    return [
+        new DTable({
+            width: { size: 100, type: WidthType.PERCENTAGE },
+            rows: [
+                new DRow({
+                    children: ['Date', 'Type', 'Department', 'Story / event', 'Key result'].map(headerCell)
+                }),
+                ...rows.map(r => new DRow({ children: storyTableRow(r).map(value => cell(value)) }))
+            ]
+        })
+    ]
+}
+
 function buildRisksTable(rows: RiskRow[]) {
     return [
         new DTable({

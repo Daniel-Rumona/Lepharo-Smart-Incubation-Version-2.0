@@ -15,6 +15,7 @@ import type {
     KPIStatus,
     MonthlyReportData
 } from '@/utils/monthlyReportDocx'
+import { storiesSummaryLine, storyTableRow } from '@/utils/monthlyReportDocx'
 
 const REPORT_TYPE = 'Monitoring & Evaluation'
 const TITLE = 'Programme Report'
@@ -302,12 +303,11 @@ export async function exportMeProgrammeReportPdf(
     }
 
     if (data.successStories?.length) {
-        h('Success stories')
-        data.successStories.forEach((s, i) => {
-            r.callout(`${s.context}\n\nIntervention: ${s.intervention}\nOutcome: ${s.outcome}`, {
-                title: s.title || `Success story ${i + 1}`,
-                tone: 'good'
-            })
+        h('Success stories and events')
+        r.paragraph(storiesSummaryLine(data.successStories))
+        r.table({
+            head: ['Date', 'Type', 'Department', 'Story / event', 'Key result'],
+            body: data.successStories.map(storyTableRow)
         })
     }
 
@@ -494,13 +494,18 @@ export async function exportMeProgrammeReportPptx(
             { kicker: 'Performance' }
         )
 
-    if (data.successStories?.length)
-        data.successStories.forEach((s, i) =>
-            d.bulletSlide(s.title || `Success story ${i + 1}`, [s.context, `Intervention: ${s.intervention}`], {
-                kicker: 'Highlights',
-                takeaway: s.outcome
-            })
-        )
+    // One table for the period's stories and events; long lists continue on extra slides.
+    if (data.successStories?.length) {
+        const perSlide = 8
+        for (let i = 0; i < data.successStories.length; i += perSlide) {
+            d.tableSlide(
+                i === 0 ? 'Success stories and events' : 'Success stories and events (continued)',
+                ['Date', 'Type', 'Department', 'Story / event', 'Key result'],
+                data.successStories.slice(i, i + perSlide).map(storyTableRow),
+                { kicker: 'Highlights', colW: [1.4, 1.2, 2, 3.4, 4.13] }
+            )
+        }
+    }
 
     if (data.challengesAndRisks?.length || data.correctiveActionsNextMonth?.length) {
         section('Risks and next steps')
