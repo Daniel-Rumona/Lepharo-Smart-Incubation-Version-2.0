@@ -3153,6 +3153,31 @@ export const InterventionsAssignments: React.FC = () => {
 
             const preparedRows: any[] = [];
             const closedSkipped: string[] = [];
+            // SMEs who already have this recurring intervention for the cycle.
+            // Saving the same group again created duplicates (5 Oct 2026: the
+            // Wellness workshop was saved three times, 168 records for 56 SMEs).
+            const sameCycleSkipped: string[] = [];
+            // Records already saved for an intervention + cycle, read from
+            // Firestore once per pair so a stale page cannot let a repeat through.
+            const savedForCycle = new Map<string, Promise<any[]>>();
+            const savedRecordsFor = (interventionId: string, cycleKey: string) => {
+                const cacheKey = `${interventionId}|${cycleKey}`;
+                if (!savedForCycle.has(cacheKey)) {
+                    savedForCycle.set(
+                        cacheKey,
+                        getDocs(
+                            query(
+                                collection(db, "assignedInterventions"),
+                                where("interventionId", "==", interventionId),
+                                where("cycleKey", "==", cycleKey)
+                            )
+                        )
+                            .then((snap) => snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })))
+                            .catch(() => [])
+                    );
+                }
+                return savedForCycle.get(cacheKey)!;
+            };
 
             for (const pid of selectedIds) {
                 const participant = participants.find(
@@ -3230,6 +3255,20 @@ export const InterventionsAssignments: React.FC = () => {
                     recurrenceLocal,
                     assignedAt
                 );
+
+                if (assignmentMode === "recurring" && cycleKeyLocal) {
+                    const sameRecord = (a: any) =>
+                        String(a?.participantId) === String(pid) &&
+                        String(a?.interventionId) === String(ivId) &&
+                        String(a?.subInterventionId || "") === String(hasSubs ? selectedSubId : "") &&
+                        String(a?.cycleKey || "") === String(cycleKeyLocal) &&
+                        !["cancelled", "declined"].includes(String(a?.assignmentStatus || "").toLowerCase());
+                    const saved = await savedRecordsFor(ivId, cycleKeyLocal);
+                    if (assignedForParticipant.some(sameRecord) || saved.some(sameRecord)) {
+                        sameCycleSkipped.push(String((participant as any).beneficiaryName || pid));
+                        continue;
+                    }
+                }
 
                 if (assignmentMode === "once-off") {
                     const alreadyCompleted = assignedForParticipant.some((a) => {
@@ -3380,11 +3419,18 @@ export const InterventionsAssignments: React.FC = () => {
                     `Skipped ${closedSkipped.length} SME${closedSkipped.length === 1 ? "" : "s"} whose support is closed: ${closedSkipped.slice(0, 3).join(", ")}${closedSkipped.length > 3 ? "…" : ""}`
                 );
             }
+            if (sameCycleSkipped.length) {
+                message.warning(
+                    `Skipped ${sameCycleSkipped.length} SME${sameCycleSkipped.length === 1 ? "" : "s"} who already have this intervention for this cycle: ${sameCycleSkipped.slice(0, 3).join(", ")}${sameCycleSkipped.length > 3 ? "…" : ""}`
+                );
+            }
             if (!preparedRows.length) {
                 message.error(
-                    closedSkipped.length
-                        ? "Support is closed for every selected SME."
-                        : "No valid assignments were prepared."
+                    sameCycleSkipped.length && !closedSkipped.length
+                        ? "Every selected SME already has this intervention for this cycle, so nothing new was assigned."
+                        : closedSkipped.length
+                            ? "Support is closed for every selected SME."
+                            : "No valid assignments were prepared."
                 );
                 return;
             }

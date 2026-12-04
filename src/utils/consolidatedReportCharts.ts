@@ -176,7 +176,7 @@ export async function buildMeProgramDeptCharts(
   const charts: ReportChartImage[] = [
     {
       key: "confirmation",
-      title: "3.3.1 Completion Status (Overall)",
+      title: "3.3.1 Completion Status",
       pngDataUrl: donutPng,
       caption: "Interventions in the period: completed (evidence or confirmation) vs outstanding.",
       width: 620,
@@ -186,7 +186,7 @@ export async function buildMeProgramDeptCharts(
   if (workloadPng)
     charts.push({
       key: "workload",
-      title: "3.3.2 Department Workload (Selected Period)",
+      title: "3.3.2 Department Workload",
       pngDataUrl: workloadPng,
       caption: "Interventions in the period by status, by delivering department (M&E excluded).",
       width: 620,

@@ -18,6 +18,7 @@ import {
 } from '@/routes/kpis/tracker/trackerModel'
 import { withKpiDataCache } from '@/services/kpiCalculationService'
 import { buildMovEngagementTracker } from '@/utils/movEngagementTracker'
+import { dedupeAssignments, reportEventDate } from '@/utils/reportGroupAssignments'
 import {
     nf,
     norm,
@@ -95,7 +96,8 @@ const isDone = (r: Row) =>
 
 // The date an intervention belongs to: completed, else due, else assigned. Never
 // updatedAt, which bulk edits move to today (see buildProgramSummaryReportWithCharts).
-const eventDate = (r: Row) => toDate(r.completedAt) || toDate(r.assigneeCompletedAt) || toDate(r.dueDate) || toDate(r.createdAt)
+// A record from a monthly cycle stays in its cycle's month (see reportEventDate).
+const eventDate = (r: Row) => reportEventDate({ ...r, completedAt: r.completedAt || r.assigneeCompletedAt }) || null
 
 const titleOf = (r: Row) => norm(r.interventionTitle) || norm(r.title) || 'Untitled intervention'
 
@@ -136,7 +138,8 @@ export async function buildDelivery(ctx: ReportContext, familyIds: Set<string>):
         const snap = await getDocs(query(collection(db, 'assignedInterventions'), where('departmentId', 'in', ids.slice(i, i + 30))))
         snap.docs.forEach(d => rows.push({ id: d.id, ...(d.data() as any) }))
     }
-    const mine = rows.filter(r => !ctx.programId || norm(r.programId) === ctx.programId)
+    // Duplicate copies (same SME, intervention and cycle) count once.
+    const mine = dedupeAssignments(rows.filter(r => !ctx.programId || norm(r.programId) === ctx.programId))
     const inPeriod = mine.filter(r => within(eventDate(r), ctx.start, ctx.end))
     const completed = inPeriod.filter(isDone)
     const open = inPeriod.filter(r => !isDone(r))

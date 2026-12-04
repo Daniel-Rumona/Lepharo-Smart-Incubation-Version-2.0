@@ -15,6 +15,7 @@ import { db } from "@/firebase"
 import type { MonthlyReportData, InterventionRow } from "@/utils/monthlyReportDocx"
 import { buildMeProgramDeptCharts } from "@/utils/consolidatedReportCharts"
 import { buildMonthlyInterventionTrackerRows } from "./buildMonthlyInterventionTrackerRows"
+import { dedupeAssignments, reportEventDate } from "@/utils/reportGroupAssignments"
 import { departmentHasRole, normalizeDepartmentRoles } from "@/services/departmentRoleLogic"
 
 type BuildParams = {
@@ -186,8 +187,9 @@ const anyToDate = (v: any): Date | undefined => {
 // due, else when it was assigned. Never updatedAt: any edit (a sync function or
 // a backfill touching every document) moves updatedAt to today, which pulled
 // hundreds of old interventions into the current month.
+// A record from a monthly cycle stays in its cycle's month (see reportEventDate).
 function eventDate(ai: AssignedInterventionDoc): Date | undefined {
-  return anyToDate(ai.completedAt) || anyToDate(ai.dueDate) || anyToDate(ai.createdAt)
+  return reportEventDate(ai as any)
 }
 
 function inPeriod(d: Date | undefined, start: dayjs.Dayjs, end: dayjs.Dayjs) {
@@ -346,10 +348,13 @@ export async function buildConsolidatedMeProgramReport(
   const base: QueryConstraint[] = programId ? [where("programId", "==", programId)] : []
 
   const aiSnap = await getDocs(query(collection(db, "assignedInterventions"), ...base))
-  const allAssigned: AssignedInterventionDoc[] = aiSnap.docs.map(d => ({
-    id: d.id,
-    ...(d.data() as any)
-  }))
+  // Duplicate copies (same SME, intervention and cycle) count once.
+  const allAssigned: AssignedInterventionDoc[] = dedupeAssignments(
+    aiSnap.docs.map(d => ({
+      id: d.id,
+      ...(d.data() as any)
+    }))
+  )
 
 
   const assignedInPeriod = allAssigned.filter(ai => inPeriod(eventDate(ai), start, end))

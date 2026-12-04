@@ -39,6 +39,7 @@ import { MetricTile } from "@/components/dashboards/metrics/MetricTile";
 import { useActiveProgramId } from "@/lib/useActiveProgramId";
 import DepartmentReportExport from "@/components/reports/DepartmentReportExport";
 import PageSkeleton from "@/components/shared/PageSkeleton";
+import { dedupeAssignments } from "@/utils/reportGroupAssignments";
 import { useDashboardDateRange } from "@/lib/useDashboardDateRange";
 import { ChartSpecRenderer } from "@/components/ai/ChartSpecRenderer";
 import type { ChartSpec } from "@/services/aiAssistantService";
@@ -309,11 +310,14 @@ const ReportingDashboard: React.FC = () => {
 
         const applyRows = () => {
             const list =
-                filterReportRecords(
-                    Array.from(
-                        rowsByBatch.values()
-                    ).flat(),
-                    user?.email
+                // Duplicate copies (same SME, intervention and cycle) count once.
+                dedupeAssignments(
+                    filterReportRecords(
+                        Array.from(
+                            rowsByBatch.values()
+                        ).flat(),
+                        user?.email
+                    )
                 ) as AssignedIntervention[];
 
             const missingProgramId =

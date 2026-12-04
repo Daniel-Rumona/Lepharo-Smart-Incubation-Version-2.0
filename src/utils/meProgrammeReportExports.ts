@@ -8,7 +8,7 @@ import { createLepharoPdf } from '@/lib/reportTemplates/lepharoPdf'
 import { createLepharoDeck } from '@/lib/reportTemplates/lepharoPptx'
 import type { DeckKpi, LepharoDeck } from '@/lib/reportTemplates/lepharoPptx'
 import type { LepharoPdfReport, PdfKpi } from '@/lib/reportTemplates/lepharoPdf'
-import { movCentreNote, movEmptyNote, type MovCounts, type MovTrackerData } from '@/utils/movEngagementTracker'
+import { movCentreNote, movEmptyNote, movGap, type MovCounts, type MovTrackerData } from '@/utils/movEngagementTracker'
 import { renderMovTrackerCharts } from '@/utils/movTrackerCharts'
 import type {
     InterventionRow,
@@ -70,12 +70,17 @@ const headline = (data: MonthlyReportData) => {
             note: tracked ? `${pct(b.notServiced, tracked)}% awaiting evidence` : undefined
         })
     const t = data.movTracker
-    if (t)
+    if (t) {
+        // Evidence sent for review against the work recorded: the gap M&E needs to see.
+        const gap = movGap(t, data.interventionsByDepartment)
         tiles.push({
-            label: 'MOVs approved',
-            value: `${pct(t.totals.approved, t.totals.received)}%`,
-            note: `${num(t.totals.approved)} of ${num(t.totals.received)} MOVs`
+            label: 'MOVs sent to M&E',
+            value: num(t.totals.received),
+            note: gap.totals.recorded
+                ? `${gap.share}% of ${num(gap.totals.recorded)} recorded · ${num(t.totals.approved)} approved`
+                : `${num(t.totals.approved)} approved`
         })
+    }
     else if (mov)
         tiles.push({
             label: 'MOVs validated',
@@ -293,7 +298,7 @@ export async function exportMeProgrammeReportPdf(
         if (refs.length) r.paragraph(`The full ${refs.join('; the ')}.`, { muted: true })
     }
 
-    if (data.movTracker) await pdfMovTracker(r, h, data.movTracker)
+    if (data.movTracker) await pdfMovTracker(r, h, data.movTracker, data.interventionsByDepartment)
 
     if (data.systemUsage) {
         h(`${data.systemUsage.systemName} usage`)
@@ -484,7 +489,7 @@ export async function exportMeProgrammeReportPptx(
         }
     }
 
-    if (data.movTracker) deckMovTracker(d, section, data.movTracker)
+    if (data.movTracker) deckMovTracker(d, section, data.movTracker, data.interventionsByDepartment)
 
     if (data.kpis?.length)
         d.tableSlide(
@@ -548,12 +553,18 @@ const change = (now: number, before: number) => {
 const issueStatus = (x: MovTrackerData['issues'][number]) =>
     x.ongoing && x.resolved ? `${x.resolved} resolved, ${x.ongoing} ongoing` : x.ongoing ? 'Ongoing' : 'Resolved'
 
-const trackerTiles = (t: MovTrackerData): PdfKpi[] => {
-    const tiles: PdfKpi[] = [
-        { label: 'MOVs received', value: num(t.totals.received), note: 'Submitted to M&E' },
-        { label: 'MOVs approved', value: num(t.totals.approved), note: 'Evidence validated by M&E' },
-        { label: 'Accuracy', value: accuracy(t.totals), note: 'Approved of received' }
-    ]
+const trackerTiles = (t: MovTrackerData, gap: ReturnType<typeof movGap>): PdfKpi[] => {
+    const tiles: PdfKpi[] = []
+    if (gap.totals.recorded)
+        tiles.push({ label: 'Interventions recorded', value: num(gap.totals.recorded), note: 'In the period' })
+    tiles.push(
+        {
+            label: 'MOVs sent to M&E',
+            value: num(t.totals.received),
+            note: gap.totals.recorded ? `${gap.share}% of interventions recorded` : 'For review'
+        },
+        { label: 'MOVs approved', value: num(t.totals.approved), note: `${accuracy(t.totals)} of those sent` }
+    )
     const c = t.comparison
     if (c?.hasData)
         tiles.push({
@@ -563,6 +574,28 @@ const trackerTiles = (t: MovTrackerData): PdfKpi[] => {
         })
     return tiles
 }
+
+const GAP_HEAD = ['Department', 'Interventions recorded', 'MOVs sent', 'Approved', 'Accuracy', 'Not sent']
+
+/** The one MOV table: recorded vs sent vs approved, by department. */
+const gapRows = (gap: ReturnType<typeof movGap>) => [
+    ...gap.rows.map(r => [
+        r.department,
+        num(r.recorded),
+        num(r.sent),
+        num(r.approved),
+        accuracy({ received: r.sent, approved: r.approved }),
+        num(Math.max(0, r.recorded - r.sent))
+    ]),
+    [
+        'Total',
+        num(gap.totals.recorded),
+        num(gap.totals.sent),
+        num(gap.totals.approved),
+        accuracy({ received: gap.totals.sent, approved: gap.totals.approved }),
+        num(Math.max(0, gap.totals.recorded - gap.totals.sent))
+    ]
+]
 
 const matrixRows = (t: MovTrackerData) => {
     const body = t.departments.map(dep => [
@@ -574,7 +607,7 @@ const matrixRows = (t: MovTrackerData) => {
     return body
 }
 
-const receivedApprovedRows = (t: MovTrackerData, keys: string[], src: Record<string, MovCounts>) => [
+const sentApprovedRows = (t: MovTrackerData, keys: string[], src: Record<string, MovCounts>) => [
     ...keys.map(k => [k, num(src[k]?.received || 0), num(src[k]?.approved || 0), accuracy(src[k])]),
     ['Total', num(t.totals.received), num(t.totals.approved), accuracy(t.totals)]
 ]
@@ -598,45 +631,78 @@ const boldLastRow = (rows: number) => ({
     }
 })
 
-async function pdfMovTracker(r: LepharoPdfReport, h: (title: string) => void, t: MovTrackerData) {
+/** Departments in the chart: the ones that recorded work or sent MOVs, most recorded first. */
+const gapChart = (gap: ReturnType<typeof movGap>) => {
+    const rows = [...gap.rows].sort((a, b) => b.recorded - a.recorded)
+    return {
+        labels: rows.map(r => r.department),
+        series: [
+            { name: 'Interventions recorded', values: rows.map(r => r.recorded) },
+            { name: 'MOVs sent to M&E', values: rows.map(r => r.sent) }
+        ]
+    }
+}
+
+async function pdfMovTracker(r: LepharoPdfReport, h: (title: string) => void, t: MovTrackerData, recorded: MonthlyReportData['interventionsByDepartment']) {
     const regionWord = t.regionLabel.toLowerCase()
+    const gap = movGap(t, recorded)
     r.pageBreak()
     h('MOV engagement tracker')
     r.paragraph(
-        `MOVs submitted to M&E for ${t.periodLabel}, one per SME per department per month. ` +
+        `MOVs departments sent to M&E for review for ${t.periodLabel}, one per SME per department per month, set against the interventions they recorded. ` +
             `Approved means M&E has validated the evidence. ` +
             movCentreNote(t)
     )
+    if (gap.statement) r.callout(gap.statement, { title: 'Evidence sent for review', tone: gap.share < 50 ? 'risk' : 'info' })
     const empty = movEmptyNote(t)
-    if (empty) {
+    if (empty && !gap.rows.length) {
         r.callout(empty)
         return
     }
-    r.kpis(trackerTiles(t))
-
-    // Department x region, as in the monthly engagement tracker.
-    const many = t.regions.length > 5
-    const matrix = matrixRows(t)
-    r.table({
-        caption: `Approved MOVs by department and ${regionWord}`,
-        head: ['Department', ...t.regions, 'Total'],
-        body: matrix,
-        options: {
-            styles: { fontSize: many ? 7.5 : 8.5, halign: 'center' },
-            columnStyles: { 0: { halign: 'left', cellWidth: many ? 42 : 52 } },
-            ...boldLastRow(matrix.length)
-        }
-    })
+    r.kpis(trackerTiles(t, gap))
 
     let charts: Awaited<ReturnType<typeof renderMovTrackerCharts>> | null = null
     try {
-        charts = await renderMovTrackerCharts(t)
+        charts = await renderMovTrackerCharts(t, gapChart(gap))
     } catch {
         charts = null
     }
-    if (charts) {
-        r.image(charts.byDepartment.png, { title: 'MOVs per department', maxHeight: 95 })
-        if (t.regions.length > 1) r.image(charts.byRegion.png, { title: `MOVs by ${regionWord}`, maxHeight: 85 })
+    if (charts?.recordedVsSent) r.image(charts.recordedVsSent.png, { title: 'Interventions recorded vs MOVs sent', maxHeight: 100 })
+
+    const rows = gapRows(gap)
+    r.table({
+        caption: 'MOVs by department',
+        head: GAP_HEAD,
+        body: rows,
+        options: {
+            styles: { halign: 'right', fontSize: 8.5 },
+            columnStyles: { 0: { halign: 'left', cellWidth: 56 } },
+            ...boldLastRow(rows.length)
+        }
+    })
+
+    // Centres only matter when there is more than one.
+    if (t.regions.length > 1) {
+        const many = t.regions.length > 5
+        const matrix = matrixRows(t)
+        r.table({
+            caption: `Approved MOVs by department and ${regionWord}`,
+            head: ['Department', ...t.regions, 'Total'],
+            body: matrix,
+            options: {
+                styles: { fontSize: many ? 7.5 : 8.5, halign: 'center' },
+                columnStyles: { 0: { halign: 'left', cellWidth: many ? 42 : 52 } },
+                ...boldLastRow(matrix.length)
+            }
+        })
+        if (charts) r.image(charts.byRegion.png, { title: `Approved MOVs by ${regionWord}`, maxHeight: 85 })
+        const byRegion = sentApprovedRows(t, t.regions, t.byRegion)
+        r.table({
+            caption: `MOVs sent vs approved by ${regionWord}`,
+            head: [t.regionLabel, 'Sent', 'Approved', 'Accuracy'],
+            body: byRegion,
+            options: { styles: { halign: 'right' }, columnStyles: { 0: { halign: 'left' } }, ...boldLastRow(byRegion.length) }
+        })
     }
 
     const c = t.comparison
@@ -649,7 +715,7 @@ async function pdfMovTracker(r: LepharoPdfReport, h: (title: string) => void, t:
             // The heading travels with its chart onto a new page if needed.
             if (charts?.comparison) r.image(charts.comparison.png, { title, maxHeight: 90 })
             else r.subheading(title)
-            const rows = [
+            const cmp = [
                 ...t.departments.map(dep => [
                     dep,
                     num(c.byDepartment[dep]?.approved || 0),
@@ -660,47 +726,33 @@ async function pdfMovTracker(r: LepharoPdfReport, h: (title: string) => void, t:
             ]
             r.table({
                 head: ['Department', c.label, t.periodLabel, 'Change'],
-                body: rows,
-                options: { styles: { halign: 'right' }, columnStyles: { 0: { halign: 'left' } }, ...boldLastRow(rows.length) }
+                body: cmp,
+                options: { styles: { halign: 'right' }, columnStyles: { 0: { halign: 'left' } }, ...boldLastRow(cmp.length) }
             })
         }
     }
 
-    // Received vs approved, by department and by region.
-    const rvOptions = (rows: number) => ({
-        styles: { halign: 'right' as const },
-        columnStyles: { 0: { halign: 'left' as const } },
-        ...boldLastRow(rows)
-    })
-    const byDept = receivedApprovedRows(t, t.departments, t.byDepartment)
-    r.table({ caption: 'Received vs approved by department', head: ['Department', 'Received', 'Approved', 'Accuracy'], body: byDept, options: rvOptions(byDept.length) })
-    const byRegion = receivedApprovedRows(t, t.regions, t.byRegion)
-    r.table({ caption: `Received vs approved by ${regionWord}`, head: [t.regionLabel, 'Received', 'Approved', 'Accuracy'], body: byRegion, options: rvOptions(byRegion.length) })
-
     if (t.months.length > 1) {
-        const rows = monthRows(t)
+        const mrows = monthRows(t)
         r.table({
             caption: 'Approved MOVs per department by month',
             head: ['Department', ...t.months.map(m => dayjs(`${m}-01`).format('MMM YYYY')), 'Total'],
-            body: rows,
-            options: { styles: { halign: 'center' }, columnStyles: { 0: { halign: 'left' } }, ...boldLastRow(rows.length) }
+            body: mrows,
+            options: { styles: { halign: 'center' }, columnStyles: { 0: { halign: 'left' } }, ...boldLastRow(mrows.length) }
         })
     }
 
-    r.subheading(`MOV issues – ${t.periodLabel}`)
     if (!t.issues.length) {
+        r.subheading(`MOV issues – ${t.periodLabel}`)
         r.paragraph('No queries were raised on the MOVs for this period.', { muted: true })
         return
     }
-    r.paragraph('Queries raised on the period’s MOVs, grouped by wording. Departments get feedback and can resolve each one.', { muted: true })
+    const top = [...t.issues].sort((a, b) => b.count - a.count).slice(0, ISSUE_SLIDE_ROWS)
+    r.subheading(`Top MOV issues – ${t.periodLabel}`)
+    r.paragraph('These are the top issues raised on the period’s MOVs.', { muted: true })
     r.table({
         head: [t.regionLabel, 'Issues', 'Type of issue', 'Status'],
-        body: t.issues.map((x, i) => [
-            i > 0 && t.issues[i - 1].region === x.region ? '' : x.region,
-            num(x.count),
-            x.issue,
-            issueStatus(x)
-        ]),
+        body: top.map(x => [x.region, num(x.count), x.issue, issueStatus(x)]),
         options: {
             styles: { fontSize: 8.5 },
             columnStyles: { 0: { cellWidth: 30, fontStyle: 'bold' }, 1: { cellWidth: 16, halign: 'center' }, 3: { cellWidth: 34 } },
@@ -713,34 +765,72 @@ async function pdfMovTracker(r: LepharoPdfReport, h: (title: string) => void, t:
     })
 }
 
-function deckMovTracker(d: LepharoDeck, section: (title: string, blurb?: string) => unknown, t: MovTrackerData) {
+function deckMovTracker(
+    d: LepharoDeck,
+    section: (title: string, blurb?: string) => unknown,
+    t: MovTrackerData,
+    recorded: MonthlyReportData['interventionsByDepartment']
+) {
     const regionWord = t.regionLabel.toLowerCase()
-    section('MOV engagement tracker', `MOVs received and approved for ${t.periodLabel}, by department and ${regionWord}.`)
+    const gap = movGap(t, recorded)
+    section('MOV engagement tracker', `Interventions recorded against the MOVs departments sent to M&E for review in ${t.periodLabel}.`)
     const empty = movEmptyNote(t)
-    if (empty) {
+    if (empty && !gap.rows.length) {
         d.bulletSlide('MOVs at a glance', [empty], { kicker: 'MOV tracker' })
         return
     }
-    d.kpiSlide('MOVs at a glance', trackerTiles(t) as DeckKpi[], { kicker: 'MOV tracker' })
+    d.kpiSlide('MOVs at a glance', trackerTiles(t, gap) as DeckKpi[], { kicker: 'MOV tracker', commentary: gap.statement || undefined })
 
-    const deptW = 3.4
-    const otherW = (d.bodyWidth - deptW) / (t.regions.length + 1)
-    d.tableSlide(`Approved MOVs by department and ${regionWord}`, ['Department', ...t.regions, 'Total'], matrixRows(t), {
-        kicker: 'MOV tracker',
-        colW: [deptW, ...Array(t.regions.length + 1).fill(otherW)]
-    })
-
-    d.chartSlide(
-        'MOVs per department',
-        { type: 'bar', labels: t.departments, series: [{ name: 'Approved MOVs', values: t.departments.map(x => t.byDepartment[x]?.approved || 0) }] },
-        { kicker: 'MOV tracker' }
-    )
-    if (t.regions.length > 1)
+    if (gap.rows.length) {
+        const chart = gapChart(gap)
         d.chartSlide(
-            `MOVs by ${regionWord}`,
-            { type: 'bar', labels: t.regions, series: [{ name: 'Approved MOVs', values: t.regions.map(x => t.byRegion[x]?.approved || 0) }] },
-            { kicker: 'MOV tracker' }
+            'Interventions recorded vs MOVs sent',
+            { type: 'bar', labels: chart.labels, series: chart.series },
+            {
+                kicker: 'MOV tracker',
+                notes: [
+                    `${num(gap.totals.recorded)} interventions recorded; ${num(gap.totals.sent)} MOVs sent (${gap.share}%).`,
+                    ...gap.silent.slice(0, 3).map(r => `${r.department}: ${num(r.recorded)} recorded, none sent.`)
+                ]
+            }
         )
+        d.tableSlide('MOVs by department', GAP_HEAD, gapRows(gap), {
+            kicker: 'MOV tracker',
+            colW: [4.13, 1.8, 1.5, 1.5, 1.5, 1.7]
+        })
+    }
+
+    // Centres only matter when there is more than one.
+    if (t.regions.length > 1) {
+        const deptW = 3.4
+        const otherW = (d.bodyWidth - deptW) / (t.regions.length + 1)
+        d.tableSlide(`Approved MOVs by department and ${regionWord}`, ['Department', ...t.regions, 'Total'], matrixRows(t), {
+            kicker: 'MOV tracker',
+            colW: [deptW, ...Array(t.regions.length + 1).fill(otherW)]
+        })
+        d.tableSlide(`MOVs sent vs approved by ${regionWord}`, [t.regionLabel, 'Sent', 'Approved', 'Accuracy'], sentApprovedRows(t, t.regions, t.byRegion), {
+            kicker: 'MOV tracker',
+            colW: [6.13, 2, 2, 2]
+        })
+        t.departments
+            .filter(dep => (t.byDepartment[dep]?.received || 0) > 0)
+            .forEach(dep => {
+                const regs = t.regions.filter(reg => (t.matrix[dep]?.[reg]?.received || 0) > 0)
+                const b = t.byDepartment[dep]
+                d.chartSlide(
+                    `${dep} – ${t.periodLabel}`,
+                    {
+                        type: 'column',
+                        labels: regs,
+                        series: [
+                            { name: 'Sent', values: regs.map(reg => t.matrix[dep]?.[reg]?.received || 0) },
+                            { name: 'Approved', values: regs.map(reg => t.matrix[dep]?.[reg]?.approved || 0) }
+                        ]
+                    },
+                    { kicker: 'Departmental tracker', notes: [`Sent: ${num(b.received)}`, `Approved: ${num(b.approved)}`, `Accuracy: ${accuracy(b)}`] }
+                )
+            })
+    }
 
     const c = t.comparison
     if (c?.hasData)
@@ -764,49 +854,15 @@ function deckMovTracker(d: LepharoDeck, section: (title: string, blurb?: string)
             }
         )
 
-    d.tableSlide('Received vs approved by department', ['Department', 'Received', 'Approved', 'Accuracy'], receivedApprovedRows(t, t.departments, t.byDepartment), {
-        kicker: 'MOV tracker',
-        colW: [6.13, 2, 2, 2]
-    })
-    if (t.regions.length > 1)
-        d.tableSlide(`Received vs approved by ${regionWord}`, [t.regionLabel, 'Received', 'Approved', 'Accuracy'], receivedApprovedRows(t, t.regions, t.byRegion), {
-            kicker: 'MOV tracker',
-            colW: [6.13, 2, 2, 2]
-        })
-
-    // One slide per department with MOVs: received vs approved by region.
-    if (t.regions.length > 1)
-        t.departments
-            .filter(dep => (t.byDepartment[dep]?.received || 0) > 0)
-            .forEach(dep => {
-                const regs = t.regions.filter(reg => (t.matrix[dep]?.[reg]?.received || 0) > 0)
-                const b = t.byDepartment[dep]
-                d.chartSlide(
-                    `${dep} – ${t.periodLabel}`,
-                    {
-                        type: 'column',
-                        labels: regs,
-                        series: [
-                            { name: 'Received', values: regs.map(reg => t.matrix[dep]?.[reg]?.received || 0) },
-                            { name: 'Approved', values: regs.map(reg => t.matrix[dep]?.[reg]?.approved || 0) }
-                        ]
-                    },
-                    { kicker: 'Departmental tracker', notes: [`Total received: ${num(b.received)}`, `Total approved: ${num(b.approved)}`, `Accuracy: ${accuracy(b)}`] }
-                )
-            })
-
     if (t.months.length > 1)
         d.tableSlide('Approved MOVs per department by month', ['Department', ...t.months.map(m => dayjs(`${m}-01`).format('MMM')), 'Total'], monthRows(t), {
             kicker: 'MOV tracker'
         })
 
-    // Query messages are long, so the slide keeps to the most frequent; the
-    // PDF carries the full list.
     if (t.issues.length) {
         const top = [...t.issues].sort((a, b) => b.count - a.count).slice(0, ISSUE_SLIDE_ROWS)
-        const more = t.issues.length - top.length
         d.tableSlide(
-            more > 0 ? `Top MOV issues – ${t.periodLabel} (${top.length} of ${t.issues.length}, full list in the PDF)` : `MOV issues – ${t.periodLabel}`,
+            `Top MOV issues – ${t.periodLabel}`,
             [t.regionLabel, 'Issues', 'Type of issue', 'Status'],
             top.map(x => [x.region, num(x.count), x.issue.length > 110 ? `${x.issue.slice(0, 107)}…` : x.issue, issueStatus(x)]),
             { kicker: 'MOV tracker', colW: [2.2, 1.1, 6.6, 2.23] }

@@ -27,9 +27,14 @@ export type MovTrackerChartImages = {
     byDepartment: { png: string; width: number; height: number }
     byRegion: { png: string; width: number; height: number }
     comparison?: { png: string; width: number; height: number }
+    /** Interventions recorded vs MOVs sent, by department (when given). */
+    recordedVsSent?: { png: string; width: number; height: number }
 }
 
-export async function renderMovTrackerCharts(t: MovTrackerData): Promise<MovTrackerChartImages> {
+export async function renderMovTrackerCharts(
+    t: MovTrackerData,
+    gap?: { labels: string[]; series: { name: string; values: number[] }[] }
+): Promise<MovTrackerChartImages> {
     const deptRows = t.departments
     const regionRows = t.regions.filter(r => (t.byRegion[r]?.received || 0) > 0)
     const width = 860
@@ -69,10 +74,22 @@ export async function renderMovTrackerCharts(t: MovTrackerData): Promise<MovTrac
         jobs.push(renderHighchartsToPngDataUrl(cmpOptions, { width, height: ch }))
     }
 
-    const [deptPng, regionPng, cmpPng] = await Promise.all(jobs)
+    const gh = gap?.labels.length ? heightFor(gap.labels.length, 46) : 0
+    const gapJob = gap?.labels.length
+        ? renderHighchartsToPngDataUrl(
+              barChart(gap.labels, [
+                  { type: 'bar', name: gap.series[0].name, color: BRAND.muted, data: gap.series[0].values },
+                  { type: 'bar', name: gap.series[1].name, color: BRAND.maroon, data: gap.series[1].values }
+              ]),
+              { width, height: gh }
+          )
+        : Promise.resolve('')
+
+    const [[deptPng, regionPng, cmpPng], gapPng] = await Promise.all([Promise.all(jobs), gapJob])
     return {
         byDepartment: { png: deptPng, width, height: dh },
         byRegion: { png: regionPng, width, height: rh },
-        ...(cmpPng ? { comparison: { png: cmpPng, width, height: ch } } : {})
+        ...(cmpPng ? { comparison: { png: cmpPng, width, height: ch } } : {}),
+        ...(gapPng ? { recordedVsSent: { png: gapPng, width, height: gh } } : {})
     }
 }

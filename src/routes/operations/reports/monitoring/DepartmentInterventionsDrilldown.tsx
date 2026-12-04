@@ -20,7 +20,7 @@ import { getCanonicalInterventionStatus } from "./interventionStatus";
 import { fetchAllDepartments } from "@/utils/reportingDepartments";
 import { ArrowLeftOutlined } from "@ant-design/icons";
 import { filterReportRecords, loadReportVisibilityContext } from "@/utils/reportVisibility";
-import { rollupReportAssignments } from "@/utils/reportGroupAssignments";
+import { dedupeAssignments, reportEventDate, rollupReportAssignments } from "@/utils/reportGroupAssignments";
 
 
 type Props = {
@@ -68,8 +68,42 @@ const fadeSwitch = {
     },
 };
 
-const tsToDate = (v: any) =>
-    v?.toDate?.() ?? (v instanceof Date ? v : undefined);
+// Dates may be Timestamps, Dates, {seconds} maps or ISO strings.
+const tsToDate = (v: any): Date | undefined => {
+    if (!v) return undefined;
+    if (typeof v?.toDate === "function") return v.toDate();
+    if (v instanceof Date) return v;
+    if (typeof v === "object" && Number.isFinite(v.seconds)) return new Date(v.seconds * 1000);
+    if (typeof v === "string") {
+        const d = new Date(v);
+        return Number.isNaN(d.getTime()) ? undefined : d;
+    }
+    return undefined;
+};
+
+/**
+ * The date an intervention belongs to: when it was completed, else when it is
+ * due, else when it was assigned. Never updatedAt: any edit (a backfill or a
+ * sync touching every record) moves it to today, which pulled old open work
+ * into the current month. Same rule as the M&E programme report.
+ */
+const eventDate = (r: { completedAt?: any; dueDate?: any; createdAt?: any; cycleKey?: string }) =>
+    reportEventDate(r as any);
+
+/**
+ * A recurring group workshop keeps one group key across months (one Wellness
+ * group ran 5 Oct – 1 Dec with 168 records). Rolled up whole and dated by its
+ * newest record, it showed only in its last month. Keying each record's group
+ * by its own month counts the workshop once in every month it ran.
+ */
+const groupedByMonth = <T extends { groupAssignmentId?: string; groupId?: string; groupKey?: string; completedAt?: any; dueDate?: any; createdAt?: any }>(rows: T[]): T[] =>
+    rows.map((r) => {
+        const key = String(r.groupAssignmentId || r.groupId || r.groupKey || "").trim();
+        if (!key) return r;
+        const d = eventDate(r);
+        const month = d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}` : "undated";
+        return { ...r, groupAssignmentId: `${key}|${month}`, groupId: undefined, groupKey: undefined };
+    });
 
 const inRange = (
     d: Date | undefined,
@@ -180,6 +214,7 @@ export default function InterventionsDeptDrilldownChart({
             snapshot?: any;
             createdAt?: any;
             completedAt?: any;
+            dueDate?: any;
             updatedAt?: any;
             interventionId?: string;
             programId?: string;
@@ -279,7 +314,8 @@ export default function InterventionsDeptDrilldownChart({
 
                 setDepartments(deps);
                 setApplications(apps);
-                setAssigned(ai);
+                // Duplicate copies (same SME, intervention and cycle) count once.
+                setAssigned(dedupeAssignments(ai));
                 setInterventions(intMap);
                 setDrillState({ level: "top" });
             } finally {
@@ -338,15 +374,18 @@ export default function InterventionsDeptDrilldownChart({
         >();
         const range = { dateFrom, dateTo, monthIndex, year };
 
-        for (const rollup of rollupReportAssignments(assigned, getCanonicalInterventionStatus)) {
+        const hasRange =
+            !!(dateFrom || dateTo || (typeof monthIndex === "number" && typeof year === "number"));
+        // Only the period's records, grouped per month, so a group's earlier months still count.
+        const inPeriodRows = groupedByMonth(
+            hasRange ? assigned.filter((r) => inRange(eventDate(r), range)) : assigned
+        );
+
+        for (const rollup of rollupReportAssignments(inPeriodRows, getCanonicalInterventionStatus)) {
             const ai = rollup.record;
             const canonicalStatus = rollup.status;
             const dates = rollup.members
-                .map((member) => tsToDate(
-                    canonicalStatus === "completed"
-                        ? member.completedAt || member.updatedAt || member.createdAt
-                        : member.updatedAt || member.createdAt
-                ))
+                .map((member) => eventDate(member))
                 .filter((date): date is Date => !!date)
                 .sort((a, b) => b.getTime() - a.getTime());
             const d = dates[0];
@@ -613,10 +652,10 @@ export default function InterventionsDeptDrilldownChart({
     const timeSeriesOptions = useMemo<Highcharts.Options>(() => {
         const selectedDepartment = drillState.level === "top" ? filterDeptCanonical : drillState.department;
         const buckets = new Map<string, { date: Date; assigned: Set<string>; completed: Set<string>; inProgress: Set<string> }>();
-        rollupReportAssignments(assigned, getCanonicalInterventionStatus).forEach((rollup) => {
+        rollupReportAssignments(groupedByMonth(assigned), getCanonicalInterventionStatus).forEach((rollup) => {
             const record = rollup.record;
             const date = rollup.members
-                .map((member) => tsToDate(member.completedAt || member.updatedAt || member.createdAt))
+                .map((member) => eventDate(member))
                 .filter((value): value is Date => !!value)
                 .sort((a, b) => b.getTime() - a.getTime())[0];
             const department = depKeyFromAssigned(record);

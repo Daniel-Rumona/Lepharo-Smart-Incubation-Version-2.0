@@ -57,6 +57,50 @@ export type MovTrackerData = {
     issues: MovIssueRow[]
 }
 
+export type MovGapRow = { department: string; recorded: number; sent: number; approved: number }
+
+/**
+ * Interventions each department recorded in the period against the MOVs it
+ * sent to M&E for review: the report's main MOV table and the sentence that
+ * says plainly where evidence is missing. `recorded` maps department name →
+ * interventions in the period (MonthlyReportData.interventionsByDepartment).
+ */
+export const movGap = (t: MovTrackerData, recorded: Array<{ department: string; count: number }> = []) => {
+    const recordedBy = new Map(recorded.map(r => [r.department, r.count]))
+    const departments = Array.from(new Set([...recorded.map(r => r.department), ...t.departments]))
+    const rows: MovGapRow[] = departments
+        .map(department => ({
+            department,
+            recorded: recordedBy.get(department) || 0,
+            sent: t.byDepartment[department]?.received || 0,
+            approved: t.byDepartment[department]?.approved || 0
+        }))
+        .filter(r => r.recorded || r.sent)
+        .sort((a, b) => b.recorded - b.sent - (a.recorded - a.sent) || b.recorded - a.recorded)
+    const totals = rows.reduce(
+        (acc, r) => ({ recorded: acc.recorded + r.recorded, sent: acc.sent + r.sent, approved: acc.approved + r.approved }),
+        { recorded: 0, sent: 0, approved: 0 }
+    )
+    const nf = (n: number) => n.toLocaleString('en-ZA')
+    const share = totals.recorded ? Math.round((totals.sent / totals.recorded) * 100) : 0
+    const silent = rows.filter(r => r.recorded > 0 && r.sent === 0)
+    const short = rows.filter(r => r.sent > 0 && r.sent < r.recorded)
+    const statement = !totals.recorded
+        ? ''
+        : [
+              `Departments recorded ${nf(totals.recorded)} interventions in ${t.periodLabel} but sent ${nf(totals.sent)} MOVs (${share}%) to M&E for review.`,
+              silent.length
+                  ? `${silent.map(r => `${r.department} (${nf(r.recorded)} recorded)`).join(', ')} sent none.`
+                  : '',
+              short.length
+                  ? `Others sent fewer MOVs than interventions recorded: ${short.map(r => `${r.department} ${nf(r.sent)} of ${nf(r.recorded)}`).join(', ')}.`
+                  : ''
+          ]
+              .filter(Boolean)
+              .join(' ')
+    return { rows, totals, share, silent, statement }
+}
+
 /** One sentence explaining the centre split, for the report intros. */
 export const movCentreNote = (t: MovTrackerData) => {
     if (t.scope === 'all') {
@@ -76,7 +120,7 @@ export const movEmptyNote = (t: MovTrackerData) => {
     return (
         `No MOVs have been submitted to M&E for ${t.periodLabel} yet.` +
         (c?.hasData
-            ? ` For comparison, ${c.label} had ${c.totals.received.toLocaleString('en-ZA')} received and ${c.totals.approved.toLocaleString('en-ZA')} approved.`
+            ? ` For comparison, ${c.label} had ${c.totals.received.toLocaleString('en-ZA')} sent and ${c.totals.approved.toLocaleString('en-ZA')} approved.`
             : '')
     )
 }

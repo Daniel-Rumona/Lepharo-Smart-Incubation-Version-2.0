@@ -20,7 +20,7 @@ import {
 } from 'docx'
 import { saveAs } from 'file-saver'
 import { getDoc, doc } from 'firebase/firestore'
-import { movCentreNote, movEmptyNote } from '@/utils/movEngagementTracker'
+import { movCentreNote, movEmptyNote, movGap } from '@/utils/movEngagementTracker'
 import { layoutFunders, type ReportFunder } from '@/lib/reportTemplates'
 
 /** -----------------------------
@@ -229,7 +229,14 @@ export async function exportMonthlyDepartmentReportDocx(
     if (data.movTracker) {
         try {
             const { renderMovTrackerCharts } = await import('@/utils/movTrackerCharts')
-            trackerCharts = await renderMovTrackerCharts(data.movTracker)
+            const gapRows = [...movGap(data.movTracker, data.interventionsByDepartment).rows].sort((a, b) => b.recorded - a.recorded)
+            trackerCharts = await renderMovTrackerCharts(data.movTracker, {
+                labels: gapRows.map(r => r.department),
+                series: [
+                    { name: 'Interventions recorded', values: gapRows.map(r => r.recorded) },
+                    { name: 'MOVs sent to M&E', values: gapRows.map(r => r.sent) }
+                ]
+            })
         } catch {
             trackerCharts = null
         }
@@ -356,7 +363,7 @@ export async function exportMonthlyDepartmentReportDocx(
                         : []),
 
                     ...(data.movTracker
-                        ? [spacer(4), ...buildMovTrackerBlock(data.movTracker, trackerCharts, trackerNum)]
+                        ? [spacer(4), ...buildMovTrackerBlock(data.movTracker, trackerCharts, trackerNum, data.interventionsByDepartment)]
                         : []),
 
                     ...(data.systemUsage
@@ -1289,27 +1296,37 @@ function fitChart(img: { png: string; width: number; height: number }, maxHeight
     return chartImage(img.png, width, height)
 }
 
-function buildMovTrackerBlock(t: MovTracker, charts: TrackerCharts | null, num: string) {
+function buildMovTrackerBlock(
+    t: MovTracker,
+    charts: TrackerCharts | null,
+    num: string,
+    recorded: MonthlyReportData['interventionsByDepartment'] = []
+) {
     const regionWord = t.regionLabel.toLowerCase()
     const c = t.comparison
+    const gap = movGap(t, recorded)
     const out: Array<Paragraph | DTable> = []
     let sub = 0
     const h3 = (text: string) => heading(`${num}.${++sub} ${text}`, 3)
 
     const empty = movEmptyNote(t)
-    if (empty) return [heading(`${num} MOV Engagement Tracker`, 2), para(empty), spacer()]
+    if (empty && !gap.rows.length) return [heading(`${num} MOV Engagement Tracker`, 2), para(empty), spacer()]
 
     out.push(
         heading(`${num} MOV Engagement Tracker`, 2),
         para(
-            `MOVs submitted to M&E for ${t.periodLabel}, one per SME per department per month. ` +
+            `MOVs departments sent to M&E for review for ${t.periodLabel}, one per SME per department per month, set against the interventions they recorded. ` +
                 'Approved means M&E has validated the evidence. ' +
                 movCentreNote(t)
         ),
+        ...(gap.statement ? [new Paragraph({ children: [new TextRun({ text: gap.statement, bold: true, size: 22 })], spacing: { after: 180 } })] : []),
         ...buildKeyValueTable([
-            { label: 'MOVs received', value: nf(t.totals.received) },
-            { label: 'MOVs approved', value: nf(t.totals.approved) },
-            { label: 'Accuracy (approved of received)', value: movAccuracy(t.totals) },
+            ...(gap.totals.recorded ? [{ label: 'Interventions recorded', value: nf(gap.totals.recorded) }] : []),
+            {
+                label: 'MOVs sent to M&E',
+                value: gap.totals.recorded ? `${nf(t.totals.received)} (${gap.share}% of recorded)` : nf(t.totals.received)
+            },
+            { label: 'MOVs approved', value: `${nf(t.totals.approved)} (${movAccuracy(t.totals)} of those sent)` },
             ...(c?.hasData
                 ? [
                     {
@@ -1322,26 +1339,62 @@ function buildMovTrackerBlock(t: MovTracker, charts: TrackerCharts | null, num: 
         spacer(4)
     )
 
-    out.push(
-        h3(`Approved MOVs by department and ${regionWord}`),
-        gridTable(
-            ['Department', ...t.regions, 'Total'],
-            [
-                ...t.departments.map(dep => [
-                    dep,
-                    ...t.regions.map(reg => nf(t.matrix[dep]?.[reg]?.approved || 0)),
-                    nf(t.byDepartment[dep]?.approved || 0)
-                ]),
-                ['Total', ...t.regions.map(reg => nf(t.byRegion[reg]?.approved || 0)), nf(t.totals.approved)]
-            ],
-            { totalRow: true }
-        ),
-        spacer(4)
-    )
+    if (charts?.recordedVsSent) out.push(h3('Interventions recorded vs MOVs sent'), fitChart(charts.recordedVsSent, 480))
 
-    if (charts) {
-        out.push(h3('MOVs per department'), fitChart(charts.byDepartment, 480))
-        if (t.regions.length > 1) out.push(h3(`MOVs by ${regionWord}`), fitChart(charts.byRegion, 360))
+    if (gap.rows.length) {
+        const acc = (sent: number, approved: number) => (sent ? `${Math.round((approved / sent) * 100)}%` : '—')
+        out.push(
+            h3('MOVs by department'),
+            gridTable(
+                ['Department', 'Interventions recorded', 'MOVs sent', 'Approved', 'Accuracy', 'Not sent'],
+                [
+                    ...gap.rows.map(r => [r.department, nf(r.recorded), nf(r.sent), nf(r.approved), acc(r.sent, r.approved), nf(Math.max(0, r.recorded - r.sent))]),
+                    [
+                        'Total',
+                        nf(gap.totals.recorded),
+                        nf(gap.totals.sent),
+                        nf(gap.totals.approved),
+                        acc(gap.totals.sent, gap.totals.approved),
+                        nf(Math.max(0, gap.totals.recorded - gap.totals.sent))
+                    ]
+                ],
+                { totalRow: true }
+            ),
+            spacer(4)
+        )
+    }
+
+    // Centres only matter when there is more than one.
+    if (t.regions.length > 1) {
+        out.push(
+            h3(`Approved MOVs by department and ${regionWord}`),
+            gridTable(
+                ['Department', ...t.regions, 'Total'],
+                [
+                    ...t.departments.map(dep => [
+                        dep,
+                        ...t.regions.map(reg => nf(t.matrix[dep]?.[reg]?.approved || 0)),
+                        nf(t.byDepartment[dep]?.approved || 0)
+                    ]),
+                    ['Total', ...t.regions.map(reg => nf(t.byRegion[reg]?.approved || 0)), nf(t.totals.approved)]
+                ],
+                { totalRow: true }
+            ),
+            spacer(4)
+        )
+        if (charts) out.push(h3(`Approved MOVs by ${regionWord}`), fitChart(charts.byRegion, 360))
+        out.push(
+            h3(`MOVs sent vs approved by ${regionWord}`),
+            gridTable(
+                [t.regionLabel, 'Sent', 'Approved', 'Accuracy'],
+                [
+                    ...t.regions.map(k => [k, nf(t.byRegion[k]?.received || 0), nf(t.byRegion[k]?.approved || 0), movAccuracy(t.byRegion[k])]),
+                    ['Total', nf(t.totals.received), nf(t.totals.approved), movAccuracy(t.totals)]
+                ],
+                { totalRow: true }
+            ),
+            spacer(4)
+        )
     }
 
     if (c) {
@@ -1369,22 +1422,6 @@ function buildMovTrackerBlock(t: MovTracker, charts: TrackerCharts | null, num: 
         out.push(spacer(4))
     }
 
-    const rvRows = (keys: string[], src: Record<string, MovCountsRow>) => [
-        ...keys.map(k => [k, nf(src[k]?.received || 0), nf(src[k]?.approved || 0), movAccuracy(src[k])]),
-        ['Total', nf(t.totals.received), nf(t.totals.approved), movAccuracy(t.totals)]
-    ]
-    out.push(
-        h3('Received vs approved by department'),
-        gridTable(['Department', 'Received', 'Approved', 'Accuracy'], rvRows(t.departments, t.byDepartment), { totalRow: true }),
-        spacer(4)
-    )
-    if (t.regions.length > 1)
-        out.push(
-            h3(`Received vs approved by ${regionWord}`),
-            gridTable([t.regionLabel, 'Received', 'Approved', 'Accuracy'], rvRows(t.regions, t.byRegion), { totalRow: true }),
-            spacer(4)
-        )
-
     if (t.months.length > 1) {
         const rows = t.departments.map(dep => {
             const vals = t.months.map(m => t.byMonth[dep]?.[m] || 0)
@@ -1399,16 +1436,17 @@ function buildMovTrackerBlock(t: MovTracker, charts: TrackerCharts | null, num: 
         )
     }
 
-    out.push(h3(`MOV issues – ${t.periodLabel}`))
     if (!t.issues.length) {
-        out.push(para('No queries were raised on the MOVs for this period.'))
+        out.push(h3(`MOV issues – ${t.periodLabel}`), para('No queries were raised on the MOVs for this period.'))
     } else {
+        const top = [...t.issues].sort((a, b) => b.count - a.count).slice(0, 8)
         out.push(
-            para('Queries raised on the period’s MOVs, grouped by wording. Departments get feedback and can resolve each one.'),
+            h3(`Top MOV issues – ${t.periodLabel}`),
+            para('These are the top issues raised on the period’s MOVs.'),
             gridTable(
                 [t.regionLabel, 'Issues', 'Type of issue', 'Status'],
-                t.issues.map((x, i) => [
-                    i > 0 && t.issues[i - 1].region === x.region ? '' : x.region,
+                top.map(x => [
+                    x.region,
                     nf(x.count),
                     x.issue,
                     x.ongoing && x.resolved ? `${x.resolved} resolved, ${x.ongoing} ongoing` : x.ongoing ? 'Ongoing' : 'Resolved'
