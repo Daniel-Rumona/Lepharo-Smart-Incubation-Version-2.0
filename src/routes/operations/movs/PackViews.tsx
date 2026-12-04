@@ -389,6 +389,11 @@ export const PackDetail: React.FC<{
                                 onSendBack={async (q, notes) => {
                                     await run(`q-${q.id}`, () => ws.sendBackAnswer(q.id, notes).then(() => undefined), 'Sent back.')
                                 }}
+                                onRemind={async q => {
+                                    await run(`q-${q.id}`, () => ws.remindQuery(q), `Reminder sent to ${q.receivedByName || 'the recipient'}.`, {
+                                        'no-recipient': 'Nobody is assigned to answer this query.'
+                                    })
+                                }}
                             />
                             {queries.length > QUERY_PREVIEW && (
                                 <Button type='link' className='mv-thread-more' onClick={() => setAllQueries(v => !v)}>

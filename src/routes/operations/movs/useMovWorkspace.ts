@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import dayjs from 'dayjs'
-import { addDoc, arrayUnion, collection, deleteField, doc, getDoc, getDocs, query, updateDoc, where, writeBatch } from 'firebase/firestore'
+import { addDoc, arrayUnion, collection, deleteField, doc, getDoc, getDocs, query, Timestamp, updateDoc, where, writeBatch } from 'firebase/firestore'
+import { sendNotification } from '@/utils/sendNotification'
 import { getDownloadURL, getStorage, ref, uploadBytes } from 'firebase/storage'
 import { withOwner } from '@/lib/storageOwner'
 import { db } from '@/firebase'
@@ -414,6 +415,44 @@ export const useMovWorkspace = (user: Actor, activeProgramId: string | null | un
             actor: { id: user?.uid || '', ...actorOf(user) }
         })
 
+    /**
+     * The raiser nudges whoever the query is waiting on. Same notification type
+     * as the daily reminder job, and it restarts that job's count, so the
+     * person isn't nagged twice in one day.
+     */
+    const remindQuery = async (q: any) => {
+        const resolverId = String(q?.resolverId || '').trim()
+        if (!resolverId) throw new Error('no-recipient')
+        const resolverRole = String(q?.resolver?.role || 'coordinator').trim()
+        const opened = q?.createdAt?.toDate?.() ? dayjs(q.createdAt.toDate()) : null
+        const days = opened ? Math.max(0, dayjs().diff(opened, 'day')) : null
+        const about = String(q?.context?.interventionTitle || '').trim() || 'an MOV'
+        const from = [user?.name, role === 'me' ? 'M&E' : role === 'cc' ? 'Center Coordinator' : null].filter(Boolean).join(', ') || 'The raiser'
+        const movId = String(q?.context?.movId || '').trim()
+        const packId = String(q?.context?.consolidatedMovId || '').trim()
+        const link = resolverRole.toLowerCase() === 'coordinator'
+            ? '/coordinator/movs'
+            : movId
+                ? `/operations/movs?mov=${encodeURIComponent(movId)}`
+                : packId
+                    ? `/operations/movs?pack=${encodeURIComponent(packId)}`
+                    : '/operations/movs'
+        const sentAt = Timestamp.now()
+        await sendNotification({
+            type: 'workflow-query-reminder',
+            message: `Reminder from ${from}: the query on ${about} has been waiting for your response${days ? ` for ${days} ${days === 1 ? 'day' : 'days'}` : ''}. Please answer it.`,
+            recipientIds: [resolverId],
+            workflowQueryId: q.id,
+            programId: q.programId || null,
+            link
+        })
+        await updateDoc(doc(db, 'workflowQueries', q.id), {
+            lastReminderAt: sentAt,
+            reminders: arrayUnion({ sentAt, sentById: user?.uid || null, sentByName: user?.name || null, automated: false }),
+            updatedAt: sentAt
+        })
+    }
+
     /** Not good enough yet: back to the facilitator with what's still needed. */
     const sendBackAnswer = (queryId: string, notes: string) =>
         workflowQueryService.sendBack(queryId, { notes, actorId: user?.uid || '', actor: actorOf(user) })
@@ -739,6 +778,7 @@ export const useMovWorkspace = (user: Actor, activeProgramId: string | null | un
         acceptAnswer,
         sendBackAnswer,
         acceptPackAnswer,
+        remindQuery,
         decideDeliveryDispute,
         monthCandidates,
         createPack,

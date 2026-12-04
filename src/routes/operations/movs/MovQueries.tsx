@@ -1,8 +1,8 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Alert, Button, Form, Input, Modal, Upload, message } from 'antd'
-import { ArrowRightOutlined, CheckOutlined, EditOutlined, FileSearchOutlined, FileTextOutlined, MessageOutlined, PaperClipOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons'
+import { ArrowRightOutlined, BellOutlined, CheckOutlined, ClockCircleOutlined, EditOutlined, FileSearchOutlined, FileTextOutlined, MessageOutlined, PaperClipOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons'
 import { useDepartmentRoles } from '@/services/departmentRoles'
-import { fmtDate } from './movData'
+import { fmtDate, safeToDate } from './movData'
 import { StatusPill } from './movParts'
 
 /**
@@ -94,6 +94,53 @@ const IssueCards: React.FC<{ value?: string; onChange?: (value: string) => void 
 
 const isResolved = (q: any) => String(q?.status || 'open').toLowerCase() === 'resolved'
 
+/** "3 days 4 h", "5 h 20 min", "12 min". */
+const formatSpan = (ms: number) => {
+    const minutes = Math.max(0, Math.floor(ms / 60000))
+    const days = Math.floor(minutes / 1440)
+    const hours = Math.floor((minutes % 1440) / 60)
+    if (days) return `${days} ${days === 1 ? 'day' : 'days'}${hours ? ` ${hours} h` : ''}`
+    if (hours) return `${hours} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`
+    return `${minutes || 1} min`
+}
+
+/** Re-renders every minute so open timers keep counting. */
+const useMinuteTick = (active: boolean) => {
+    const [, setTick] = useState(0)
+    useEffect(() => {
+        if (!active) return
+        const id = window.setInterval(() => setTick(t => t + 1), 60000)
+        return () => window.clearInterval(id)
+    }, [active])
+}
+
+/**
+ * How long a query has been open: counting while it waits for an answer,
+ * then frozen at the answer or close. Turns amber after 2 days, red after 5.
+ */
+const QueryTimer: React.FC<{ q: any }> = ({ q }) => {
+    const opened = safeToDate(q.createdAt)
+    if (!opened) return null
+    const status = String(q.status || 'open').toLowerCase()
+    const answeredAt = safeToDate(q.response?.respondedAt || q.repliedAt)
+    const closedAt = safeToDate(q.resolution?.resolvedAt || q.resolvedAt)
+    // A sent-back query is waiting again, so it keeps counting from when it was raised.
+    const stoppedAt = status === 'resolved' ? closedAt || answeredAt : status === 'answered' ? answeredAt : null
+    const span = (stoppedAt || new Date()).getTime() - opened.getTime()
+    const days = span / 86400000
+    const tone = stoppedAt ? 'is-done' : days >= 5 ? 'is-late' : days >= 2 ? 'is-aging' : ''
+    const label = status === 'resolved'
+        ? `Closed after ${formatSpan(span)}`
+        : status === 'answered'
+            ? `Answered after ${formatSpan(span)}`
+            : `Open for ${formatSpan(span)}`
+    return (
+        <span className={`mv-query-timer ${tone}`} title={`Raised ${fmtDate(q.createdAt, 'D MMM YYYY, HH:mm')}`}>
+            <ClockCircleOutlined aria-hidden /> {label}
+        </span>
+    )
+}
+
 /**
  * Queries on an MOV or pack as a thread: who raised each one and for whom,
  * what it's about, the facilitator's reply and how it was resolved. The
@@ -109,10 +156,14 @@ export const QueryThread: React.FC<{
     onSendBack?: (query: any, notes: string) => Promise<void>
     /** A query sent to you (the facilitator) that's waiting for your answer. */
     onAnswer?: (query: any) => void
+    /** You raised it and it's still waiting for an answer: nudge whoever it's with. */
+    onRemind?: (query: any) => Promise<void>
     /** In a pack's list: which MOV each query is about, and how to open it. Null for a whole-pack query. */
     aboutOf?: (query: any) => { label: string; onOpen?: () => void } | null
-}> = ({ queries, currentUid, readOnly, onResolve, onAccept, onSendBack, onAnswer, aboutOf }) => {
+}> = ({ queries, currentUid, readOnly, onResolve, onAccept, onSendBack, onAnswer, onRemind, aboutOf }) => {
     const [resolvingId, setResolvingId] = useState<string | null>(null)
+    const [remindingId, setRemindingId] = useState<string | null>(null)
+    useMinuteTick(queries.some(q => !isResolved(q) && String(q.status || '').toLowerCase() !== 'answered'))
     const [sendingBackId, setSendingBackId] = useState<string | null>(null)
     const [sendBackNotes, setSendBackNotes] = useState('')
     const [busyId, setBusyId] = useState<string | null>(null)
@@ -169,6 +220,7 @@ export const QueryThread: React.FC<{
                         </div>
                         <div className='mv-thread-meta'>
                             {[type, fmtDate(q.createdAt || q.updatedAt)].filter(Boolean).join(' · ')}
+                            <QueryTimer q={q} />
                         </div>
                         {about && (
                             <div className='mv-thread-about'>
@@ -205,6 +257,32 @@ export const QueryThread: React.FC<{
                             <div className='mv-thread-reply'>
                                 <span className='mv-thread-reply-who'>Resolved</span>
                                 <span>{resolutionNote}</span>
+                            </div>
+                        )}
+                        {/* You raised it and it's still waiting: remind whoever it's with. */}
+                        {onRemind && !readOnly && mine && !resolved && !answered && (
+                            <div className='mv-thread-decide'>
+                                <Button
+                                    size='small'
+                                    icon={<BellOutlined />}
+                                    loading={remindingId === q.id}
+                                    onClick={async () => {
+                                        setRemindingId(q.id)
+                                        try {
+                                            await onRemind(q)
+                                        } finally {
+                                            setRemindingId(null)
+                                        }
+                                    }}
+                                >
+                                    Send reminder
+                                </Button>
+                                {safeToDate(q.lastReminderAt) && (
+                                    <span className='mv-thread-role'>
+                                        Last reminded {fmtDate(q.lastReminderAt, 'D MMM, HH:mm')}
+                                        {Array.isArray(q.reminders) && q.reminders.length > 1 ? ` · ${q.reminders.length} reminders` : ''}
+                                    </span>
+                                )}
                             </div>
                         )}
                         {/* Sent to you and waiting for your answer. */}

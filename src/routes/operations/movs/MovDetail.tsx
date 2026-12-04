@@ -410,6 +410,16 @@ export const MovDetail: React.FC<Props> = ({ mov, ws, canApprove, currentUid, ac
                                         message.error('That couldn’t be saved. Try again.')
                                     }
                                 }}
+                                onRemind={async q => {
+                                    try {
+                                        await ws.remindQuery(q)
+                                        message.success(`Reminder sent to ${q.receivedByName || 'the facilitator'}.`)
+                                        await loadQueries()
+                                    } catch (error: any) {
+                                        console.error(error)
+                                        message.error(error?.message === 'no-recipient' ? 'Nobody is assigned to answer this query.' : 'The reminder couldn’t be sent. Try again.')
+                                    }
+                                }}
                                 onSendBack={async (q, notes) => {
                                     try {
                                         await ws.sendBackAnswer(q.id, notes)

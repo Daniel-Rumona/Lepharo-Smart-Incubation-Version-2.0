@@ -28,11 +28,14 @@ const isDispute = (q: any) => ["completion-rejected", "completion-rejection"].in
 const linkFor = (role: string, q: any, inMonitoring = false): string | null => {
   const r = lower(role).replace(/\s+/g, "");
   const movId = clean(q?.context?.movId || (q?.target?.type === "mov" ? q?.target?.id : ""));
+  // Queries raised on a monthly pack open that pack.
+  const packId = clean(q?.context?.consolidatedMovId);
+  const withPack = (path: string) => (packId ? `${path}?pack=${encodeURIComponent(packId)}` : path);
   if (r === "coordinator") return q?.target?.type === "assigned-intervention" ? "/allocated" : "/coordinator/movs";
   if (r === "incubatee" || r === "beneficiary") return "/incubatee/interventions";
-  if (r === "projectadmin") return "/projectadmin/movs";
+  if (r === "projectadmin") return withPack("/projectadmin/movs");
   if (r === "operations") {
-    if (inMonitoring) return "/operations/monitoring/movs";
+    if (inMonitoring) return withPack("/operations/monitoring/movs");
     return movId ? `/operations/movs?mov=${encodeURIComponent(movId)}` : "/operations/movs";
   }
   return null;
@@ -139,7 +142,7 @@ export const onWorkflowQueryChanged = onDocumentWritten(
         return;
       }
       const evidence = after.response?.noNewEvidence ? " (no new evidence)" : "";
-      await toRaiser("query_answered", `${resolverName} answered your query on ${title}${evidence}: “${short(after.response?.message)}”. Accept it or send it back.`);
+      await toRaiser("query_answered", `${resolverName} answered your query on ${title}${evidence}: “${short(after.response?.message)}”. Check it out, then accept it or send it back.`);
       return;
     }
 

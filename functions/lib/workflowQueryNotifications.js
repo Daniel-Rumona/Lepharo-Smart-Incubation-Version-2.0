@@ -51,15 +51,18 @@ const isDispute = (q) => ["completion-rejected", "completion-rejection"].include
 const linkFor = (role, q, inMonitoring = false) => {
     const r = lower(role).replace(/\s+/g, "");
     const movId = clean(q?.context?.movId || (q?.target?.type === "mov" ? q?.target?.id : ""));
+    // Queries raised on a monthly pack open that pack.
+    const packId = clean(q?.context?.consolidatedMovId);
+    const withPack = (path) => (packId ? `${path}?pack=${encodeURIComponent(packId)}` : path);
     if (r === "coordinator")
         return q?.target?.type === "assigned-intervention" ? "/allocated" : "/coordinator/movs";
     if (r === "incubatee" || r === "beneficiary")
         return "/incubatee/interventions";
     if (r === "projectadmin")
-        return "/projectadmin/movs";
+        return withPack("/projectadmin/movs");
     if (r === "operations") {
         if (inMonitoring)
-            return "/operations/monitoring/movs";
+            return withPack("/operations/monitoring/movs");
         return movId ? `/operations/movs?mov=${encodeURIComponent(movId)}` : "/operations/movs";
     }
     return null;
@@ -163,7 +166,7 @@ exports.onWorkflowQueryChanged = (0, firestore_1.onDocumentWritten)({ document: 
             return;
         }
         const evidence = after.response?.noNewEvidence ? " (no new evidence)" : "";
-        await toRaiser("query_answered", `${resolverName} answered your query on ${title}${evidence}: “${short(after.response?.message)}”. Accept it or send it back.`);
+        await toRaiser("query_answered", `${resolverName} answered your query on ${title}${evidence}: “${short(after.response?.message)}”. Check it out, then accept it or send it back.`);
         return;
     }
     // Sent back (answered -> open).

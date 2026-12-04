@@ -223,6 +223,24 @@ export const MovWorkspacePage: React.FC<{ role?: MovRole }> = ({ role = 'hod' })
     }, [packRows]) // eslint-disable-line react-hooks/exhaustive-deps
     const selectedPack = packRows.find(p => p.id === selectedPackId) || null
 
+    // Deep link from a notification: ?pack=<id> opens that pack, whatever the filters.
+    const linkedPackId = searchParams.get('pack')
+    useEffect(() => {
+        if (!linkedPackId || !ws.loadedOnce) return
+        const target = ws.packs.find(p => p.id === linkedPackId)
+        if (target && cfg.views.includes('packs')) {
+            setView('packs')
+            setPackSearch('')
+            setPackYear('all')
+            setPackDepartment('all')
+            setPackInvoiceFilter('all')
+            setPackQueries('all')
+            setPackFilter(packStage(target))
+            setSelectedPackId(target.id)
+        }
+        setSearchParams({}, { replace: true })
+    }, [linkedPackId, ws.loadedOnce, ws.packs]) // eslint-disable-line react-hooks/exhaustive-deps
+
     const rise = (delay: number) =>
         reduceMotion ? {} : { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.3, ease: 'easeOut' as const, delay } }
 
