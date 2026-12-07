@@ -1,0 +1,72 @@
+name: Deploy Cloud Functions
+
+# Deploys functions/ to Firebase whenever it changes on main.
+# Can also be started by hand: Actions tab > Deploy Cloud Functions > Run workflow.
+#
+# Needs two repository secrets (Settings > Secrets and variables > Actions):
+#   FIREBASE_SERVICE_ACCOUNT  the JSON key of a deploy service account
+#   FUNCTIONS_ENV             the full contents of functions/.env
+# Secret Manager values (QX_FINANCE_*, ACADEMY_COACH_SECRET, ...) stay in
+# Secret Manager; deploys reuse them and never need them here.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "functions/**"
+      - "firebase.json"
+      - ".github/workflows/deploy-functions.yml"
+  workflow_dispatch:
+
+# One deploy at a time; a newer push waits rather than racing the older one.
+concurrency:
+  group: deploy-functions
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+
+      - name: Install function dependencies
+        run: npm ci --prefix functions
+
+      - name: Type-check
+        run: npm --prefix functions run build
+
+      # functions/.env is not in git. Firebase sets the deployed functions'
+      # environment from it, so deploying without it would wipe SMTP, Brevo and
+      # WhatsApp settings. Stop instead of deploying a broken config.
+      - name: Write functions/.env
+        env:
+          FUNCTIONS_ENV: ${{ secrets.FUNCTIONS_ENV }}
+        run: |
+          if [ -z "$FUNCTIONS_ENV" ]; then
+            echo "::error::The FUNCTIONS_ENV secret is empty. Paste the contents of functions/.env into it."
+            exit 1
+          fi
+          printf '%s\n' "$FUNCTIONS_ENV" > functions/.env
+
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+
+      # No --force: if a function was removed from the code, the deploy stops
+      # and asks for a manual delete instead of deleting it silently.
+      - name: Deploy
+        run: npx --yes firebase-tools@14 deploy --only functions --project lph-smart-inc --non-interactive
+
+      - name: Remove functions/.env
+        if: always()
+        run: rm -f functions/.env
