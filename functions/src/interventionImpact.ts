@@ -4,6 +4,7 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { admin, db } from "./firebase";
 import { isSyntheticData } from "./syntheticData";
 import { ImpactMetric, ImpactSme, ImpactTreatment, measureAll } from "./impactLogic";
+import { CALLABLE_CORS } from "./config";
 
 /**
  * Monthly "which interventions are working" job. Reads revenue and jobs (QuantNow
@@ -181,7 +182,7 @@ export const interventionImpactCron = scheduledJob("interventionImpact",
 export const refreshInterventionImpact = onCall(
   {
     region: "us-central1",
-    cors: ["http://localhost:5173", "https://lepharosmartinc.co.za", "https://www.lepharosmartinc.co.za"],
+    cors: CALLABLE_CORS,
     timeoutSeconds: 540,
     memory: "1GiB",
   },

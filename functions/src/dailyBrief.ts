@@ -3,6 +3,7 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { scheduledJob } from "./cronHeartbeat";
 import { admin, APP_BASE_URL, db, sendStatusChangeNotification } from "./emailShared";
 import { buildBrief, renderBriefEmail, sastDate, type Brief, type DigestItem } from "./dailyBriefLogic";
+import { CALLABLE_CORS } from "./config";
 
 /**
  * Daily digest. Someone who turns it on (users/{uid}.dailyDigest.enabled) stops getting the scheduled
@@ -15,7 +16,6 @@ import { buildBrief, renderBriefEmail, sastDate, type Brief, type DigestItem } f
 
 const ITEMS = "digestItems";
 const BRIEFS = "dailyBriefs";
-const CALLABLE_CORS = ["http://localhost:5173", "https://lepharosmartinc.co.za", "https://www.lepharosmartinc.co.za"];
 // In-app notifications the brief already covers as held reminders.
 const COVERED_NOTIFICATION_TYPES = new Set(["mov_stage_reminder"]);
 const LOOKBACK_MS = 4 * 24 * 3600 * 1000; // a long weekend at most

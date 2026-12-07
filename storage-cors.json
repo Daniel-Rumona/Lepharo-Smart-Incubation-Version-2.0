@@ -1,0 +1,14 @@
+[
+  {
+    "origin": [
+      "http://localhost:5173",
+      "http://localhost:5182",
+      "https://lepharosmartinc.co.za",
+      "https://www.lepharosmartinc.co.za",
+      "https://lepharo-smart-incubation-system-two.vercel.app"
+    ],
+    "method": ["GET", "HEAD"],
+    "responseHeader": ["Content-Type", "Content-Length", "Cache-Control"],
+    "maxAgeSeconds": 3600
+  }
+]

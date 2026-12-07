@@ -7,14 +7,9 @@ import { admin as adminApp, db } from "./firebase";
 import { withEmailDeliveryLogging } from "./emailDelivery";
 import { isHrManagerProfile } from "./departmentRoles";
 import { linkSmeIdentity } from "./smeIdentity";
+import { ALLOW_ORIGINS } from "./config";
 
 const DEFAULT_PASSWORD = "Password@1";
-const ALLOW_ORIGINS = new Set([
-  "http://localhost:5173",
-  "https://lepharosmartinc.co.za",
-  "https://www.lepharosmartinc.co.za",
-  "https://oauth.lepharosmartinc.co.za",
-]);
 
 function setCors(req: any, res: any) {
   const origin = req.headers.origin;

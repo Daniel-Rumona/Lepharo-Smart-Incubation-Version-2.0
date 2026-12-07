@@ -12,6 +12,7 @@ import {
   progressLine, STAGE_STATUSES, WAITING, waitingList, waitingOn,
   normaliseChaserSpec, scopeToDepartment, type ChaserCollection, type ChaserItem, type ChaserSpec,
 } from "./chasersLogic";
+import { CALLABLE_CORS } from "./config";
 
 /**
  * Chasers (see chasersLogic.ts). manageChaser previews, starts, ends, extends and escalates a
@@ -22,7 +23,6 @@ import {
  */
 
 const CHASERS = "chasers";
-const CALLABLE_CORS = ["http://localhost:5173", "http://localhost:5182", "https://lepharosmartinc.co.za", "https://www.lepharosmartinc.co.za"];
 const LINK = "/chat?open=chasers";
 const DAY_MS = 86_400_000;
 const MAX_LOG = 20;

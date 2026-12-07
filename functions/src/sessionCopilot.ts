@@ -2,6 +2,7 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { db } from "./firebase";
 import { outstandingComplianceForParticipant } from "./complianceExpiry";
 import { BriefSession, businessSnapshot, canSeeBrief, MetricRow, summariseHistory } from "./sessionCopilotLogic";
+import { CALLABLE_CORS } from "./config";
 
 /**
  * Session copilot, part one: the prep brief a facilitator reads before a session.
@@ -11,11 +12,6 @@ import { BriefSession, businessSnapshot, canSeeBrief, MetricRow, summariseHistor
  * The web app asks the assistant for a few "focus today" bullets from these facts.
  */
 
-const CALLABLE_CORS = [
-  "http://localhost:5173",
-  "https://lepharosmartinc.co.za",
-  "https://www.lepharosmartinc.co.za",
-];
 
 const clean = (value: unknown) => String(value ?? "").trim();
 const lower = (value: unknown) => clean(value).toLowerCase();

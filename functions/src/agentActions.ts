@@ -19,6 +19,7 @@ import {
   shortText,
   validDate,
 } from "./agentActionsLogic";
+import { CALLABLE_CORS } from "./config";
 
 /**
  * Write actions for the web assistant. The ai-backend only drafts a proposal;
@@ -28,11 +29,6 @@ import {
  * which re-validates and then executes. Every outcome lands in auditLogs.
  */
 
-const CALLABLE_CORS = [
-  "http://localhost:5173",
-  "https://lepharosmartinc.co.za",
-  "https://www.lepharosmartinc.co.za",
-];
 
 const PROPOSALS = "agentProposals";
 const PROPOSAL_TTL_MS = 30 * 60 * 1000;

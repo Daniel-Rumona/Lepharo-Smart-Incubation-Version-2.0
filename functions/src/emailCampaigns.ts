@@ -5,6 +5,7 @@ import { logger } from 'firebase-functions'
 import { sendEmail } from './mail/mailer'
 import { logBrevoSend, sendViaBrevo } from './brevoClient'
 import { notifyInApp, uidForParticipant } from './inAppNotifications'
+import { CALLABLE_CORS } from "./config";
 
 if (!admin.apps.length) admin.initializeApp()
 const db = admin.firestore()
@@ -331,11 +332,6 @@ const EMAIL_RX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const ADMIN_EMAIL_ROLES = new Set(['system_admin', 'system admin', 'superadmin', 'director'])
 const SYSTEM_BROADCAST_EXCLUDED_DOMAIN = '@quantilytix.co.za'
 const SYSTEM_BROADCAST_COPY_RECIPIENTS = ['helperzhou@gmail.com', 'admin@quantilytix.com']
-const CALLABLE_CORS = [
-  'http://localhost:5173',
-  'https://lepharosmartinc.co.za',
-  'https://www.lepharosmartinc.co.za'
-]
 
 function safeLower(value: any) {
   return String(value || '').trim().toLowerCase()

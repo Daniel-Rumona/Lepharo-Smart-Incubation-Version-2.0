@@ -1,6 +1,7 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
 import { db } from "./firebase";
+import { CALLABLE_CORS } from "./config";
 
 // The QuantNow finance-admin login lives in Google Secret Manager, never in
 // .env files, Vercel variables or the browser bundle. Set it once with:
@@ -63,7 +64,7 @@ const roleKey = (role: unknown) => String(role ?? "").trim().toLowerCase().repla
 export const getQuantNowFinanceToken = onCall(
   {
     region: "us-central1",
-    cors: ["http://localhost:5173", "http://localhost:5182", "https://lepharosmartinc.co.za", "https://www.lepharosmartinc.co.za"],
+    cors: CALLABLE_CORS,
     secrets: QUANTNOW_SECRETS,
     timeoutSeconds: 60, // Render cold starts can take a while
   },

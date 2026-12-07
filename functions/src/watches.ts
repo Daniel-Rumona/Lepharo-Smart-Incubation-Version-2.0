@@ -9,6 +9,7 @@ import {
   nextWatchState, normaliseSpec, visibilityFor, WATCH_LIFETIME_DAYS,
   type AssignmentRow, type Visibility, type WatchSpec, type World,
 } from "./watchesLogic";
+import { CALLABLE_CORS } from "./config";
 
 /**
  * Watches (see watchesLogic.ts). manageWatch previews, starts and ends a person's watches;
@@ -19,7 +20,6 @@ import {
 
 const WATCHES = "watches";
 // 5182 is the local dev server this repo runs on (5173 is often taken).
-const CALLABLE_CORS = ["http://localhost:5173", "http://localhost:5182", "https://lepharosmartinc.co.za", "https://www.lepharosmartinc.co.za"];
 const DAY_MS = 86_400_000;
 
 const clean = (value: unknown) => String(value ?? "").trim();
