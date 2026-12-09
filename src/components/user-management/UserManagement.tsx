@@ -21,7 +21,8 @@ import {
     Col,
     Grid,
     List,
-    Divider
+    Divider,
+    Drawer
 } from 'antd'
 import {
     UserAddOutlined,
@@ -63,6 +64,7 @@ import { MotionCard } from '../dashboards/metrics/Header'
 import { OrganogramModal } from './OrganogramModal'
 import { MetricsGrid, type DashboardMetric } from '@/components/dashboards/metrics/MetricsGrid'
 import { functionsBaseUrl } from '@/firebaseConfig'
+import './user-editor-drawer.css'
 
 interface User {
     id: string
@@ -141,6 +143,29 @@ const HR_MANAGED_ROLES = [
     'Receptionist',
     'Employee'
 ]
+
+const EditorSection: React.FC<{
+    title: string
+    hint?: string
+    children: React.ReactNode
+}> = ({ title, hint, children }) => (
+    <section className='user-editor-section'>
+        <div className='user-editor-section-head'>
+            <div className='user-editor-section-title'>{title}</div>
+            {hint && <div className='user-editor-section-hint'>{hint}</div>}
+        </div>
+        {children}
+    </section>
+)
+
+const initialsOf = (name?: string) =>
+    (name || '')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map(part => part[0]!.toUpperCase())
+        .join('') || '?'
 
 export const UserManagement: React.FC = () => {
     const { user } = useFullIdentity()
@@ -2092,19 +2117,80 @@ export const UserManagement: React.FC = () => {
                         </MotionCard>
                     )}
 
-                    {/* Modal for create/edit */}
-                    <Modal
-                        title={isEditMode ? 'Edit User' : 'Create New User'}
+                    {/* Bottom drawer for create/edit */}
+                    <Drawer
                         open={isModalVisible}
-                        onCancel={() => setIsModalVisible(false)}
-                        footer={null}
-                        maskClosable={false}
+                        placement='bottom'
+                        height='auto'
+                        onClose={() => !savingUser && setIsModalVisible(false)}
+                        maskClosable={!savingUser}
+                        keyboard={!savingUser}
+                        forceRender
+                        rootClassName='user-editor-drawer'
+                        closable={false}
+                        title={
+                            <div className='user-editor-column'>
+                                <div className='user-editor-grabber' aria-hidden='true' />
+                                <div className='user-editor-heading'>
+                                    <div className='user-editor-avatar' aria-hidden='true'>
+                                        {isEditMode ? initialsOf(currentUser?.name) : <UserAddOutlined />}
+                                    </div>
+                                    <div className='user-editor-heading-text'>
+                                        <div className='user-editor-title'>
+                                            {isEditMode ? currentUser?.name || 'Edit user' : 'Add a new user'}
+                                        </div>
+                                        <div className='user-editor-subtitle'>
+                                            {isEditMode
+                                                ? currentUser?.email
+                                                : 'We email them a welcome once the account is created.'}
+                                        </div>
+                                        {isEditMode && currentUser && (
+                                            <div className='user-editor-tags'>
+                                                <Tag color='blue'>{displayRoleOf(currentUser)}</Tag>
+                                                <Tag color={currentUser.status === 'Active' ? 'green' : 'default'}>
+                                                    {currentUser.status}
+                                                </Tag>
+                                            </div>
+                                        )}
+                                    </div>
+                                    <Button
+                                        type='text'
+                                        shape='circle'
+                                        aria-label='Close'
+                                        icon={<CloseOutlined />}
+                                        onClick={() => setIsModalVisible(false)}
+                                        disabled={savingUser}
+                                    />
+                                </div>
+                            </div>
+                        }
+                        footer={
+                            <div className='user-editor-column user-editor-footer'>
+                                <Button
+                                    size='large'
+                                    onClick={() => setIsModalVisible(false)}
+                                    disabled={savingUser}
+                                >
+                                    Cancel
+                                </Button>
+                                <Button
+                                    size='large'
+                                    type='primary'
+                                    icon={isEditMode ? <EditOutlined /> : <UserAddOutlined />}
+                                    loading={savingUser}
+                                    onClick={() => form.submit()}
+                                >
+                                    {isEditMode ? 'Save changes' : 'Create user'}
+                                </Button>
+                            </div>
+                        }
                     >
+                        <div className='user-editor-column'>
                         {!isEditMode && (
                             <Alert
                                 type='warning'
                                 showIcon
-                                style={{ marginBottom: 12 }}
+                                style={{ marginBottom: 14, borderRadius: 12 }}
                                 message='Default password for newly created users'
                                 description={
                                     <span>
@@ -2116,7 +2202,10 @@ export const UserManagement: React.FC = () => {
                             />
                         )}
 
-                        <Form form={form} layout='vertical' onFinish={handleSubmit}>
+                        <Form form={form} layout='vertical' onFinish={handleSubmit} requiredMark={false}>
+                            <EditorSection title='Profile' hint='Who this person is and where they sign in.'>
+                            <Row gutter={12}>
+                            <Col xs={24} sm={12}>
                             <Form.Item
                                 name='name'
                                 label='Name'
@@ -2126,6 +2215,8 @@ export const UserManagement: React.FC = () => {
                             >
                                 <Input placeholder='Enter full name' />
                             </Form.Item>
+                            </Col>
+                            <Col xs={24} sm={12}>
 
                             <Form.Item
                                 name='email'
@@ -2140,6 +2231,11 @@ export const UserManagement: React.FC = () => {
                                     disabled={isEditMode && !canUseSystemTools}
                                 />
                             </Form.Item>
+                            </Col>
+                            </Row>
+                            </EditorSection>
+
+                            <EditorSection title='Role and access' hint='What they can see and do, and where they work.'>
 
                             <Form.Item
                                 name='role'
@@ -2424,40 +2520,24 @@ export const UserManagement: React.FC = () => {
                                     </Form.Item>
                                 )}
 
-                            <Form.Item name='status' label='Status' valuePropName='checked'>
-                                <Switch checkedChildren='Active' unCheckedChildren='Inactive' />
-                            </Form.Item>
+                            </EditorSection>
 
-                            <Form.Item style={{ marginTop: 24 }}>
-                                <Row gutter={12}>
-                                    <Col span={12}>
-                                        <Button
-                                            block
-                                            danger
-                                            icon={<CloseOutlined />}
-                                            onClick={() => setIsModalVisible(false)}
-                                            disabled={savingUser}
-                                        >
-                                            Cancel
-                                        </Button>
-                                    </Col>
-
-                                    <Col span={12}>
-                                        <Button
-                                            block
-                                            type='primary'
-                                            htmlType='submit'
-                                            icon={isEditMode ? <EditOutlined /> : <UserAddOutlined />}
-                                            loading={savingUser}
-                                            disabled={savingUser}
-                                        >
-                                            {isEditMode ? 'Update' : 'Create'}
-                                        </Button>
-                                    </Col>
-                                </Row>
-                            </Form.Item>
+                            <section className='user-editor-section'>
+                                <div className='user-editor-status'>
+                                    <div>
+                                        <div className='user-editor-section-title'>Active account</div>
+                                        <div className='user-editor-section-hint'>
+                                            Switch off to mark this account inactive.
+                                        </div>
+                                    </div>
+                                    <Form.Item name='status' valuePropName='checked'>
+                                        <Switch aria-label='Active account' />
+                                    </Form.Item>
+                                </div>
+                            </section>
                         </Form>
-                    </Modal>
+                        </div>
+                    </Drawer>
 
                     {/* Password Reset Confirmation Modal */}
                     <Modal
