@@ -5,7 +5,7 @@ import {
     getDocs
 } from 'firebase/firestore'
 import { db } from '@/firebase'
-import { departmentHasRole, loadDepartmentRoles } from './departmentRoles'
+import { departmentHasRole, departmentLineage, loadDepartmentRoles } from './departmentRoles'
 
 export type ComplianceRequirementKind = 'upload' | 'agreement'
 
@@ -23,12 +23,40 @@ export type ComplianceRequirement = {
     departmentId?: string
 
     /**
+     * The department that verifies, invalidates and queries this document for
+     * every SME. Set by the project admin on the programme (Programs page).
+     * undefined: not decided yet (see resolveRequirementOwners); null: left
+     * unassigned on purpose, so M&E handles it.
+     */
+    ownerDepartmentId?: string | null
+    /** Where ownerDepartmentId came from once resolved. */
+    ownerSource?: RequirementOwnerSource
+    /** Departments that may open the file, without changing its status. */
+    viewerDepartmentIds?: string[]
+    /** What the department asking may do with it (department views only). */
+    access?: RequirementAccess
+
+    /**
      * Stored by /programs on every requirement, so it no longer decides who
      * sees what: only agreements are limited to ROM and M&E (see
      * isOnboardingComplianceRequirement).
      */
     isOnboarding?: boolean
 }
+
+/**
+ * manage: verify, invalidate, query, upload on the SME's behalf.
+ * view: open and download the file, nothing else.
+ * status: see the document's status only.
+ */
+export type RequirementAccess = 'manage' | 'view' | 'status'
+
+/**
+ * assigned: set by the project admin. department-setup: not assigned yet, but
+ * exactly one department tracked it in the old department setup. none: no
+ * owner, so M&E handles it.
+ */
+export type RequirementOwnerSource = 'assigned' | 'department-setup' | 'none'
 
 export type AgreementTemplate = {
     id: string
@@ -47,8 +75,8 @@ export type AgreementTemplate = {
 type ResolveOptions = {
     departmentId?: string
     /**
-     * SME-facing views. Department setups are subsets of the programme list,
-     * so this resolves to the full programme list.
+     * SME-facing views: the full programme list. Departments see the same
+     * list; ownership only decides what each may do with a document.
      */
     includeAllDepartments?: boolean
 }
@@ -241,6 +269,22 @@ const rawOnboardingFlag = (
     return undefined
 }
 
+const cleanId = (value: unknown) => String(value ?? '').trim()
+
+/** The ownership fields as stored on a programme requirement row. */
+export const ownershipFieldsOf = (raw: any) => {
+    const out: Pick<ComplianceRequirement, 'ownerDepartmentId' | 'viewerDepartmentIds'> = {}
+    if (raw && Object.prototype.hasOwnProperty.call(raw, 'ownerDepartmentId')) {
+        out.ownerDepartmentId = cleanId(raw.ownerDepartmentId) || null
+    }
+    if (Array.isArray(raw?.viewerDepartmentIds)) {
+        out.viewerDepartmentIds = Array.from(new Set(
+            raw.viewerDepartmentIds.map(cleanId).filter(Boolean)
+        ))
+    }
+    return out
+}
+
 export const normalizeComplianceRequirement = (
     raw: any,
     templates: AgreementTemplate[] = []
@@ -314,6 +358,7 @@ export const normalizeComplianceRequirement = (
             raw?.requiredAtApplication
         ),
         departmentId: raw?.departmentId,
+        ...ownershipFieldsOf(raw),
         ...(isOnboarding !== undefined
             ? { isOnboarding }
             : {})
@@ -414,7 +459,16 @@ export const normalizeComplianceRequirements = (
 
             departmentId:
                 requirement.departmentId ??
-                existing.departmentId
+                existing.departmentId,
+
+            ownerDepartmentId:
+                requirement.ownerDepartmentId !== undefined
+                    ? requirement.ownerDepartmentId
+                    : existing.ownerDepartmentId,
+
+            viewerDepartmentIds:
+                requirement.viewerDepartmentIds ??
+                existing.viewerDepartmentIds
         })
     })
 
@@ -422,41 +476,108 @@ export const normalizeComplianceRequirements = (
 }
 
 /**
- * The programme's list is the master list. A department's setup only selects
- * which programme requirements that department tracks, and may set its own
- * expiry for them. Everything else (title, kind, onboarding scope, required at
- * application) comes from the programme, and a department row whose programme
- * requirement was deleted is dropped rather than kept alive.
+ * What the old department setups (programs/{id}/deptRequirements) say about
+ * each programme requirement: which departments tracked it, and the expiry
+ * each used. Before owners were assigned on the programme, a department chose
+ * the documents it tracked there; a requirement exactly one department chose
+ * is taken as that department's until the project admin assigns an owner.
  */
-export const selectDepartmentRequirements = (
-    programRequirements: ComplianceRequirement[],
-    departmentRequirements: ComplianceRequirement[],
+export type DepartmentSetupUse = {
+    departmentIds: string[]
+    expiryMonthsByDepartment: Record<string, number | null>
+}
+
+export const loadDepartmentSetupUse = async (
+    programId: string,
     templates: AgreementTemplate[] = []
-) => {
-    const programByKey = new Map(
-        programRequirements.map(requirement => [
-            complianceRequirementKey(requirement, templates),
-            requirement
-        ])
-    )
+): Promise<Map<string, DepartmentSetupUse>> => {
+    const uses = new Map<string, DepartmentSetupUse>()
+    if (!programId) return uses
 
-    const selected = new Map<string, ComplianceRequirement>()
-    departmentRequirements.forEach(requirement => {
-        const key = complianceRequirementKey(requirement, templates)
-        const canonical = programByKey.get(key)
-        if (!canonical) return
-
-        selected.set(key, {
-            ...canonical,
-            hasExpiry: requirement.hasExpiry,
-            expiryMonths: requirement.hasExpiry
-                ? requirement.expiryMonths
-                : null,
-            departmentId: requirement.departmentId
+    try {
+        const snapshot = await getDocs(
+            collection(db, 'programs', programId, 'deptRequirements')
+        )
+        snapshot.docs.forEach(item => {
+            const rows = (item.data() as any)?.requiredDocuments
+            if (!Array.isArray(rows)) return
+            normalizeComplianceRequirements(rows, templates).forEach(requirement => {
+                const key = complianceRequirementKey(requirement, templates)
+                const use = uses.get(key) || { departmentIds: [], expiryMonthsByDepartment: {} }
+                if (!use.departmentIds.includes(item.id)) use.departmentIds.push(item.id)
+                use.expiryMonthsByDepartment[item.id] = requirement.hasExpiry
+                    ? requirement.expiryMonths ?? null
+                    : null
+                uses.set(key, use)
+            })
         })
+    } catch (error) {
+        console.warn('Department compliance setups could not be loaded.', programId, error)
+    }
+
+    return uses
+}
+
+/**
+ * Each requirement with its owner settled: the one the project admin assigned,
+ * else the single department whose old setup tracked it, else none (M&E).
+ * Agreements are ROM's and have no department owner.
+ */
+export const resolveRequirementOwners = <T extends {
+    ownerDepartmentId?: string | null
+    ownerSource?: RequirementOwnerSource
+}>(
+    requirements: T[],
+    keyOf: (requirement: T) => string,
+    setupUse: Map<string, DepartmentSetupUse>,
+    isAgreement: (requirement: T) => boolean
+): T[] =>
+    requirements.map(requirement => {
+        if (isAgreement(requirement)) {
+            return { ...requirement, ownerDepartmentId: null, ownerSource: 'none' as const }
+        }
+        if (requirement.ownerDepartmentId !== undefined) {
+            return {
+                ...requirement,
+                ownerSource: requirement.ownerDepartmentId ? 'assigned' as const : 'none' as const
+            }
+        }
+        const users = setupUse.get(keyOf(requirement))?.departmentIds || []
+        return users.length === 1
+            ? { ...requirement, ownerDepartmentId: users[0], ownerSource: 'department-setup' as const }
+            : { ...requirement, ownerDepartmentId: null, ownerSource: 'none' as const }
     })
 
-    return [...selected.values()]
+export type RequirementAccessContext = {
+    /** The department and its parents: a sub-department shares its parent's documents. */
+    lineage: string[]
+    isMonitoring: boolean
+    isRom: boolean
+}
+
+/**
+ * What a department may do with one requirement. M&E manages everything
+ * (and so every document without an owner); ROM manages agreements; the
+ * owner manages its documents; viewers may open the file; everyone else sees
+ * the status.
+ */
+export const requirementAccessFor = (
+    requirement: {
+        ownerDepartmentId?: string | null
+        viewerDepartmentIds?: string[]
+    },
+    isAgreement: boolean,
+    context: RequirementAccessContext
+): RequirementAccess => {
+    if (context.isMonitoring) return 'manage'
+    if (isAgreement) return context.isRom ? 'manage' : 'status'
+
+    const owner = requirement.ownerDepartmentId
+    if (owner && context.lineage.includes(owner)) return 'manage'
+    if ((requirement.viewerDepartmentIds || []).some(id => context.lineage.includes(id))) {
+        return 'view'
+    }
+    return 'status'
 }
 
 /**
@@ -661,49 +782,43 @@ export async function resolveComplianceRequirements(
 
     if (options.departmentId) {
         const [
-            departmentRequirementsSnapshot,
+            setupUse,
             departmentScope
         ] = await Promise.all([
-            getDoc(
-                doc(
-                    db,
-                    'programs',
-                    programId,
-                    'deptRequirements',
-                    options.departmentId
-                )
-            ),
+            loadDepartmentSetupUse(programId, agreements),
             getDepartmentComplianceScope(
                 options.departmentId
             )
         ])
 
-        const departmentRequirements =
-            departmentRequirementsSnapshot.exists()
-                ? normalizeComplianceRequirements(
-                    (
-                        departmentRequirementsSnapshot.data() as any
-                    ).requiredDocuments || [],
-                    agreements
-                ).map(item => ({
-                    ...item,
-                    departmentId:
-                        options.departmentId
-                }))
-                : []
+        const { departments } = await loadDepartmentRoles()
+        const context: RequirementAccessContext = {
+            lineage: departmentLineage(options.departmentId, departments),
+            isMonitoring: departmentScope.isMonitoring,
+            isRom: departmentScope.isOnboarding
+        }
 
-        const selectedRequirements =
-            selectDepartmentRequirements(
-                programRequirements,
-                departmentRequirements,
-                agreements
-            )
+        const owned = resolveRequirementOwners(
+            programRequirements,
+            requirement => complianceRequirementKey(requirement, agreements),
+            setupUse,
+            isOnboardingComplianceRequirement
+        )
 
+        // Every department sees every programme upload (at least its status);
+        // agreements stay with ROM and M&E.
         const visibleRequirements =
             filterComplianceRequirementsForDepartment(
-                selectedRequirements,
+                owned,
                 departmentScope
-            )
+            ).map(requirement => ({
+                ...requirement,
+                access: requirementAccessFor(
+                    requirement,
+                    isOnboardingComplianceRequirement(requirement),
+                    context
+                )
+            }))
 
         return {
             requirements: visibleRequirements,

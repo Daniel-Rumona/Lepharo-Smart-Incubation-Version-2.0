@@ -104,7 +104,10 @@ import {
     AgreementTemplate,
     DEFAULT_PROGRAM_REQUIREMENTS_DOC,
     canonicalAgreementId,
-    listAgreementTemplates
+    complianceRequirementKey,
+    listAgreementTemplates,
+    loadDepartmentSetupUse,
+    type DepartmentSetupUse
 } from '@/services/complianceResolver'
 import { departmentService } from '@/services/departmentService'
 import { SetupSegmented } from '@/components/shared/SetupSegmented'
@@ -301,6 +304,13 @@ type RequiredDoc = {
     requiredAtApplication: boolean
     kind?: 'upload' | 'agreement'
     agreementId?: string
+    /**
+     * The department that verifies this document for every SME. undefined:
+     * not assigned yet; null: left unassigned on purpose (M&E handles it).
+     */
+    ownerDepartmentId?: string | null
+    /** Departments that may open the file without changing its status. */
+    viewerDepartmentIds?: string[]
 }
 
 // generic helpers
@@ -650,6 +660,18 @@ const QuestionModal = ({ visible, initialValues, onSave, onCancel }) => {
 
 const REQUIRED_DOCS_PAGE_SIZE = 5
 
+const NO_OWNER = '__none__'
+
+/** Who verifies an upload, as the Programs page shows it. */
+const ownerOf = (r: RequiredDoc, setupUse?: Map<string, DepartmentSetupUse>) => {
+    if (r.ownerDepartmentId) return { id: r.ownerDepartmentId, source: 'assigned' as const }
+    if (r.ownerDepartmentId === null) return { id: null, source: 'unassigned' as const }
+    const users = setupUse?.get(complianceRequirementKey(r))?.departmentIds || []
+    return users.length === 1
+        ? { id: users[0], source: 'department-setup' as const }
+        : { id: null, source: users.length ? 'shared-setup' as const : 'unassigned' as const, users }
+}
+
 const RequiredDocumentsStep: React.FC<{
     value: RequiredDoc[]
     onChange: (v: RequiredDoc[]) => void
@@ -659,7 +681,24 @@ const RequiredDocumentsStep: React.FC<{
     nextLabel?: string
     nextLoading?: boolean
     nextVisible?: boolean
-}> = ({ value = [], onChange, onBack, onNext, backLabel = 'Back', nextLabel = 'Next', nextLoading = false, nextVisible = true }) => {
+    /** Departments that can own or view documents: the programme's participating ones. */
+    departmentOptions?: { value: string; label: string }[]
+    departmentName?: (id: string) => string
+    /** Which departments tracked each document in the old department setups. */
+    setupUse?: Map<string, DepartmentSetupUse>
+}> = ({
+    value = [],
+    onChange,
+    onBack,
+    onNext,
+    backLabel = 'Back',
+    nextLabel = 'Next',
+    nextLoading = false,
+    nextVisible = true,
+    departmentOptions = [],
+    departmentName = id => id,
+    setupUse
+}) => {
     // Normalised up front (not only in the effect below) so the first paint
     // already shows final values instead of correcting itself a frame later.
     const normalizeRows = (docs: RequiredDoc[]) =>
@@ -677,6 +716,10 @@ const RequiredDocumentsStep: React.FC<{
     const [editing, setEditing] = useState<RequiredDoc | null>(null)
     const [agreementTemplates, setAgreementTemplates] = useState<AgreementTemplate[]>([])
     const [form] = Form.useForm()
+
+    const unownedCount = rows.filter(
+        r => (r.kind ?? 'upload') === 'upload' && !ownerOf(r, setupUse).id && r.ownerDepartmentId !== null
+    ).length
 
     const pageCount = Math.max(1, Math.ceil(rows.length / REQUIRED_DOCS_PAGE_SIZE))
     const currentPage = Math.min(page, pageCount)
@@ -705,7 +748,9 @@ const RequiredDocumentsStep: React.FC<{
             kind: 'upload',
             preset: 'CUSTOM',
             hasExpiry: false,
-            requiredAtApplication: true
+            requiredAtApplication: true,
+            ownerDepartmentId: undefined,
+            viewerDepartmentIds: []
         })
         setDocModalOpen(true)
     }
@@ -720,9 +765,32 @@ const RequiredDocumentsStep: React.FC<{
             key: r.key,
             hasExpiry: r.hasExpiry,
             expiryMonths: r.expiryMonths ?? undefined,
-            requiredAtApplication: r.requiredAtApplication
+            requiredAtApplication: r.requiredAtApplication,
+            ...ownerFormValues(r)
         })
         setDocModalOpen(true)
+    }
+
+    // A document not assigned yet starts on the department whose old setup
+    // tracked it, so saving it confirms that department as the owner.
+    function ownerFormValues(r: RequiredDoc | null) {
+        if (!r) return { ownerDepartmentId: undefined, viewerDepartmentIds: [] }
+        const owner = ownerOf(r, setupUse)
+        return {
+            ownerDepartmentId: owner.id ?? (r.ownerDepartmentId === null ? NO_OWNER : undefined),
+            viewerDepartmentIds: r.viewerDepartmentIds || []
+        }
+    }
+
+    // Cleared means not decided: the old department setup is used again, else M&E.
+    const ownershipFromForm = (v: any, kind: 'upload' | 'agreement') => {
+        if (kind === 'agreement') return { ownerDepartmentId: undefined, viewerDepartmentIds: undefined }
+        const picked = v.ownerDepartmentId
+        const ownerDepartmentId: string | null | undefined = picked === NO_OWNER ? null : picked || undefined
+        const viewerDepartmentIds = (v.viewerDepartmentIds || []).filter(
+            (id: string) => id && id !== ownerDepartmentId
+        )
+        return { ownerDepartmentId, viewerDepartmentIds }
     }
 
     const saveDoc = async () => {
@@ -740,7 +808,8 @@ const RequiredDocumentsStep: React.FC<{
                 hasExpiry,
                 expiryMonths,
                 kind,
-                agreementId: kind === 'agreement' ? v.agreementId : undefined
+                agreementId: kind === 'agreement' ? v.agreementId : undefined,
+                ...ownershipFromForm(v, kind)
             }
             const next = rows.map(r => (r.id === editing.id ? item : r))
             setRows(next)
@@ -764,7 +833,8 @@ const RequiredDocumentsStep: React.FC<{
             expiryMonths,
             requiredAtApplication: !!v.requiredAtApplication,
             kind,
-            agreementId: kind === 'agreement' ? v.agreementId : undefined
+            agreementId: kind === 'agreement' ? v.agreementId : undefined,
+            ...ownershipFromForm(v, kind)
         }
 
         const next = [...rows, item]
@@ -805,6 +875,16 @@ const RequiredDocumentsStep: React.FC<{
                     Add Document
                 </Button>
             </div>
+
+            {unownedCount > 0 && (
+                <Alert
+                    type='warning'
+                    showIcon
+                    style={{ marginBottom: 12 }}
+                    message={`${unownedCount} document${unownedCount === 1 ? ' needs' : 's need'} an owner`}
+                    description='Until a department is assigned, M&E verifies them. Edit a document to choose the department that manages it.'
+                />
+            )}
 
             <div data-guide='program-required-documents-table'>
                 {rows.length === 0 ? (
@@ -851,6 +931,7 @@ const RequiredDocumentsStep: React.FC<{
                                         ) : (
                                             <Tag style={{ margin: 0 }}>No expiry</Tag>
                                         )}
+                                        <OwnerTags row={r} setupUse={setupUse} departmentName={departmentName} />
                                     </div>
                                 </div>
 
@@ -1028,8 +1109,111 @@ const RequiredDocumentsStep: React.FC<{
                             ) : null
                         }
                     </Form.Item>
+
+                    <Form.Item noStyle shouldUpdate>
+                        {({ getFieldValue }) => {
+                            if ((getFieldValue('kind') ?? 'upload') === 'agreement') {
+                                return (
+                                    <Alert
+                                        type='info'
+                                        showIcon
+                                        message='Agreements are signed and managed by ROM.'
+                                    />
+                                )
+                            }
+                            const owner = getFieldValue('ownerDepartmentId')
+                            const setupRow = editing ? setupUse?.get(complianceRequirementKey(editing)) : undefined
+                            const ownerSetupMonths = owner && setupRow && owner in setupRow.expiryMonthsByDepartment
+                                ? setupRow.expiryMonthsByDepartment[owner]
+                                : undefined
+                            const months = getFieldValue('hasExpiry') ? getFieldValue('expiryMonths') ?? null : null
+                            const fromSetup = Boolean(editing && editing.ownerDepartmentId === undefined && owner && owner !== NO_OWNER)
+                            return (
+                                <>
+                                    <Form.Item
+                                        name='ownerDepartmentId'
+                                        label='Managed by'
+                                        extra={fromSetup
+                                            ? `Suggested from ${departmentName(owner)}'s department setup. Save to confirm.`
+                                            : 'Only this department verifies, invalidates or queries the document. Unassigned documents go to M&E.'}
+                                    >
+                                        <Select
+                                            allowClear
+                                            placeholder='Needs an owner (M&E for now)'
+                                            options={[
+                                                { value: NO_OWNER, label: 'Unassigned (M&E handles it)' },
+                                                ...departmentOptions
+                                            ]}
+                                        />
+                                    </Form.Item>
+                                    {ownerSetupMonths !== undefined && (ownerSetupMonths ?? null) !== (months ?? null) && (
+                                        <Alert
+                                            type='warning'
+                                            showIcon
+                                            style={{ marginBottom: 16 }}
+                                            message={`${departmentName(owner)}'s setup used ${ownerSetupMonths ? `${ownerSetupMonths} months` : 'no expiry'}.`}
+                                            description='The validity period above now applies everywhere: the SME, every department, reports and reminders. Change it here if it should match.'
+                                        />
+                                    )}
+                                    <Form.Item
+                                        name='viewerDepartmentIds'
+                                        label='Can view'
+                                        extra='These departments can open the file but not change its status. Every department can see the status.'
+                                    >
+                                        <Select
+                                            mode='multiple'
+                                            allowClear
+                                            placeholder='No other departments'
+                                            options={departmentOptions.filter(option => option.value !== owner)}
+                                        />
+                                    </Form.Item>
+                                </>
+                            )
+                        }}
+                    </Form.Item>
                 </Form>
             </Modal>
+        </>
+    )
+}
+
+/** Owner and viewer tags on a required-document card. */
+const OwnerTags: React.FC<{
+    row: RequiredDoc
+    setupUse?: Map<string, DepartmentSetupUse>
+    departmentName: (id: string) => string
+}> = ({ row, setupUse, departmentName }) => {
+    if ((row.kind ?? 'upload') === 'agreement') {
+        return <Tag color='geekblue' style={{ margin: 0 }}>Managed by ROM</Tag>
+    }
+    const owner = ownerOf(row, setupUse)
+    const viewers = row.viewerDepartmentIds || []
+    return (
+        <>
+            {owner.id ? (
+                <Tooltip title={owner.source === 'department-setup'
+                    ? 'From the old department setup: the only department that tracked it. Edit and save to confirm.'
+                    : 'Only this department verifies, invalidates or queries it.'}
+                >
+                    <Tag color='geekblue' style={{ margin: 0 }}>
+                        Managed by {departmentName(owner.id)}{owner.source === 'department-setup' ? ' (suggested)' : ''}
+                    </Tag>
+                </Tooltip>
+            ) : row.ownerDepartmentId === null ? (
+                <Tag style={{ margin: 0 }}>Unassigned · M&E</Tag>
+            ) : (
+                <Tooltip title={owner.source === 'shared-setup'
+                    ? `Tracked by ${(owner.users || []).map(departmentName).join(', ')} in the old department setups. Choose one to manage it.`
+                    : 'Choose the department that manages it. M&E verifies it until then.'}
+                >
+                    <Tag color='orange' style={{ margin: 0 }}>Needs an owner</Tag>
+                </Tooltip>
+            )}
+            {viewers.length > 0 && (
+                <Tooltip title='Can open the file, not change its status.'>
+                    <Tag style={{ margin: 0 }}>Can view: {viewers.map(departmentName).join(', ')}</Tag>
+                </Tooltip>
+            )}
         </>
     )
 }
@@ -2062,6 +2246,8 @@ const ProgramManager: React.FC = () => {
         participatingDepartmentIds: []
     })
     const [departments, setDepartments] = useState<any[]>([])
+    // Which departments tracked each document in the old department setups.
+    const [setupUse, setSetupUse] = useState<Map<string, DepartmentSetupUse>>(() => new Map())
     // Edit wizard: true once the user changes anything, which reveals "Save Program".
     const [editDirty, setEditDirty] = useState(false)
     const markEditDirty = useCallback(() => setEditDirty(true), [])
@@ -2236,7 +2422,29 @@ const ProgramManager: React.FC = () => {
         setLogoPreview(null)
         setEditDirty(false)
         setDocsLoading(false)
+        setSetupUse(new Map())
     }
+
+    // Owners and viewers come from the programme's participating departments
+    // (any department if none are chosen yet), plus any already assigned.
+    const requirementDepartmentOptions = useMemo(() => {
+        const participating = new Set(coverage.participatingDepartmentIds || [])
+        const assigned = new Set(
+            requiredDocs.flatMap(r => [r.ownerDepartmentId || '', ...(r.viewerDepartmentIds || [])]).filter(Boolean)
+        )
+        return departments
+            .filter(d => !participating.size || participating.has(d.id) || assigned.has(d.id))
+            .map(d => ({ value: d.id as string, label: String(d.name || d.title || d.id) }))
+            .sort((a, b) => a.label.localeCompare(b.label))
+    }, [coverage.participatingDepartmentIds, departments, requiredDocs])
+
+    const requirementDepartmentName = useCallback(
+        (id: string) => {
+            const department = departments.find(d => d.id === id)
+            return String(department?.name || department?.title || 'Unknown department')
+        },
+        [departments]
+    )
 
     /** The programme's own branch: it is implied, so the coverage step only offers the others. */
     const homeBranchId = (): string | null =>
@@ -2275,7 +2483,10 @@ const ProgramManager: React.FC = () => {
             kind: d.kind ?? 'upload',
             ...((d.kind ?? 'upload') === 'agreement'
                 ? { agreementId: d.agreementId }
-                : {})
+                : {
+                    ...(d.ownerDepartmentId !== undefined ? { ownerDepartmentId: d.ownerDepartmentId } : {}),
+                    ...(d.viewerDepartmentIds?.length ? { viewerDepartmentIds: d.viewerDepartmentIds } : {})
+                })
         }))
 
     const uploadProgramLogo = async (programId: string, file: File, oldPath?: string | null) => {
@@ -2526,6 +2737,11 @@ const ProgramManager: React.FC = () => {
             kind: r.kind ?? 'upload'
         }))
         setRequiredDocs(fallbackDocs)
+        loadDepartmentSetupUse(record.id)
+            .then(uses => {
+                if (editingIdRef.current === record.id) setSetupUse(uses)
+            })
+            .catch(err => console.warn('Could not load department setups', err))
         // programRequirements is the source of truth. The requiredDocs mirror is
         // only read for older programmes that never had the array.
         setDocsLoading(!fallbackDocs.length)
@@ -3157,6 +3373,8 @@ const ProgramManager: React.FC = () => {
                                                     <RequiredDocumentsStep
                                                         value={requiredDocs}
                                                         onChange={setRequiredDocs}
+                                                        departmentOptions={requirementDepartmentOptions}
+                                                        departmentName={requirementDepartmentName}
                                                         onBack={() => setCurrentStep(3)}
                                                         onNext={() => setCurrentStep(5)}
                                                     />
@@ -3507,6 +3725,9 @@ const ProgramManager: React.FC = () => {
                                                     <RequiredDocumentsStep
                                                         value={requiredDocs}
                                                         onChange={handleEditRequiredDocsChange}
+                                                        departmentOptions={requirementDepartmentOptions}
+                                                        departmentName={requirementDepartmentName}
+                                                        setupUse={setupUse}
                                                         onBack={() => setCurrentStep(-1)}
                                                         onNext={() => saveEditedProgram()}
                                                         backLabel='Back to Sections'

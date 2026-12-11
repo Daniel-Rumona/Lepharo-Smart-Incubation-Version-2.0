@@ -16,13 +16,13 @@ import {
     Col,
     Tooltip,
     Empty,
-    InputNumber,
     Alert,
     Result,
     theme,
     Radio,
     Drawer,
-    Dropdown
+    Dropdown,
+    Segmented
 } from 'antd'
 import {
     UploadOutlined,
@@ -37,7 +37,6 @@ import {
     FileTextOutlined,
     PlusOutlined,
     FileProtectOutlined,
-    SettingOutlined,
     InboxOutlined,
     MailOutlined,
     InfoCircleOutlined,
@@ -72,7 +71,7 @@ import { withOwner } from '@/lib/storageOwner'
 import { httpsCallable } from 'firebase/functions'
 import EmailTemplateModal from '@/components/modals/EmailTemplate'
 import { useFullIdentity } from '@/hooks/useFullIdentity'
-import { useDepartmentRoles } from '@/services/departmentRoles'
+import { departmentLineage, useDepartmentRoles } from '@/services/departmentRoles'
 import { MotionCard } from '@/components/dashboards/metrics/Header'
 import { MetricTile, IconChip, type MetricTone } from '@/components/dashboards/metrics/MetricTile'
 import { useIsMobile } from '@/hooks/useIsMobile'
@@ -97,8 +96,16 @@ import {
     complianceStatusLabel,
     complianceTitleKey,
     loadDefaultProgramRequirements,
+    loadDepartmentSetupUse,
+    ownershipFieldsOf,
+    requirementAccessFor,
     resolveComplianceDocumentStatus,
-    resolveComplianceRequirements
+    resolveComplianceRequirements,
+    resolveRequirementOwners,
+    type DepartmentSetupUse,
+    type RequirementAccess,
+    type RequirementAccessContext,
+    type RequirementOwnerSource
 } from '@/services/complianceResolver'
 import {
     verifyComplianceDocument,
@@ -150,7 +157,16 @@ type RequiredDoc = {
     agreementId?: string
     /** Needed when the SME applies, before they can be considered for onboarding. */
     requiredAtApplication?: boolean
+    /** The department that verifies it; see ComplianceRequirement.ownerDepartmentId. */
+    ownerDepartmentId?: string | null
+    ownerSource?: RequirementOwnerSource
+    viewerDepartmentIds?: string[]
+    /** What the signed-in department may do with it. Missing means manage (M&E, all-programme loads). */
+    access?: RequirementAccess
 }
+
+const canManageRequirement = (requirement?: RequiredDoc | null) =>
+    !requirement || (requirement.access ?? 'manage') === 'manage'
 
 type ComplianceStatus = 'valid' | 'expiring-soon' | 'expired' | 'missing' | 'pending' | 'invalid' | 'queried' | string
 
@@ -416,7 +432,8 @@ const mapProgramReqToRequiredDoc = (pr: ProgramRequirement | any): RequiredDoc =
         isOnboarding: isAgreement || pr.isOnboarding === true,
         requiredAtApplication: pr.requiredAtApplication === true,
         hasExpiry,
-        expiryMonths: hasExpiry ? pr.expiryMonths ?? pr.expiryRule?.months ?? null : null
+        expiryMonths: hasExpiry ? pr.expiryMonths ?? pr.expiryRule?.months ?? null : null,
+        ...ownershipFieldsOf(pr)
     }
 
     if (isAgreement) base.agreementId = pr.agreementId || s
@@ -492,7 +509,15 @@ const ComplianceTrackingPage: React.FC = () => {
     const activeTrainingId = activeProgramId && trainingIds.has(activeProgramId) ? activeProgramId : null
     const [programName, setProgramName] = useState<string>('—')
     const [departmentInfo, setDepartmentInfo] = useState<any>(null)
-    const { hasRole: hasDepartmentRole, loading: departmentRolesLoading } = useDepartmentRoles()
+    const {
+        hasRole: hasDepartmentRole,
+        loading: departmentRolesLoading,
+        departments: departmentRecords,
+        nameOf: departmentNameOf
+    } = useDepartmentRoles()
+    const [setupUse, setSetupUse] = useState<Map<string, DepartmentSetupUse>>(() => new Map())
+    const [ownershipLoading, setOwnershipLoading] = useState(false)
+    const [docScope, setDocScope] = useState<'mine' | 'all'>('mine')
     const { token } = theme.useToken()
 
     const guideRegistration = useMemo<PageGuideRegistration>(
@@ -672,80 +697,6 @@ const ComplianceTrackingPage: React.FC = () => {
                             }
                         }
                     ]
-                },
-                {
-                    id: 'configure-compliance-documents',
-                    title: 'Configure required documents',
-                    description: 'Configure which document requirements your department monitors for the selected programme.',
-                    kind: 'task',
-                    order: 5,
-                    steps: [
-                        {
-                            element: guideTarget('setup-compliance-documents'),
-                            advanceOnClick: true,
-                            popover: {
-                                title: 'Setup Documents',
-                                description: 'Open document setup for the currently selected programme.',
-                                side: 'bottom',
-                                align: 'end',
-                                showButtons: ['close']
-                            }
-                        },
-                        {
-                            element: '.guide-setup-compliance-modal',
-                            waitForElement: 5000,
-                            popover: {
-                                title: 'Department requirements',
-                                description: 'Choose the documents this department is responsible for monitoring. Onboarding-only requirements are only available to onboarding and monitoring departments.',
-                                side: 'left',
-                                align: 'start'
-                            }
-                        },
-                        {
-                            element: guideTarget('add-compliance-document'),
-                            waitForElement: 5000,
-                            advanceOnClick: true,
-                            popover: {
-                                title: 'Add a requirement',
-                                description: 'Open the document editor to choose a document and configure its expiry rule.',
-                                side: 'bottom',
-                                align: 'start',
-                                showButtons: ['close']
-                            }
-                        },
-                        {
-                            element: '.guide-document-editor-modal',
-                            waitForElement: 5000,
-                            popover: {
-                                title: 'Document details',
-                                description: 'Select the document title and configure whether it expires. Saving returns you to the document cards.',
-                                side: 'left',
-                                align: 'start'
-                            }
-                        },
-                        {
-                            element: guideTarget('save-compliance-document-draft'),
-                            waitForElement: 5000,
-                            advanceOnClick: true,
-                            popover: {
-                                title: 'Add the document',
-                                description: 'Add this document to the setup draft. The department setup is only written to Firestore when you save the main setup.',
-                                side: 'top',
-                                align: 'center',
-                                showButtons: ['close']
-                            }
-                        },
-                        {
-                            element: '.guide-save-compliance-documents',
-                            waitForElement: 5000,
-                            popover: {
-                                title: 'Save document requirements',
-                                description: 'Save the card list to make it the department compliance setup for this programme.',
-                                side: 'top',
-                                align: 'center'
-                            }
-                        }
-                    ]
                 }
             ]
         }),
@@ -790,12 +741,6 @@ const ComplianceTrackingPage: React.FC = () => {
     const romSignPlayback = useSignaturePlayback()
     const [preIncViewer, setPreIncViewer] = useState<{ participantId: string; meta?: any } | null>(null)
 
-    const [deptRequired, setDeptRequired] = useState<RequiredDoc[] | null>(null)
-    const [reqModalOpen, setReqModalOpen] = useState(false)
-    const [draftRequirements, setDraftRequirements] = useState<RequiredDoc[]>([])
-    const [documentEditorOpen, setDocumentEditorOpen] = useState(false)
-    const [editingRequirementIndex, setEditingRequirementIndex] = useState<number | null>(null)
-    const [requirementsLoading, setRequirementsLoading] = useState(false)
 
     const [manageTarget, setManageTarget] = useState<any | null>(null)
     const [uploadOpen, setUploadOpen] = useState(false)
@@ -809,11 +754,9 @@ const ComplianceTrackingPage: React.FC = () => {
     const [aiBatchProgress, setAiBatchProgress] = useState<{ done: number; total: number } | null>(null)
 
     const [loading, setLoading] = useState(true)
-    const [savingReqs, setSavingReqs] = useState(false)
     const { user } = useFullIdentity()
 
     const [formUpload] = Form.useForm()
-    const [documentEditorForm] = Form.useForm()
     const storage = getStorage()
 
     const [emailTargets, setEmailTargets] = useState<
@@ -889,13 +832,20 @@ const ComplianceTrackingPage: React.FC = () => {
         ; (async () => {
             if (!activeProgramId) {
                 setProgramTemplates([])
-                setDeptRequired(null)
+                setSetupUse(new Map())
                 setProgramName(isAllPrograms ? 'All Programs' : '—')
                 return
             }
-            const raw = await fetchProgramRequiredFromProgramDoc(activeProgramId)
+            setOwnershipLoading(true)
+            const [raw, uses] = await Promise.all([
+                fetchProgramRequiredFromProgramDoc(activeProgramId),
+                loadDepartmentSetupUse(activeProgramId)
+            ]).finally(() => {
+                if (!cancelled) setOwnershipLoading(false)
+            })
             if (cancelled) return
             setProgramTemplates(sanitizeTemplates(raw))
+            setSetupUse(uses)
 
             try {
                 const snap = await getDoc(doc(db, 'programs', activeProgramId))
@@ -912,77 +862,43 @@ const ComplianceTrackingPage: React.FC = () => {
         }
     }, [activeProgramId, isAllPrograms])
 
-    const fetchDeptRequirements = useCallback(async () => {
-        // null = no department selection, so the programme list applies.
-        if (!activeProgramId || !currentUser?.departmentId || tracksWholeProgramme) {
-            setDeptRequired(null)
-            return
-        }
-
-        setRequirementsLoading(true)
-        try {
-            const requirementsRef = doc(
-                db,
-                'programs',
-                activeProgramId,
-                'deptRequirements',
-                currentUser.departmentId
-            )
-            const requirementsSnap = await getDoc(requirementsRef)
-
-            if (!requirementsSnap.exists()) {
-                setDeptRequired([])
-                return
-            }
-
-            const data = requirementsSnap.data() as any
-            const savedRequirements = Array.isArray(data.requiredDocuments)
-                ? data.requiredDocuments
-                : []
-
-            setDeptRequired(
-                sanitizeTemplates(savedRequirements as RequiredDoc[]).filter(
-                    isRequirementVisibleToDepartment
-                )
-            )
-        } catch (error) {
-            console.error('Failed to load department compliance requirements', error)
-            setDeptRequired([])
-            message.error("Failed to load this department's compliance setup.")
-        } finally {
-            setRequirementsLoading(false)
-        }
-    }, [activeProgramId, currentUser?.departmentId, isRequirementVisibleToDepartment, tracksWholeProgramme])
-
-    useEffect(() => {
-        if (activeProgramId && currentUser?.departmentId) fetchDeptRequirements()
-    }, [activeProgramId, currentUser?.departmentId, fetchDeptRequirements])
+    // What this department may do with each document: the owner (set on the
+    // programme by the project admin) manages it, viewers open the file, and
+    // everyone else sees its status. M&E manages everything; ROM the agreements.
+    const accessContext = useMemo<RequirementAccessContext>(() => ({
+        lineage: departmentLineage(currentUser?.departmentId, departmentRecords),
+        isMonitoring: tracksWholeProgramme,
+        isRom: hasDepartmentRole(currentUser?.departmentId, 'rom')
+    }), [currentUser?.departmentId, departmentRecords, hasDepartmentRole, tracksWholeProgramme])
 
     const visibleProgramTemplates = useMemo(
-        () => programTemplates.filter(isRequirementVisibleToDepartment),
-        [programTemplates, isRequirementVisibleToDepartment]
+        () => resolveRequirementOwners(
+            programTemplates.filter(isRequirementVisibleToDepartment),
+            keyForReq,
+            setupUse,
+            requirement => (requirement.type ?? 'upload') === 'agreement'
+        ).map(requirement => ({
+            ...requirement,
+            access: requirementAccessFor(
+                requirement,
+                (requirement.type ?? 'upload') === 'agreement',
+                accessContext
+            )
+        })),
+        [programTemplates, isRequirementVisibleToDepartment, setupUse, accessContext]
     )
 
-    // A department's setup selects which programme requirements it tracks and may
-    // set its own expiry; everything else comes from the programme, and rows
-    // whose programme requirement was deleted drop out. Mirrors
-    // selectDepartmentRequirements in the shared resolver.
-    const effectiveRequired: RequiredDoc[] = useMemo(() => {
-        if (deptRequired === null) return visibleProgramTemplates
-        const programByKey = new Map(visibleProgramTemplates.map(template => [keyForReq(template), template]))
-        const selected = new Map<string, RequiredDoc>()
-        deptRequired.forEach(requirement => {
-            const key = keyForReq(requirement)
-            const template = programByKey.get(key)
-            if (!template) return
-            selected.set(key, {
-                ...template,
-                hasExpiry: requirement.hasExpiry === true,
-                expiryMonths: requirement.hasExpiry ? requirement.expiryMonths ?? null : null
-            })
-        })
-        return Array.from(selected.values())
-    }, [deptRequired, visibleProgramTemplates])
+    const ownsAnyDocument = visibleProgramTemplates.some(requirement => requirement.access === 'manage')
+
+    // "My documents" lists only what this department manages; "All documents"
+    // adds the rest, view-only or status-only. M&E manages everything.
+    const showOnlyManaged = docScope === 'mine' && !tracksWholeProgramme
+    const effectiveRequired: RequiredDoc[] = useMemo(
+        () => showOnlyManaged
+            ? visibleProgramTemplates.filter(canManageRequirement)
+            : visibleProgramTemplates,
+        [showOnlyManaged, visibleProgramTemplates]
+    )
 
     const isROMDept = hasDepartmentRole(currentUser?.departmentId, 'rom')
     const witnessSlotsOf = useWitnessSlots()
@@ -1023,7 +939,9 @@ const ComplianceTrackingPage: React.FC = () => {
     const requirementsForPart = useCallback((participantId: string): RequiredDoc[] => {
         const application = appByParticipant[participantId]
         const scopedRequirements = isAllPrograms
-            ? (requirementsByProgram[application?.programId || ''] || []).filter(isRequirementVisibleToDepartment)
+            ? (requirementsByProgram[application?.programId || ''] || [])
+                .filter(isRequirementVisibleToDepartment)
+                .filter(requirement => !showOnlyManaged || canManageRequirement(requirement))
             : effectiveRequired
         const isManualApplication = application?.manuallyCreated === true || application?.manualApplication === true
         if (!isManualApplication) return scopedRequirements
@@ -1040,7 +958,7 @@ const ComplianceTrackingPage: React.FC = () => {
                 isOnboarding: false
             }
         })
-    }, [appByParticipant, effectiveRequired, isAllPrograms, isRequirementVisibleToDepartment, requirementsByProgram])
+    }, [appByParticipant, effectiveRequired, isAllPrograms, isRequirementVisibleToDepartment, requirementsByProgram, showOnlyManaged])
 
     const docsForPart = useCallback(
         (participantId: string) => {
@@ -1138,7 +1056,7 @@ const ComplianceTrackingPage: React.FC = () => {
             const docs = docsForPart(p.id)
             const issues: string[] = []
 
-            requirementsForPart(p.id).forEach(r => {
+            requirementsForPart(p.id).filter(canManageRequirement).forEach(r => {
                 const k = keyForReq(r)
                 const item = docs.find(document => keyForDoc(document) === k)
                 const status = item ? deriveStatus(item, r) : 'missing'
@@ -1934,7 +1852,7 @@ const ComplianceTrackingPage: React.FC = () => {
             if (!app) return
             const docs = docsForPart(participantId)
             requirementsForPart(participantId)
-                .filter(req => (req.type ?? 'upload') === 'upload')
+                .filter(req => (req.type ?? 'upload') === 'upload' && canManageRequirement(req))
                 .forEach(req => {
                     const k = keyForReq(req)
                     const d = docs.find(document => keyForDoc(document) === k)
@@ -2336,96 +2254,6 @@ const ComplianceTrackingPage: React.FC = () => {
     }
 
 
-    const requirementOptionValue = (requirement: RequiredDoc) => keyForReq(requirement)
-
-    const availableRequirementTemplates = useMemo(
-        () => visibleProgramTemplates.map(template => ({
-            ...template,
-            optionValue: requirementOptionValue(template)
-        })),
-        [visibleProgramTemplates]
-    )
-
-    const openRequirementsManager = () => {
-        setDraftRequirements(effectiveRequired.map(requirement => ({ ...requirement })))
-        setReqModalOpen(true)
-    }
-
-    const openDocumentEditor = (index: number | null = null) => {
-        const current = index === null ? null : draftRequirements[index]
-        setEditingRequirementIndex(index)
-        documentEditorForm.resetFields()
-        documentEditorForm.setFieldsValue({
-            templateKey: current ? requirementOptionValue(current) : undefined,
-            hasExpiry: current?.hasExpiry === true,
-            expiryMonths: current?.hasExpiry ? current.expiryMonths ?? null : null
-        })
-        setReqModalOpen(false)
-        setDocumentEditorOpen(true)
-    }
-
-    const closeDocumentEditor = () => {
-        setDocumentEditorOpen(false)
-        setEditingRequirementIndex(null)
-        documentEditorForm.resetFields()
-        setReqModalOpen(true)
-    }
-
-    const saveDocumentDraft = async () => {
-        try {
-            const values = await documentEditorForm.validateFields()
-            const template = availableRequirementTemplates.find(
-                item => item.optionValue === values.templateKey
-            )
-
-            if (!template) {
-                message.error('Select a valid document.')
-                return
-            }
-
-            const isAgreement = (template.type ?? 'upload') === 'agreement'
-            const nextRequirement: RequiredDoc = {
-                id: template.id,
-                title: template.title,
-                type: isAgreement ? 'agreement' : 'upload',
-                isOnboarding: isAgreement || template.isOnboarding === true,
-                hasExpiry: values.hasExpiry === true,
-                expiryMonths: values.hasExpiry ? values.expiryMonths ?? null : null,
-                ...(isAgreement
-                    ? { agreementId: template.agreementId || template.id }
-                    : { presetId: template.presetId || template.id })
-            }
-
-            setDraftRequirements(previous => {
-                const next = previous.map(item => ({ ...item }))
-                if (editingRequirementIndex === null) next.push(nextRequirement)
-                else next[editingRequirementIndex] = nextRequirement
-                return next
-            })
-
-            setDocumentEditorOpen(false)
-            setEditingRequirementIndex(null)
-            documentEditorForm.resetFields()
-            setReqModalOpen(true)
-        } catch {
-            // Validation errors are shown by Ant Design Form.
-        }
-    }
-
-    const removeDraftRequirement = (index: number) => {
-        const requirement = draftRequirements[index]
-        Modal.confirm({
-            centered: true,
-            title: 'Remove document?',
-            content: `Remove ${requirement?.title || 'this document'} from this department's compliance setup?`,
-            okText: 'Remove',
-            okButtonProps: { danger: true },
-            onOk: () => {
-                setDraftRequirements(previous => previous.filter((_, itemIndex) => itemIndex !== index))
-            }
-        })
-    }
-
     const openUploadFor = (participant: any, requiredId?: string) => {
         setManageTarget(participant)
         setUploadOpen(true)
@@ -2720,7 +2548,7 @@ const ComplianceTrackingPage: React.FC = () => {
             const app = appByParticipant[pid]
             const docs = docsForPart(pid)
 
-            requirementsForPart(pid).forEach(r => {
+            requirementsForPart(pid).filter(canManageRequirement).forEach(r => {
                 const k = keyForReq(r)
                 const document = docs.find(item => keyForDoc(item) === k)
                 const status = document ? deriveStatus(document, r) : 'missing'
@@ -2932,6 +2760,44 @@ const ComplianceTrackingPage: React.FC = () => {
 
         // One main button for the next step on this document; everything else
         // goes in the menu so the card stays readable.
+        // Another department's document: its owner reviews it. Viewers may
+        // open the file; everyone else sees the status only.
+        const access = requirement.access ?? 'manage'
+        if (access !== 'manage') {
+            const ownerName = requirement.ownerDepartmentId
+                ? departmentNameOf(requirement.ownerDepartmentId, 'another department')
+                : 'M&E'
+            return (
+                <>
+                    <Tooltip
+                        title={access === 'view'
+                            ? `${ownerName} verifies this document. Your department can open it but not change its status.`
+                            : `${ownerName} verifies this document. Your department sees its status only; the project admin can give it view access.`}
+                    >
+                        <Tag style={{ margin: 0 }}>
+                            {access === 'view' ? 'View only' : 'Status only'} · {ownerName}
+                        </Tag>
+                    </Tooltip>
+                    {access === 'view' && canView && (
+                        <Button size='small' type='text' icon={<EyeOutlined />} onClick={() => { void openFile() }}>
+                            View
+                        </Button>
+                    )}
+                    {access === 'view' && actions.download && (
+                        <Tooltip title='Download'>
+                            <Button
+                                size='small'
+                                type='text'
+                                icon={<DownloadOutlined />}
+                                aria-label={`Download ${entry.title}`}
+                                onClick={actions.download.onClick}
+                            />
+                        </Tooltip>
+                    )}
+                </>
+            )
+        }
+
         const primaryKey = !d
             ? 'upload'
             : isQueried
@@ -3029,90 +2895,24 @@ const ComplianceTrackingPage: React.FC = () => {
         )
     }
 
-    const saveRequirements = async () => {
-        setSavingReqs(true)
-        try {
-            const pid = activeProgramId
-            if (!pid || isAllPrograms) throw new Error('Select one active program before configuring documents.')
-            if (!currentUser?.departmentId) throw new Error('Missing department context.')
-
-            const list = sanitizeTemplates(draftRequirements).filter(isRequirementVisibleToDepartment)
-            const clean = stripUndefinedDeep({
-                departmentId: currentUser.departmentId,
-                departmentName: departmentInfo?.name || currentUser?.department || '',
-                requiredDocuments: list,
-                updatedAt: serverTimestamp()
-            })
-
-            await setDoc(
-                doc(db, 'programs', pid, 'deptRequirements', currentUser.departmentId),
-                clean,
-                { merge: true }
-            )
-
-            if (pid === activeProgramId) setDeptRequired(list)
-            setDraftRequirements(list.map(requirement => ({ ...requirement })))
-            setReqModalOpen(false)
-            message.success(
-                list.length
-                    ? 'Department-required documents saved.'
-                    : 'Department document setup cleared.'
-            )
-        } catch (e: any) {
-            console.error(e)
-            message.error(e?.message || 'Failed to save requirements.')
-        } finally {
-            setSavingReqs(false)
-        }
-    }
-
     const manageTargetRequirements = manageTarget
-        ? requirementsForPart(manageTarget.participantId)
+        ? requirementsForPart(manageTarget.participantId).filter(canManageRequirement)
         : []
     const hasManageTargetUploadRequirements = manageTargetRequirements.some(
         requirement => (requirement.type ?? 'upload') === 'upload'
     )
 
-    const hasDepartmentRequirements = (deptRequired?.length || 0) > 0
-    const showDepartmentSetupEmptyState = Boolean(
+    // "My documents" with nothing assigned to this department yet.
+    const showNoOwnedDocumentsState = Boolean(
         activeProgramId &&
         !isAllPrograms &&
-        deptRequired !== null &&
-        !hasDepartmentRequirements
+        showOnlyManaged &&
+        !ownershipLoading &&
+        programTemplates.length > 0 &&
+        !ownsAnyDocument
     )
 
-    const selectedEditorTemplateKey = Form.useWatch('templateKey', documentEditorForm)
-    const selectedEditorHasExpiry = Form.useWatch('hasExpiry', documentEditorForm)
-    const editingRequirement = editingRequirementIndex === null
-        ? null
-        : draftRequirements[editingRequirementIndex]
-    const usedRequirementKeys = new Set(
-        draftRequirements
-            .filter((_, index) => index !== editingRequirementIndex)
-            .map(requirementOptionValue)
-    )
-    const editorTemplateOptions = availableRequirementTemplates.map(template => ({
-        label: template.title,
-        value: template.optionValue,
-        disabled: usedRequirementKeys.has(template.optionValue)
-    }))
-    const selectedEditorTemplate = availableRequirementTemplates.find(
-        template => template.optionValue === selectedEditorTemplateKey
-    )
-
-    const visibleEditorTemplateOptions = useMemo(() => {
-        const currentTemplateKey = editingRequirement
-            ? requirementOptionValue(editingRequirement)
-            : null
-
-        return editorTemplateOptions.filter(
-            option =>
-                !option.disabled ||
-                option.value === currentTemplateKey
-        )
-    }, [editorTemplateOptions, editingRequirement])
-
-    const pageLoading = loading || (!!activeProgramId && requirementsLoading)
+    const pageLoading = loading || (!!activeProgramId && ownershipLoading)
 
     const selectView = (view: ComplianceView) => {
         setSelectedId(view.participantId)
@@ -3142,8 +2942,9 @@ const ComplianceTrackingPage: React.FC = () => {
 
     // A reminder to one SME, listing only what they can act on.
     const remindParticipant = (view: ComplianceView) => {
+        // Only what this department manages: owners chase their own documents.
         const issues = entriesForPart(view.participantId)
-            .filter(entry => smeCanAct(entry.state))
+            .filter(entry => canManageRequirement(entry.requirement) && smeCanAct(entry.state))
             .map(entry => `${entry.title} (${complianceStatusLabel(entry.state)})`)
         if (!issues.length) {
             message.info(`${view.name} has nothing to upload, sign or correct.`)
@@ -3282,22 +3083,17 @@ const ComplianceTrackingPage: React.FC = () => {
                     : 'AI verify'}
             </Button>
 
-            {/* M&E tracks the programme list, so it has no department setup. */}
+            {/* M&E manages every document, so it has nothing to switch. */}
             {!tracksWholeProgramme && (
-                <Button
-                    className='ws-toolbar-button'
-                    data-guide='setup-compliance-documents'
-                    icon={<SettingOutlined />}
-                    disabled={!activeProgramId || isAllPrograms}
-                    title={
-                        !activeProgramId || isAllPrograms
-                            ? 'Select one active program to configure its documents.'
-                            : undefined
-                    }
-                    onClick={openRequirementsManager}
-                >
-                    Setup
-                </Button>
+                <Segmented
+                    data-guide='compliance-document-scope'
+                    value={docScope}
+                    onChange={value => setDocScope(value as 'mine' | 'all')}
+                    options={[
+                        { value: 'mine', label: 'My documents' },
+                        { value: 'all', label: 'All documents' }
+                    ]}
+                />
             )}
         </>
     )
@@ -3365,22 +3161,20 @@ const ComplianceTrackingPage: React.FC = () => {
 
             {(
                 <>
-                    {!pageLoading && showDepartmentSetupEmptyState ? (
+                    {!pageLoading && showNoOwnedDocumentsState ? (
                         <MotionCard>
                             <Result
                                 status='info'
                                 icon={<FileProtectOutlined style={{ color: token.colorPrimary }} />}
-                                title='No compliance documents configured'
-                                subTitle={`${departmentInfo?.name || currentUser?.department || 'This department'} has no document requirements configured for ${programName}.`}
+                                title='No documents assigned to your department'
+                                subTitle={`${departmentInfo?.name || currentUser?.department || 'This department'} doesn't manage any ${programName} documents yet. The project admin assigns each document to a department on the Programs page. You can still see every document's status.`}
                                 extra={
                                     <Button
-                                        data-guide='setup-compliance-documents'
                                         type='primary'
                                         shape='round'
-                                        icon={<SettingOutlined />}
-                                        onClick={openRequirementsManager}
+                                        onClick={() => setDocScope('all')}
                                     >
-                                        Setup Documents
+                                        Show all documents
                                     </Button>
                                 }
                             />
@@ -3460,429 +3254,6 @@ const ComplianceTrackingPage: React.FC = () => {
                             )}
                         </>
                     )}
-
-                    <Modal
-                        className='guide-setup-compliance-modal'
-                        centered
-                        title='Setup Documents'
-                        open={reqModalOpen}
-                        onCancel={() => {
-                            setReqModalOpen(false)
-                            setDraftRequirements(
-                                effectiveRequired.map(requirement => ({ ...requirement }))
-                            )
-                        }}
-                        width={820}
-                        styles={{
-                            body: {
-                                maxHeight: '68vh',
-                                overflowY: 'auto',
-                                overflowX: 'hidden',
-                                paddingRight: 4
-                            }
-                        }}
-                        footer={
-                            <div
-                                style={{
-                                    display: 'flex',
-                                    gap: 12,
-                                    width: '100%'
-                                }}
-                            >
-                                <Button
-                                    block
-                                    shape='round'
-                                    style={{ flex: 1 }}
-                                    onClick={() => {
-                                        setReqModalOpen(false)
-                                        setDraftRequirements(
-                                            effectiveRequired.map(requirement => ({ ...requirement }))
-                                        )
-                                    }}
-                                    disabled={savingReqs}
-                                >
-                                    Cancel
-                                </Button>
-
-                                <Button
-                                    className='guide-save-compliance-documents'
-                                    type='primary'
-                                    block
-                                    shape='round'
-                                    style={{ flex: 1 }}
-                                    onClick={saveRequirements}
-                                    loading={savingReqs}
-                                >
-                                    {savingReqs ? 'Saving…' : 'Save Documents'}
-                                </Button>
-                            </div>
-                        }
-                    >
-                        <Space
-                            direction='vertical'
-                            size={18}
-                            style={{ width: '100%' }}
-                        >
-                            <div>
-                                <Text
-                                    strong
-                                    style={{
-                                        display: 'block',
-                                        fontSize: 16
-                                    }}
-                                >
-                                    {departmentInfo?.name ||
-                                        currentUser?.department ||
-                                        'Department'} requirements
-                                </Text>
-
-                                <Text type='secondary'>
-                                    Manage the documents this department monitors for {programName}.
-                                </Text>
-                            </div>
-
-                            <Row gutter={[12, 12]}>
-                                {draftRequirements.map((requirement, index) => (
-                                    <Col
-                                        xs={24}
-                                        md={12}
-                                        key={`${requirementOptionValue(requirement)}-${index}`}
-                                    >
-                                        <Card
-                                            size='small'
-                                            styles={{
-                                                body: {
-                                                    padding: 14,
-                                                    height: '100%'
-                                                }
-                                            }}
-                                            style={{
-                                                height: '100%',
-                                                borderRadius: 12,
-                                                borderColor: token.colorBorderSecondary,
-                                                background: token.colorBgContainer
-                                            }}
-                                        >
-                                            <div
-                                                style={{
-                                                    display: 'flex',
-                                                    flexDirection: 'column',
-                                                    gap: 12,
-                                                    minWidth: 0
-                                                }}
-                                            >
-                                                {/* Document */}
-                                                <div
-                                                    style={{
-                                                        display: 'flex',
-                                                        alignItems: 'center',
-                                                        gap: 10,
-                                                        minWidth: 0
-                                                    }}
-                                                >
-                                                    <IconChip
-                                                        size={38}
-                                                        radius={11}
-                                                        bg={token.colorFillSecondary}
-                                                        icon={
-                                                            <FileTextOutlined
-                                                                style={{
-                                                                    color: token.colorPrimary
-                                                                }}
-                                                            />
-                                                        }
-                                                    />
-
-                                                    <div
-                                                        style={{
-                                                            minWidth: 0,
-                                                            flex: 1
-                                                        }}
-                                                    >
-                                                        <Text
-                                                            strong
-                                                            ellipsis={{
-                                                                tooltip: requirement.title
-                                                            }}
-                                                            style={{
-                                                                display: 'block',
-                                                                fontSize: 13
-                                                            }}
-                                                        >
-                                                            {requirement.title}
-                                                        </Text>
-                                                    </div>
-                                                </div>
-
-                                                {/* Metadata + Actions */}
-                                                <div
-                                                    style={{
-                                                        display: 'flex',
-                                                        alignItems: 'center',
-                                                        justifyContent: 'space-between',
-                                                        flexWrap: 'wrap',
-                                                        gap: 8,
-                                                        width: '100%'
-                                                    }}
-                                                >
-                                                    <div
-                                                        style={{
-                                                            display: 'flex',
-                                                            alignItems: 'center',
-                                                            flexWrap: 'wrap',
-                                                            gap: 6,
-                                                            minWidth: 0
-                                                        }}
-                                                    >
-                                                        <Tag
-                                                            color={
-                                                                (requirement.type ?? 'upload') === 'agreement'
-                                                                    ? 'purple'
-                                                                    : 'blue'
-                                                            }
-                                                            style={{
-                                                                marginInlineEnd: 0,
-                                                                borderRadius: 999
-                                                            }}
-                                                        >
-                                                            {(requirement.type ?? 'upload') === 'agreement'
-                                                                ? 'Agreement'
-                                                                : 'Upload'}
-                                                        </Tag>
-
-                                                        <Tag
-                                                            style={{
-                                                                marginInlineEnd: 0,
-                                                                borderRadius: 999
-                                                            }}
-                                                        >
-                                                            {requirement.hasExpiry
-                                                                ? `${requirement.expiryMonths || '—'} month expiry`
-                                                                : 'No expiry'}
-                                                        </Tag>
-                                                    </div>
-
-                                                    <div
-                                                        style={{
-                                                            display: 'flex',
-                                                            alignItems: 'center',
-                                                            gap: 6,
-                                                            marginLeft: 'auto'
-                                                        }}
-                                                    >
-                                                        <Tooltip title='Edit document'>
-                                                            <Button
-                                                                size='small'
-                                                                shape='circle'
-                                                                icon={<EditOutlined />}
-                                                                onClick={() => openDocumentEditor(index)}
-                                                                style={{
-                                                                    borderColor: token.colorBorder,
-                                                                    color: token.colorPrimary
-                                                                }}
-                                                            />
-                                                        </Tooltip>
-
-                                                        <Tooltip title='Delete document'>
-                                                            <Button
-                                                                size='small'
-                                                                shape='circle'
-                                                                danger
-                                                                icon={<DeleteOutlined />}
-                                                                onClick={() =>
-                                                                    removeDraftRequirement(index)
-                                                                }
-                                                            />
-                                                        </Tooltip>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </Card>
-                                    </Col>
-                                ))}
-
-                                <Col xs={24} md={12}>
-                                    <Button
-                                        data-guide='add-compliance-document'
-                                        type='dashed'
-                                        block
-                                        onClick={() => openDocumentEditor(null)}
-                                        style={{
-                                            minHeight: 92,
-                                            height: '100%',
-                                            borderRadius: 12,
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            flexDirection: 'column',
-                                            gap: 8
-                                        }}
-                                    >
-                                        <PlusOutlined style={{ fontSize: 20 }} />
-                                        <span>Add Document</span>
-                                    </Button>
-                                </Col>
-                            </Row>
-
-                            {!draftRequirements.length && (
-                                <Text
-                                    type='secondary'
-                                    style={{
-                                        display: 'block',
-                                        textAlign: 'center'
-                                    }}
-                                >
-                                    No documents have been added yet. Add the first document to
-                                    begin monitoring compliance.
-                                </Text>
-                            )}
-                        </Space>
-                    </Modal>
-
-                    <Modal
-                        className='guide-document-editor-modal'
-                        centered
-                        title={
-                            editingRequirement
-                                ? 'Edit Required Document'
-                                : 'Add Required Document'
-                        }
-                        open={documentEditorOpen}
-                        onCancel={closeDocumentEditor}
-                        width={540}
-                        footer={
-                            <div
-                                style={{
-                                    display: 'flex',
-                                    gap: 12,
-                                    width: '100%'
-                                }}
-                            >
-                                <Button
-                                    block
-                                    shape='round'
-                                    style={{ flex: 1 }}
-                                    onClick={closeDocumentEditor}
-                                >
-                                    Cancel
-                                </Button>
-
-                                <Button
-                                    data-guide='save-compliance-document-draft'
-                                    type='primary'
-                                    block
-                                    shape='round'
-                                    style={{ flex: 1 }}
-                                    onClick={saveDocumentDraft}
-                                >
-                                    {editingRequirement
-                                        ? 'Update Document'
-                                        : 'Add Document'}
-                                </Button>
-                            </div>
-                        }
-                    >
-                        <Form
-                            form={documentEditorForm}
-                            layout='vertical'
-                            requiredMark={false}
-                        >
-                            <Form.Item
-                                name='templateKey'
-                                label='Document Title'
-                                rules={[
-                                    {
-                                        required: true,
-                                        message: 'Select a document.'
-                                    }
-                                ]}
-                            >
-                                <Select
-                                    showSearch
-                                    optionFilterProp='label'
-                                    placeholder={
-                                        visibleEditorTemplateOptions.length
-                                            ? 'Select document'
-                                            : 'No documents available'
-                                    }
-                                    options={visibleEditorTemplateOptions}
-                                    disabled={!visibleEditorTemplateOptions.length}
-                                />
-                            </Form.Item>
-
-                            {selectedEditorTemplate && (
-                                <Alert
-                                    type='info'
-                                    showIcon
-                                    style={{
-                                        marginBottom: 18,
-                                        borderRadius: 10
-                                    }}
-                                    message={
-                                        (selectedEditorTemplate.type ?? 'upload') === 'agreement'
-                                            ? 'Agreement document'
-                                            : 'Upload document'
-                                    }
-                                    description={
-                                        (selectedEditorTemplate.type ?? 'upload') === 'agreement'
-                                            ? 'The SME completes this document through the agreement workflow.'
-                                            : 'The SME or authorised staff can upload this document for compliance review.'
-                                    }
-                                />
-                            )}
-
-                            <div
-                                style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    gap: 16,
-                                    marginBottom: selectedEditorHasExpiry ? 18 : 0,
-                                    padding: '4px 0'
-                                }}
-                            >
-                                <Text strong>
-                                    Does this document expire?
-                                </Text>
-
-                                <Form.Item
-                                    name='hasExpiry'
-                                    noStyle
-                                >
-                                    <Radio.Group>
-                                        <Radio value={true}>
-                                            Yes
-                                        </Radio>
-
-                                        <Radio value={false}>
-                                            No
-                                        </Radio>
-                                    </Radio.Group>
-                                </Form.Item>
-                            </div>
-
-                            {selectedEditorHasExpiry && (
-                                <Form.Item
-                                    name='expiryMonths'
-                                    label='Expiry Period'
-                                    rules={[
-                                        {
-                                            required: true,
-                                            message: 'Enter the expiry period in months.'
-                                        }
-                                    ]}
-                                >
-                                    <InputNumber
-                                        min={1}
-                                        precision={0}
-                                        addonAfter='months'
-                                        style={{ width: '100%' }}
-                                        placeholder='e.g. 12'
-                                    />
-                                </Form.Item>
-                            )}
-                        </Form>
-                    </Modal>
 
                     <input
                         ref={rowFileInputRef}
