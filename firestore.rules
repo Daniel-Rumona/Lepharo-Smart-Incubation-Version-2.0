@@ -1712,6 +1712,22 @@ service cloud.firestore {
       }
     }
 
+    // Compliance document access (functions/src/complianceAccess.ts). Staff see
+    // access requests and flags; only the project admin and operations see who
+    // opened which file. Every write goes through the functions.
+    match /complianceAccessRequests/{requestId} {
+      allow read: if isStaff();
+      allow write: if false;
+    }
+    match /complianceFlags/{flagId} {
+      allow read: if isStaff();
+      allow write: if false;
+    }
+    match /complianceAccessLog/{entryId} {
+      allow read: if canManagePrograms();
+      allow write: if false;
+    }
+
     // Everything else is internal staff only. Super-admins can access every
     // collection, including the explicitly restricted collections above,
     // except that nobody may rewrite the application audit trail.
@@ -1720,7 +1736,7 @@ service cloud.firestore {
       allow write: if isSuperAdmin() && !(collectionId in ['applicationHistory', 'featureGovernance', 'digitalTwins']) &&
         !(collectionId in phoneLoginCollections());
       allow read, write: if isStaff() && !(collectionId in phoneLoginCollections()) &&
-        !(collectionId in ['receptionContacts', 'formTemplates', 'sentForms', 'users', 'ipmReminderLog', 'proposalReminderLog', 'smeBankingDetails', 'applicationHistory', 'applicationEscalations', 'marketOpportunities', 'opportunityInterests', 'supplyContracts', 'agentProposals', 'auditLogs', 'whatsappAgentProposals', 'whatsappAgentState', 'smeRiskSnapshots', 'interventionImpact', 'dailyBriefs', 'digestItems', 'watches', 'chasers', 'whatsappMovQueryDrafts', 'academyDrafts', 'academyKeys', 'academyVersions', 'academyCatalog', 'academyEnrollments', 'trainings', 'trainingEnrollments', 'trainingAttendees', 'trainingCompanyProgress', 'trainingCertificates', 'certificateTemplates', 'certificateCounters', 'trainingSettings', 'noticeBoard', 'agreementTemplates', 'projectProposals', 'proposalCounters', 'qualityObjectives', 'leaveRequests', 'appointments', 'appointmentSessions', 'notifications', 'notificationActions', 'chatSessions', 'programs', 'outcomeFollowUps', 'outcomeAssessments', 'interventionClosures', 'reports', 'reportBlocks', 'reportTemplates', 'reportActivity', 'pageVisits', 'featureGovernance', 'employeePerformanceCompacts', 'employeePerformanceReviews', 'performanceCycles', 'ipmCompetencies', 'performanceCheckIns', 'performanceEnhancementPlans', 'performanceReviews', 'digitalTwins']);
+        !(collectionId in ['receptionContacts', 'formTemplates', 'sentForms', 'users', 'ipmReminderLog', 'proposalReminderLog', 'smeBankingDetails', 'applicationHistory', 'applicationEscalations', 'marketOpportunities', 'opportunityInterests', 'supplyContracts', 'agentProposals', 'auditLogs', 'whatsappAgentProposals', 'whatsappAgentState', 'smeRiskSnapshots', 'interventionImpact', 'dailyBriefs', 'digestItems', 'watches', 'chasers', 'whatsappMovQueryDrafts', 'academyDrafts', 'academyKeys', 'academyVersions', 'academyCatalog', 'academyEnrollments', 'trainings', 'trainingEnrollments', 'trainingAttendees', 'trainingCompanyProgress', 'trainingCertificates', 'certificateTemplates', 'certificateCounters', 'trainingSettings', 'noticeBoard', 'agreementTemplates', 'projectProposals', 'proposalCounters', 'qualityObjectives', 'leaveRequests', 'appointments', 'appointmentSessions', 'notifications', 'notificationActions', 'chatSessions', 'programs', 'outcomeFollowUps', 'outcomeAssessments', 'interventionClosures', 'reports', 'reportBlocks', 'reportTemplates', 'reportActivity', 'pageVisits', 'featureGovernance', 'employeePerformanceCompacts', 'employeePerformanceReviews', 'performanceCycles', 'ipmCompetencies', 'performanceCheckIns', 'performanceEnhancementPlans', 'performanceReviews', 'digitalTwins', 'complianceAccessRequests', 'complianceFlags', 'complianceAccessLog']);
     }
   }
 }

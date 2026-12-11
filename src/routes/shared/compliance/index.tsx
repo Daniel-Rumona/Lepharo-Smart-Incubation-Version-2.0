@@ -26,6 +26,8 @@ import {
 } from 'antd'
 import {
     UploadOutlined,
+    FlagOutlined,
+    LockOutlined,
     TeamOutlined,
     FileSearchOutlined,
     FieldTimeOutlined,
@@ -90,6 +92,17 @@ import { type MoaVars, saveMoaDocx } from '@/components/modals/Contracts/moa.pag
 import { WitnessBanner } from '@/components/agreements/witness/WitnessBanner'
 import { AgreementWitnessModal } from '@/components/agreements/witness/AgreementWitnessModal'
 import { readWitness, useWitnessSlots } from '@/components/agreements/witness/witnessConfig'
+import {
+    flagComplianceDocument,
+    loadOpenFlags,
+    loadPendingRequestsFor,
+    logComplianceDocumentAccess,
+    requestComplianceDocumentAccess,
+    resolveComplianceFlag,
+    type ComplianceAccessRequest,
+    type ComplianceFlag
+} from '@/services/complianceAccessApi'
+import { ComplianceFlagsDrawer } from './ComplianceFlagsDrawer'
 import { exportGapDocx } from '@/utils/gapDocx'
 import {
     complianceStatusCountsAsCovered,
@@ -518,6 +531,19 @@ const ComplianceTrackingPage: React.FC = () => {
     const [setupUse, setSetupUse] = useState<Map<string, DepartmentSetupUse>>(() => new Map())
     const [ownershipLoading, setOwnershipLoading] = useState(false)
     const [docScope, setDocScope] = useState<'mine' | 'all'>('mine')
+    // Access requests this department has waiting, and open flags on any document.
+    const [pendingAccessRequests, setPendingAccessRequests] = useState<ComplianceAccessRequest[]>([])
+    const [openFlags, setOpenFlags] = useState<ComplianceFlag[]>([])
+    const [flagsDrawerOpen, setFlagsDrawerOpen] = useState(false)
+    // One short-text dialog for "Request access", "Flag a concern" and "Close flag".
+    const [noteDialog, setNoteDialog] = useState<
+        | { kind: 'request'; programId: string; requirementKey: string; title: string }
+        | { kind: 'flag'; programId: string; requirementKey: string; title: string; participantId: string; participantName: string }
+        | { kind: 'resolve'; flags: ComplianceFlag[]; title: string }
+        | null
+    >(null)
+    const [noteSaving, setNoteSaving] = useState(false)
+    const [noteForm] = Form.useForm()
     const { token } = theme.useToken()
 
     const guideRegistration = useMemo<PageGuideRegistration>(
@@ -2609,6 +2635,75 @@ const ComplianceTrackingPage: React.FC = () => {
         })
     }
 
+    const refreshAccessState = useCallback(async () => {
+        if (!currentUser?.departmentId) return
+        try {
+            const [requests, flags] = await Promise.all([
+                loadPendingRequestsFor(currentUser.departmentId),
+                loadOpenFlags()
+            ])
+            setPendingAccessRequests(requests)
+            setOpenFlags(flags)
+        } catch (error) {
+            console.warn('Could not load access requests and flags', error)
+        }
+    }, [currentUser?.departmentId])
+
+    useEffect(() => {
+        void refreshAccessState()
+    }, [refreshAccessState])
+
+    // Open flags on documents this department manages: it is the one to act.
+    const flagsToHandle = useMemo(() => openFlags.filter(flag => {
+        if (tracksWholeProgramme) return true
+        if (activeProgramId && flag.programId !== activeProgramId) return false
+        return !!flag.ownerDepartmentId && accessContext.lineage.includes(flag.ownerDepartmentId)
+    }), [openFlags, tracksWholeProgramme, activeProgramId, accessContext.lineage])
+
+    const openNoteDialog = (dialog: NonNullable<typeof noteDialog>) => {
+        noteForm.resetFields()
+        setNoteDialog(dialog)
+    }
+
+    const submitNoteDialog = async () => {
+        if (!noteDialog) return
+        const { note } = await noteForm.validateFields()
+        setNoteSaving(true)
+        try {
+            if (noteDialog.kind === 'request') {
+                const result = await requestComplianceDocumentAccess({
+                    programId: noteDialog.programId,
+                    requirementKey: noteDialog.requirementKey,
+                    reason: note
+                })
+                message.success(result.alreadyPending
+                    ? 'Your department already asked; the project admin will decide.'
+                    : 'Request sent to the project admin.')
+            } else if (noteDialog.kind === 'flag') {
+                await flagComplianceDocument({
+                    programId: noteDialog.programId,
+                    requirementKey: noteDialog.requirementKey,
+                    participantId: noteDialog.participantId,
+                    participantName: noteDialog.participantName,
+                    note
+                })
+                message.success('Concern sent to the department that manages it.')
+            } else {
+                await Promise.all(noteDialog.flags.map(flag =>
+                    resolveComplianceFlag({ flagId: flag.id, resolution: note })
+                ))
+                message.success(noteDialog.flags.length > 1 ? 'Flags closed.' : 'Flag closed.')
+            }
+            setNoteDialog(null)
+            void refreshAccessState()
+        } catch (error: any) {
+            console.error(error)
+            message.error(error?.message || 'That could not be saved.')
+        } finally {
+            setNoteSaving(false)
+        }
+    }
+
     // The review buttons for one requirement in the detail panel. The status
     // itself is the card's tag, so only actions are rendered here.
     const renderRequirementActions = (participantId: string, entry: ComplianceEntry) => {
@@ -2622,6 +2717,18 @@ const ComplianceTrackingPage: React.FC = () => {
         const uploadTarget = { participantId, participantName: selectedView?.name || '' }
         const aiReview = currentAiReview(d)
         const aiDates = aiDateFields(entry)
+        const entryProgramId = application?.programId || activeProgramId || ''
+        const docFlags = openFlags.filter(
+            flag => flag.participantId === participantId && flag.requirementKey === entry.key
+        )
+        const logAccess = (action: 'view' | 'download') => logComplianceDocumentAccess({
+            programId: entryProgramId,
+            participantId,
+            participantName: selectedView?.name || '',
+            requirementKey: entry.key,
+            documentTitle: entry.title,
+            action
+        })
 
         type DocAction = {
             key: string
@@ -2637,6 +2744,7 @@ const ComplianceTrackingPage: React.FC = () => {
 
         const openFile = async () => {
             const url = await resolveDocUrl(d)
+            if (url || d) logAccess('view')
             if (url) {
                 window.open(url, '_blank', 'noopener,noreferrer')
                 return
@@ -2662,9 +2770,12 @@ const ComplianceTrackingPage: React.FC = () => {
                 label: 'Download',
                 icon: <DownloadOutlined />,
                 guide: 'download-document-action',
-                onClick: () => isAgreement
-                    ? downloadAgreement(participantId, requirement, d)
-                    : downloadDocument(d, requirement.title)
+                onClick: () => {
+                    logAccess('download')
+                    return isAgreement
+                        ? downloadAgreement(participantId, requirement, d)
+                        : downloadDocument(d, requirement.title)
+                }
             } : null,
             accept: d && !isAgreement && aiReview?.recommendation === 'valid' && entry.state === 'pending' ? {
                 key: 'accept',
@@ -2741,6 +2852,13 @@ const ComplianceTrackingPage: React.FC = () => {
                 label: 'Review GAP',
                 onClick: () => navigate(`/gap/${d.gapAnalysisId}`)
             } : null,
+            closeFlag: docFlags.length ? {
+                key: 'closeFlag',
+                label: docFlags.length > 1 ? `Close ${docFlags.length} flags` : 'Close flag',
+                icon: <FlagOutlined />,
+                hint: 'Record what you did about the concern; whoever raised it is told.',
+                onClick: () => openNoteDialog({ kind: 'resolve', flags: docFlags, title: entry.title })
+            } : null,
             romSign: isAgreement && d && !isManualApp && !isRomSigned(d) && !isGapAgreement && isROMDept ? {
                 key: 'romSign',
                 label: 'ROM Sign',
@@ -2758,12 +2876,32 @@ const ComplianceTrackingPage: React.FC = () => {
             } : null
         }
 
-        // One main button for the next step on this document; everything else
-        // goes in the menu so the card stays readable.
+        const flagTag = docFlags.length > 0 && (
+            <Tooltip
+                title={
+                    <div>
+                        {docFlags.map(flag => (
+                            <div key={flag.id} style={{ marginBottom: 4 }}>
+                                <strong>{flag.departmentName || flag.raisedByName}:</strong> {flag.note}
+                            </div>
+                        ))}
+                    </div>
+                }
+            >
+                <Tag color='red' style={{ margin: 0 }}>
+                    <FlagOutlined /> Flagged{docFlags.length > 1 ? ` (${docFlags.length})` : ''}
+                </Tag>
+            </Tooltip>
+        )
+
         // Another department's document: its owner reviews it. Viewers may
-        // open the file; everyone else sees the status only.
+        // open the file; everyone else sees the status only. Both can flag a
+        // concern with the owner, and ask the project admin for view access.
         const access = requirement.access ?? 'manage'
         if (access !== 'manage') {
+            const requestPending = pendingAccessRequests.some(
+                item => item.requirementKey === entry.key && item.programId === entryProgramId
+            )
             const ownerName = requirement.ownerDepartmentId
                 ? departmentNameOf(requirement.ownerDepartmentId, 'another department')
                 : 'M&E'
@@ -2794,9 +2932,50 @@ const ComplianceTrackingPage: React.FC = () => {
                             />
                         </Tooltip>
                     )}
+                    {flagTag}
+                    {access === 'status' && !isAgreement && (requestPending ? (
+                        <Tooltip title='The project admin will decide. You will be notified.'>
+                            <Tag color='blue' style={{ margin: 0 }}>Access requested</Tag>
+                        </Tooltip>
+                    ) : (
+                        <Button
+                            size='small'
+                            type='text'
+                            icon={<LockOutlined />}
+                            onClick={() => openNoteDialog({
+                                kind: 'request',
+                                programId: entryProgramId,
+                                requirementKey: entry.key,
+                                title: entry.title
+                            })}
+                        >
+                            Request access
+                        </Button>
+                    ))}
+                    {d && !isAgreement && (
+                        <Tooltip title={`Raise a concern with ${ownerName}. It doesn't change the status.`}>
+                            <Button
+                                size='small'
+                                type='text'
+                                icon={<FlagOutlined />}
+                                aria-label={`Flag a concern about ${entry.title}`}
+                                onClick={() => openNoteDialog({
+                                    kind: 'flag',
+                                    programId: entryProgramId,
+                                    requirementKey: entry.key,
+                                    title: entry.title,
+                                    participantId,
+                                    participantName: selectedView?.name || ''
+                                })}
+                            />
+                        </Tooltip>
+                    )}
                 </>
             )
         }
+
+        // One main button for the next step on this document; everything else
+        // goes in the menu so the card stays readable.
 
         const primaryKey = !d
             ? 'upload'
@@ -2815,7 +2994,7 @@ const ComplianceTrackingPage: React.FC = () => {
                                     : null
         const primary = primaryKey ? actions[primaryKey] : null
         const menuOrder = [
-            'accept', 'verify', 'dates', 'ai', 'reason', 'resolve', 'download', 'upload', 'invalidate'
+            'accept', 'verify', 'dates', 'ai', 'reason', 'resolve', 'closeFlag', 'download', 'upload', 'invalidate'
         ]
         const menuActions = menuOrder
             .map(key => actions[key])
@@ -2839,6 +3018,7 @@ const ComplianceTrackingPage: React.FC = () => {
                         onChanged={() => void refreshAgreementWitness(witnessApp.id, agreementKey)}
                     />
                 ))}
+                {flagTag}
                 {/* Only the next step is filled; View and More stay quiet. */}
                 {canView && (
                     <Button size='small' type='text' icon={<EyeOutlined />} onClick={() => { void openFile() }}>
@@ -3083,6 +3263,15 @@ const ComplianceTrackingPage: React.FC = () => {
                     : 'AI verify'}
             </Button>
 
+            <Button
+                className='ws-toolbar-button'
+                icon={<FlagOutlined />}
+                onClick={() => setFlagsDrawerOpen(true)}
+                danger={flagsToHandle.length > 0}
+            >
+                Flags{flagsToHandle.length ? ` (${flagsToHandle.length})` : ''}
+            </Button>
+
             {/* M&E manages every document, so it has nothing to switch. */}
             {!tracksWholeProgramme && (
                 <Segmented
@@ -3254,6 +3443,64 @@ const ComplianceTrackingPage: React.FC = () => {
                             )}
                         </>
                     )}
+
+                    <Modal
+                        centered
+                        open={!!noteDialog}
+                        title={noteDialog?.kind === 'request'
+                            ? `Request access: ${noteDialog.title}`
+                            : noteDialog?.kind === 'flag'
+                                ? `Flag a concern: ${noteDialog.title}`
+                                : `Close flag: ${noteDialog?.title || ''}`}
+                        okText={noteDialog?.kind === 'request'
+                            ? 'Send request'
+                            : noteDialog?.kind === 'flag' ? 'Send flag' : 'Close flag'}
+                        confirmLoading={noteSaving}
+                        onOk={() => { void submitNoteDialog() }}
+                        onCancel={() => setNoteDialog(null)}
+                        destroyOnClose
+                    >
+                        <Typography.Paragraph type='secondary'>
+                            {noteDialog?.kind === 'request'
+                                ? 'The project admin decides. If approved, your department can open this document for every SME in the programme. The department that manages it is told.'
+                                : noteDialog?.kind === 'flag'
+                                    ? `Sent to the department that manages this document for ${noteDialog.participantName || 'this SME'}. The document's status doesn't change.`
+                                    : 'Say what was done. Whoever raised the flag is told.'}
+                        </Typography.Paragraph>
+                        <Form form={noteForm} layout='vertical' requiredMark={false}>
+                            <Form.Item
+                                name='note'
+                                label={noteDialog?.kind === 'request'
+                                    ? 'Why does your department need it?'
+                                    : noteDialog?.kind === 'flag' ? 'What is the concern?' : 'What was done?'}
+                                rules={noteDialog?.kind === 'resolve'
+                                    ? []
+                                    : [{ required: true, min: 5, message: 'A few words, please.' }]}
+                            >
+                                <TextArea rows={4} maxLength={1000} showCount />
+                            </Form.Item>
+                        </Form>
+                    </Modal>
+
+                    <ComplianceFlagsDrawer
+                        open={flagsDrawerOpen}
+                        onClose={() => setFlagsDrawerOpen(false)}
+                        toHandle={flagsToHandle}
+                        raisedByMe={openFlags.filter(flag =>
+                            flag.departmentId === currentUser?.departmentId && !flagsToHandle.includes(flag)
+                        )}
+                        onOpenSme={participantId => {
+                            const view = views.find(item => item.participantId === participantId)
+                            if (!view) {
+                                message.info('That SME is not in the current list. Clear the filters or pick its programme.')
+                                return
+                            }
+                            setFlagsDrawerOpen(false)
+                            setDocScope('all')
+                            selectView(view)
+                        }}
+                        onCloseFlag={flag => openNoteDialog({ kind: 'resolve', flags: [flag], title: flag.documentTitle })}
+                    />
 
                     <input
                         ref={rowFileInputRef}

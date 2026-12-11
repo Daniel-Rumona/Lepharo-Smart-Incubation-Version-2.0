@@ -60,7 +60,8 @@ import {
     SendOutlined,
     EyeOutlined,
     SyncOutlined,
-    CloseCircleOutlined
+    CloseCircleOutlined,
+    SafetyCertificateOutlined
 } from '@ant-design/icons'
 import {
     collection,
@@ -113,6 +114,9 @@ import { departmentService } from '@/services/departmentService'
 import { SetupSegmented } from '@/components/shared/SetupSegmented'
 import { ChoiceCards } from '@/components/queries/ChoiceCards'
 import './programs.css'
+import { useSearchParams } from 'react-router-dom'
+import { DocumentAccessDrawer } from './DocumentAccessDrawer'
+import { loadAccessRequests } from '@/services/complianceAccessApi'
 
 const { Text } = Typography
 
@@ -2288,6 +2292,33 @@ const ProgramManager: React.FC = () => {
         String(user?.role || '')
     )
 
+    // Departments' requests to view documents, and the file access log.
+    const [searchParams, setSearchParams] = useSearchParams()
+    const [accessDrawerOpen, setAccessDrawerOpen] = useState(false)
+    const [pendingAccessCount, setPendingAccessCount] = useState(0)
+    const refreshPendingAccess = useCallback(() => {
+        if (!canManagePrograms) return
+        loadAccessRequests()
+            .then(items => setPendingAccessCount(items.filter(item => item.status === 'pending').length))
+            .catch(error => console.warn('Could not load access requests', error))
+    }, [canManagePrograms])
+    useEffect(() => {
+        refreshPendingAccess()
+    }, [refreshPendingAccess])
+    // Notification links open it: /programs?access=requests
+    useEffect(() => {
+        if (canManagePrograms && searchParams.get('access')) setAccessDrawerOpen(true)
+    }, [canManagePrograms, searchParams])
+    const closeAccessDrawer = () => {
+        setAccessDrawerOpen(false)
+        refreshPendingAccess()
+        if (searchParams.get('access')) {
+            const next = new URLSearchParams(searchParams)
+            next.delete('access')
+            setSearchParams(next, { replace: true })
+        }
+    }
+
     const scopedPrograms =
         isProjectAdmin && userBranchId
             ? programs.filter(p => {
@@ -2996,6 +3027,15 @@ const ProgramManager: React.FC = () => {
                                     setListPage(1)
                                 }}
                             />
+                            {canManagePrograms && (
+                                <Button
+                                    className='ws-toolbar-button'
+                                    icon={<SafetyCertificateOutlined />}
+                                    onClick={() => setAccessDrawerOpen(true)}
+                                >
+                                    Document access{pendingAccessCount ? ` (${pendingAccessCount})` : ''}
+                                </Button>
+                            )}
                             {canManagePrograms && <Tooltip
                                 title={atLimit ? `Your organisation can have ${programLimit} program${programLimit === 1 ? '' : 's'}. Ask a system administrator to raise the limit.` : undefined}
                             >
@@ -3015,6 +3055,14 @@ const ProgramManager: React.FC = () => {
                             </Tooltip>}
                         </div>
                     </DashboardFilterBar>
+
+                    {canManagePrograms && (
+                        <DocumentAccessDrawer
+                            open={accessDrawerOpen}
+                            onClose={closeAccessDrawer}
+                            onChanged={() => { void fetchPrograms() }}
+                        />
+                    )}
 
                     <div className='ws-layout'>
                         <div data-guide='program-table'>
