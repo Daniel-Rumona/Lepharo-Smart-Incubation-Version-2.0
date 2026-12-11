@@ -47,6 +47,7 @@ import {
 import { saveAs } from 'file-saver'
 import { useFullIdentity } from '@/hooks/useFullIdentity'
 import { requestOpenAccountSettings } from '@/lib/accountSettings'
+import { AgreementWitnessModal } from '@/components/agreements/witness/AgreementWitnessModal'
 
 const { Paragraph: AParagraph, Text } = Typography
 
@@ -72,6 +73,8 @@ type Props = {
   readOnly?: boolean
   signedMeta?: any
   viewerRole?: ViewerRole
+  /** The SME may name or change their witness here (not when staff view as them). */
+  canManageWitness?: boolean
 }
 
 const fmt = (d?: Date | Dayjs | null) =>
@@ -89,6 +92,12 @@ const safe = (v: any, fallback = '________________') =>
     ? fallback
     : String(v)
 
+// For text typed by people outside the platform (a witness's name).
+const escapeHtml = (value: string) =>
+  value.replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string)
+  )
+
 // Static for letterheads
 const HEADER_IMAGE = '/assets/images/lepharo.png'
 
@@ -104,7 +113,8 @@ export function PreIncubationContractModal ({
   pdfUrl,
   readOnly,
   signedMeta,
-  viewerRole = 'incubatee'
+  viewerRole = 'incubatee',
+  canManageWitness = false
 }: Props) {
   const [signing, setSigning] = useState(false)
   const [signingError, setSigningError] = useState('')
@@ -123,6 +133,16 @@ export function PreIncubationContractModal ({
     useState<any>()
   const [existingRomSignedAt, setExistingRomSignedAt] = useState<any>()
   const [previewSignatureURL, setPreviewSignatureURL] = useState<string>()
+  // The SME's witness (one block, under the incubatee's signature).
+  const [witness, setWitness] = useState<{
+    name?: string
+    signatureURL?: string
+    status?: 'pending' | 'signed'
+    method?: string
+  }>({})
+  const [witnessModalOpen, setWitnessModalOpen] = useState(false)
+  const [pdfStale, setPdfStale] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
   const [previewSignedAt, setPreviewSignedAt] = useState<string>()
 
   // ROM user profile (for filling name/position automatically)
@@ -291,6 +311,14 @@ export function PreIncubationContractModal ({
         )
         setExistingParticipantSignedAt(participantSignedAt)
         setExistingRomSignedAt(romSignedAt)
+        const witnessSigned = Boolean(saved.witnessSignatureURL)
+        setWitness({
+          name: saved.witnessName ? String(saved.witnessName) : undefined,
+          signatureURL: witnessSigned ? String(saved.witnessSignatureURL) : undefined,
+          status: witnessSigned ? 'signed' : saved.witnessStatus === 'pending' ? 'pending' : undefined,
+          method: saved.witnessMethod ? String(saved.witnessMethod) : undefined
+        })
+        const staleAfterWitness = Boolean(saved.signedFileStale && witnessSigned)
 
         // 4) participant + program
         const pid = appDoc?.participantId || participantId
@@ -345,12 +373,14 @@ export function PreIncubationContractModal ({
           if (progSnap.exists())
             setProgram({ id: progSnap.id, ...progSnap.data() })
         }
+        // Last, so the agreement is fully loaded before the PDF is rebuilt.
+        setPdfStale(staleAfterWitness)
       } catch (e) {
         console.warn('Contract hydrate failed:', e)
         message.error('The Pre-Incubation agreement could not be loaded. Please close it and try again.')
       }
     })()
-  }, [open, participantId, applicationId, signedMeta])
+  }, [open, participantId, applicationId, signedMeta, reloadKey])
 
   // Dynamic fields
   const companyName =
@@ -464,7 +494,9 @@ export function PreIncubationContractModal ({
           (viewerRole === 'incubatee' ? previewSignedAt : undefined),
         romSignedAt:
           existingRomSignedAt ||
-          (viewerRole === 'operations' ? previewSignedAt : undefined)
+          (viewerRole === 'operations' ? previewSignedAt : undefined),
+        witnessName: witness.signatureURL ? witness.name : undefined,
+        witnessSignatureImg: witness.signatureURL
       }),
     [
       effectiveDateStr,
@@ -488,7 +520,9 @@ export function PreIncubationContractModal ({
       existingRomSignedAt,
       previewSignatureURL,
       previewSignedAt,
-      viewerRole
+      viewerRole,
+      witness.name,
+      witness.signatureURL
     ]
   )
 
@@ -511,6 +545,31 @@ export function PreIncubationContractModal ({
     })
     return () => controller.abort()
   }, [previewSignatureURL]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The witness signed after the stored PDF was made (they sign through a
+  // server function, which can't render it). Rebuild it from the agreement as
+  // it now reads, once per open, by whoever is looking at it.
+  const pdfRefreshStarted = useRef(false)
+  useEffect(() => {
+    if (!open) pdfRefreshStarted.current = false
+  }, [open])
+  useEffect(() => {
+    if (!open || !pdfStale || pdfRefreshStarted.current || !application?.id) return
+    pdfRefreshStarted.current = true
+    void storeAgreementPdf({
+      html: renderedHtml,
+      participantId,
+      applicationId: application.id,
+      signerName: directorName || companyName || 'Incubatee',
+      signatureUrl: existingParticipantSig
+    })
+      .then(() => setPdfStale(false))
+      .catch(error => console.warn('Could not refresh the signed PDF after the witness signed.', error))
+  }, [open, pdfStale, renderedHtml]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const showWitnessPanel = viewerRole === 'incubatee'
+    ? Boolean(existingParticipantSig && !witness.signatureURL && (canManageWitness || witness.status === 'pending'))
+    : Boolean(existingParticipantSig && !witness.signatureURL)
 
   /* ---------- Sign: persist meta and upload PDF ---------- */
   const handleSign = async () => {
@@ -646,49 +705,18 @@ export function PreIncubationContractModal ({
                 ? signedAt
                 : existingParticipantSignedAt,
             romSignedAt:
-              viewerRole === 'operations' ? signedAt : existingRomSignedAt
+              viewerRole === 'operations' ? signedAt : existingRomSignedAt,
+            witnessName: witness.signatureURL ? witness.name : undefined,
+            witnessSignatureImg: witness.signatureURL
           })
-          const pdfContainer = document.createElement('div')
-          pdfContainer.style.position = 'fixed'
-          pdfContainer.style.left = '-100000px'
-          pdfContainer.style.top = '0'
-          pdfContainer.style.width = '900px'
-          pdfContainer.style.background = '#fff'
-          pdfContainer.innerHTML = signingHtml
-          document.body.appendChild(pdfContainer)
-
-          let pdf: { url: string; path: string }
-          try {
-            pdf = await generateAndUploadContractPDF({
-              title:
-                'Pre-Incubation, Confidentiality & Non-Circumvention Agreement',
-              slug: 'pre-incubation-contract',
-              participantId,
-              contentEl: pdfContainer,
-              signerName:
-                identityUser?.name || identityUser?.email || directorName || 'Incubatee',
-              signatureUrl: effectiveUserSignatureURL,
-              digitalSignature: undefined
-            })
-          } finally {
-            pdfContainer.remove()
-          }
-          if (pdf?.url) {
-            await updateDoc(appRef, {
-              ['signedAgreements.pre-incubation-contract.signedFileURL']: pdf.url,
-              signedFiles: arrayUnion({
-                agreementId: 'pre-incubation-contract',
-                title:
-                  'Pre-Incubation, Confidentiality & Non-Circumvention Agreement',
-                url: pdf.url,
-                createdAt: new Date()
-              })
-            })
-            await setDoc(doc(appRef, 'agreements', 'pre-incubation-contract'), {
-              signedFileURL: pdf.url,
-              updatedAt: serverTimestamp()
-            }, { merge: true })
-          }
+          await storeAgreementPdf({
+            html: signingHtml,
+            participantId,
+            applicationId: application.id,
+            signerName:
+              identityUser?.name || identityUser?.email || directorName || 'Incubatee',
+            signatureUrl: effectiveUserSignatureURL
+          })
         } catch (pdfError) {
           console.warn('Signed PDF generation failed; the signature was saved.', pdfError)
         }
@@ -736,7 +764,9 @@ export function PreIncubationContractModal ({
         romNameToRender,
         romPositionToRender,
         incubateeSignedAt: existingParticipantSignedAt,
-        romSignedAt: existingRomSignedAt
+        romSignedAt: existingRomSignedAt,
+        witnessName: witness.signatureURL ? witness.name : undefined,
+        witnessSignatureImg: witness.signatureURL
       })
       saveAs(blob, `Pre-Incubation_Agreement_${companyName || 'SMME'}.docx`)
     } catch (e) {
@@ -762,7 +792,9 @@ export function PreIncubationContractModal ({
     romNameToRender,
     romPositionToRender,
     existingParticipantSignedAt,
-    existingRomSignedAt
+    existingRomSignedAt,
+    witness.name,
+    witness.signatureURL
   ])
 
   return (
@@ -812,6 +844,56 @@ export function PreIncubationContractModal ({
           style={{ margin: 16 }}
         />
       )}
+      {/* The template has a witness line under the SME's signature. */}
+      {showWitnessPanel && (
+        <Alert
+          type={witness.status === 'pending' ? 'info' : 'warning'}
+          showIcon
+          style={{ margin: 16 }}
+          message={
+            witness.status === 'pending'
+              ? `Waiting for ${witness.name || 'the witness'} to sign as witness`
+              : 'Your signature still needs a witness'
+          }
+          description={
+            viewerRole === 'incubatee'
+              ? witness.status === 'pending'
+                ? witness.method === 'staff'
+                  ? 'They have been asked in the app and by email. You can choose someone else instead.'
+                  : 'We emailed them a link. You can send it to someone else instead.'
+                : 'Someone must witness your signature: a person with you now, a staff member at your centre, or anyone you invite by email.'
+              : witness.status === 'pending'
+                ? 'The SME has asked a witness to sign. The witness line stays blank until they do.'
+                : 'The SME has not named a witness yet, so the witness line is blank.'
+          }
+          action={
+            viewerRole === 'incubatee' && canManageWitness ? (
+              <Button
+                size='small'
+                type={witness.status === 'pending' ? 'default' : 'primary'}
+                onClick={() => setWitnessModalOpen(true)}
+              >
+                {witness.status === 'pending' ? 'Change witness' : 'Add witness'}
+              </Button>
+            ) : undefined
+          }
+        />
+      )}
+
+      {application?.id && canManageWitness && (
+        <AgreementWitnessModal
+          open={witnessModalOpen}
+          applicationId={application.id}
+          agreementId='pre-incubation-contract'
+          directorName={directorName}
+          onClose={() => setWitnessModalOpen(false)}
+          onDone={() => {
+            setWitnessModalOpen(false)
+            setReloadKey(key => key + 1)
+          }}
+        />
+      )}
+
       {pdfUrl ? (
         <div style={{ height: 560 }}>
           <iframe
@@ -844,6 +926,56 @@ export function PreIncubationContractModal ({
   )
 }
 
+/** Render the agreement HTML to PDF, upload it, and point the agreement at it. */
+async function storeAgreementPdf (args: {
+  html: string
+  participantId: string
+  applicationId: string
+  signerName: string
+  signatureUrl?: string
+}) {
+  const container = document.createElement('div')
+  container.style.position = 'fixed'
+  container.style.left = '-100000px'
+  container.style.top = '0'
+  container.style.width = '900px'
+  container.style.background = '#fff'
+  container.innerHTML = args.html
+  document.body.appendChild(container)
+
+  let pdf: { url: string; path: string }
+  try {
+    pdf = await generateAndUploadContractPDF({
+      title: 'Pre-Incubation, Confidentiality & Non-Circumvention Agreement',
+      slug: 'pre-incubation-contract',
+      participantId: args.participantId,
+      contentEl: container,
+      signerName: args.signerName,
+      signatureUrl: args.signatureUrl,
+      digitalSignature: undefined
+    })
+  } finally {
+    container.remove()
+  }
+  if (!pdf?.url) return
+  const appRef = doc(db, 'applications', args.applicationId)
+  await updateDoc(appRef, {
+    ['signedAgreements.pre-incubation-contract.signedFileURL']: pdf.url,
+    ['signedAgreements.pre-incubation-contract.signedFileStale']: false,
+    signedFiles: arrayUnion({
+      agreementId: 'pre-incubation-contract',
+      title: 'Pre-Incubation, Confidentiality & Non-Circumvention Agreement',
+      url: pdf.url,
+      createdAt: new Date()
+    })
+  })
+  await setDoc(doc(appRef, 'agreements', 'pre-incubation-contract'), {
+    signedFileURL: pdf.url,
+    signedFileStale: false,
+    updatedAt: serverTimestamp()
+  }, { merge: true })
+}
+
 /* =========================================
    Reusable helpers (exported)
    ========================================= */
@@ -870,6 +1002,9 @@ export function buildPreIncubationAgreementHTML (args: {
   romPositionToRender?: string | undefined
   incubateeSignedAt?: any
   romSignedAt?: any
+  /** The SME's witness; the block stays blank lines until they sign. */
+  witnessName?: string | undefined
+  witnessSignatureImg?: string | undefined
 }) {
   const {
     headerImage = HEADER_IMAGE,
@@ -891,7 +1026,9 @@ export function buildPreIncubationAgreementHTML (args: {
     romNameToRender,
     romPositionToRender,
     incubateeSignedAt,
-    romSignedAt
+    romSignedAt,
+    witnessName,
+    witnessSignatureImg
   } = args
 
   const regLine = registrationNumber ? `Reg number: ${registrationNumber}` : ''
@@ -1164,8 +1301,16 @@ export function buildPreIncubationAgreementHTML (args: {
     </p>
 
     <div class="row small" style="margin:8px 0 18px">
-      <div class="col">Witness:<br/><span class="sig-line"></span><br/>Full Name &amp; Surname</div>
-      <div class="col"><span class="sig-line"></span><br/>Signature</div>
+      <div class="col">Witness:<br/>${
+        witnessName
+          ? `<span class="underline">${escapeHtml(witnessName)}</span>`
+          : '<span class="sig-line"></span>'
+      }<br/>Full Name &amp; Surname</div>
+      <div class="col">${
+        witnessSignatureImg
+          ? `<img src="${escapeHtml(witnessSignatureImg)}" alt="Witness Signature" class="sig-img" />`
+          : '<span class="sig-line"></span>'
+      }<br/>Signature</div>
     </div>
 
     <p class="small">The Incubator</p>
@@ -1355,6 +1500,8 @@ export async function buildPreIncubationDocx (args: {
   romPositionToRender?: string | undefined
   incubateeSignedAt?: any
   romSignedAt?: any
+  witnessName?: string | undefined
+  witnessSignatureImg?: string | undefined
 }): Promise<Blob> {
   const {
     headerImage = HEADER_IMAGE,
@@ -1376,7 +1523,9 @@ export async function buildPreIncubationDocx (args: {
     romNameToRender,
     romPositionToRender,
     incubateeSignedAt,
-    romSignedAt
+    romSignedAt,
+    witnessName,
+    witnessSignatureImg
   } = args
 
   const SME = safe(companyName)
@@ -1385,6 +1534,7 @@ export async function buildPreIncubationDocx (args: {
   // fetch images
   const smmeSigBytes = await fetchImageBytes(incubateeSignatureImg)
   const romSigBytes = await fetchImageBytes(romSignatureImg)
+  const witnessSigBytes = await fetchImageBytes(witnessSignatureImg)
 
   // reusable helpers
   const p = (text: string, opts: Partial<Paragraph> = {}) =>
@@ -1688,10 +1838,31 @@ export async function buildPreIncubationDocx (args: {
         ]
       : [pSmall('________________ (signature)')]),
 
-    pSmall(
-      'Witness: ____________________________    Full Name & Surname ____________________________'
-    ),
-    pSmall('Signature: ____________________________'),
+    witnessName
+      ? new Paragraph({
+          children: [
+            new TextRun('Witness: '),
+            underlineVal(witnessName),
+            new TextRun('    (Full Name & Surname)')
+          ],
+          spacing: { after: 100 }
+        })
+      : pSmall(
+          'Witness: ____________________________    Full Name & Surname ____________________________'
+        ),
+    witnessSigBytes
+      ? new Paragraph({
+          children: [
+            new TextRun('Signature: '),
+            new ImageRun({
+              type: 'png',
+              data: witnessSigBytes,
+              transformation: { width: 180, height: 60 }
+            })
+          ],
+          spacing: { after: 100 }
+        })
+      : pSmall('Signature: ____________________________'),
 
     new Paragraph({ text: '', spacing: { before: 200, after: 200 } }),
     pSmall('The Incubator'),

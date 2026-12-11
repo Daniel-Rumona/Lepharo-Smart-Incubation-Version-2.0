@@ -271,6 +271,7 @@ const SmePeople = lazy(() => import("./components/trainings/SmePeople"));
 const EnrollSme = lazy(() => import("./components/trainings/EnrollSme"));
 const TrainingCertificates = lazy(() => import("./components/trainings/TrainingCertificates"));
 const VerifyCertificatePage = lazy(() => import("./components/trainings/VerifyCertificatePage"));
+const WitnessSignPage = lazy(() => import("./components/agreements/witness/WitnessSignPage"));
 const SurveysDetailsPage = lazy(() => import("./components/surveys/SurveysDetails"));
 const SurveysAccessGuard = lazy(() =>
     import("./components/surveys/SurveysAccess").then(m => ({ default: m.SurveysAccessGuard }))
@@ -936,6 +937,8 @@ const App = () => {
                                                     <Route path="/login" element={<LoginPage />} />
                                                     {/* Public: anyone holding a certificate's code can check it. */}
                                                     <Route path="/verify-certificate" element={<VerifyCertificatePage />} />
+                                                    {/* Public: a witness opens their one-time link here; staff witnesses sign in first. */}
+                                                    <Route path="/witness" element={<WitnessSignPage />} />
                                                     <Route
                                                         path="/reset-password"
                                                         element={<ResetPasswordPage />}

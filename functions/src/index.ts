@@ -87,3 +87,4 @@ export * from './trainingProgress';
 export * from './trainingCertificates';
 
 export { setSmeIncubationStatus, onSmeAssignmentActivity, onSmeAppointmentActivity, smeIncubationStatusCron } from './smeIncubationStatus';
+export { listAgreementWitnessStaff, requestAgreementWitness, getAgreementWitnessRequest, signAgreementAsWitness } from "./agreementWitness";

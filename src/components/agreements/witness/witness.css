@@ -1,0 +1,106 @@
+.witness-pad {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+}
+
+.witness-pad-box {
+    position: relative;
+    width: 100%;
+    border: 1px dashed var(--app-border-strong);
+    border-radius: 12px;
+    /* A signature is always dark ink on white, also in dark mode. */
+    background: #fff;
+    overflow: hidden;
+    touch-action: none;
+}
+
+.witness-pad-canvas {
+    display: block;
+}
+
+.witness-pad-baseline {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 36px;
+    border-top: 1px solid #d9d9d9;
+    padding-top: 4px;
+    font-size: 11px;
+    color: #8c8c8c;
+    pointer-events: none;
+}
+
+.witness-options {
+    display: grid;
+    gap: 10px;
+}
+
+.witness-option {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    width: 100%;
+    text-align: left;
+    padding: 14px;
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+    background: var(--app-surface);
+    color: var(--app-text);
+    cursor: pointer;
+    font: inherit;
+}
+
+.witness-option:hover,
+.witness-option:focus-visible {
+    border-color: var(--app-accent);
+}
+
+.witness-option[aria-pressed='true'] {
+    border-color: var(--app-accent);
+    background: var(--app-accent-wash, var(--app-surface));
+}
+
+.witness-option-icon {
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+    background: var(--app-surface-sunken, var(--app-bg));
+    color: var(--app-accent);
+    font-size: 17px;
+}
+
+.witness-option-title {
+    font-weight: 600;
+}
+
+.witness-option-hint {
+    margin-top: 2px;
+    font-size: 13px;
+    color: var(--app-text-muted);
+}
+
+.witness-page {
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 40px 16px;
+    background: var(--app-bg);
+}
+
+.witness-page-card {
+    width: 100%;
+    max-width: 620px;
+}
+
+.witness-director-sig {
+    max-height: 70px;
+    max-width: 220px;
+    background: #fff;
+    border-radius: 6px;
+}

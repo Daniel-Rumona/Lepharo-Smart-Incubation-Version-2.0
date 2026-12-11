@@ -68,6 +68,7 @@ import {
     resolveComplianceRequirements
 } from '@/services/complianceResolver'
 import { verifyComplianceDocument } from '@/services/complianceVerificationService'
+import { AgreementWitnessModal } from '@/components/agreements/witness/AgreementWitnessModal'
 import { DashboardFilterBar } from '@/components/dashboards/metrics/Header'
 
 
@@ -321,6 +322,7 @@ export const ComplianceDocuments: React.FC = () => {
     const [savingDocumentDetails, setSavingDocumentDetails] = useState(false)
 
     // sign modals (kept for “Review & Sign” actions)
+    const [witnessStepOpen, setWitnessStepOpen] = useState(false)
     const [viewer, setViewer] = useState<{ slug: string; meta?: any } | null>(
         null
     )
@@ -1584,7 +1586,10 @@ export const ComplianceDocuments: React.FC = () => {
                     await upsertAgreement('pre-incubation-contract', meta)
                     message.success('Pre-Incubation Contract signed.')
                     setViewer(null)
+                    // The template has a witness line under their signature: ask for it next.
+                    if (applicationId) setWitnessStepOpen(true)
                 }}
+                canManageWitness={!isViewingAs}
                 readOnly={
                     isViewingAs ||
                     Boolean(
@@ -1597,6 +1602,16 @@ export const ComplianceDocuments: React.FC = () => {
                 }
                 signedMeta={viewer?.meta}
             />
+
+            {applicationId && (
+                <AgreementWitnessModal
+                    open={witnessStepOpen}
+                    applicationId={applicationId}
+                    agreementId='pre-incubation-contract'
+                    onClose={() => setWitnessStepOpen(false)}
+                    onDone={() => setWitnessStepOpen(false)}
+                />
+            )}
         </div>
     )
 }
