@@ -1,8 +1,6 @@
 import { httpsCallable } from 'firebase/functions'
 import { functions } from '@/firebase'
-
-/** Agreements whose template has a witness block under the SME's signature. */
-export type WitnessedAgreementId = 'pre-incubation-contract'
+import type { WitnessSlot } from './witnessConfig'
 
 export type WitnessMethod = 'in_person' | 'staff' | 'link'
 
@@ -11,11 +9,14 @@ export type WitnessStaffOption = { uid: string; name: string; role: string }
 export type WitnessRequestView = {
     state: 'pending' | 'signed' | 'expired' | 'replaced'
     method: WitnessMethod
+    slot: WitnessSlot
     agreementTitle: string
     companyName?: string
-    directorName?: string
-    directorSignedAt?: string | null
-    directorSignatureURL?: string | null
+    /** Who signed: the SME's name, or Lepharo Incubation Programme. */
+    party: string
+    signerName?: string | null
+    signerSignedAt?: string | null
+    signerSignatureURL?: string | null
     signedFileURL?: string | null
     witnessName: string
     requiresStaffSignIn: boolean
@@ -27,14 +28,15 @@ const call = <I, O>(name: string) => (data: I) =>
     httpsCallable<I, O>(functions, name)(data).then(result => result.data)
 
 export const listWitnessStaff = call<
-    { applicationId: string },
+    { applicationId: string; agreementId: string; slot: WitnessSlot },
     { centreName: string | null; staff: WitnessStaffOption[] }
 >('listAgreementWitnessStaff')
 
 export const requestWitness = call<
     {
         applicationId: string
-        agreementId: WitnessedAgreementId
+        agreementId: string
+        slot: WitnessSlot
         mode: WitnessMethod
         witnessName?: string
         witnessEmail?: string

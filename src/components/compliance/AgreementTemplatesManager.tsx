@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import {
     Button,
+    Checkbox,
     Col,
     Form,
     Grid,
@@ -37,6 +38,12 @@ import { db } from '@/firebase'
 import { normalizeComplianceId } from '@/services/complianceResolver'
 import { REGISTERED_SIGNING_ROUTES } from '@/services/signingRoutes'
 import { MobileCardList } from '@/components/shared/MobileCardList'
+import {
+    WITNESS_SLOTS,
+    WITNESS_SLOT_LABEL,
+    witnessSlotsFor,
+    type WitnessSlot
+} from '@/components/agreements/witness/witnessConfig'
 
 const { Text } = Typography
 
@@ -65,6 +72,8 @@ type AgreementRow = {
     effectiveDate?: string
     version?: string
     active: boolean
+    /** Witness lines on the document; unset means the built-in default. */
+    witnesses?: WitnessSlot[]
 }
 
 export const AgreementTemplatesManager: React.FC<Props> = ({
@@ -121,7 +130,7 @@ export const AgreementTemplatesManager: React.FC<Props> = ({
     const startCreate = () => {
         setEditingId(null)
         form.resetFields()
-        form.setFieldsValue({ active: true })
+        form.setFieldsValue({ active: true, witnesses: [] })
         setOpen(true)
     }
 
@@ -142,7 +151,8 @@ export const AgreementTemplatesManager: React.FC<Props> = ({
 
     const startEdit = (row: AgreementRow) => {
         setEditingId(row.id)
-        form.setFieldsValue(row)
+        // Show what applies today, so saving doesn't drop a built-in default.
+        form.setFieldsValue({ ...row, witnesses: witnessSlotsFor(row.agreementId, row.witnesses) })
         setOpen(true)
     }
 
@@ -163,6 +173,8 @@ export const AgreementTemplatesManager: React.FC<Props> = ({
                 formNo: String(values.formNo || '').trim(),
                 revisionNo: String(values.revisionNo || '').trim(),
                 effectiveDate: String(values.effectiveDate || '').trim(),
+                witnesses: (Array.isArray(values.witnesses) ? values.witnesses : [])
+                    .filter((slot: string) => (WITNESS_SLOTS as string[]).includes(slot)),
                 content: deleteField(),
                 active: values.active !== false,
                 updatedAt: serverTimestamp()
@@ -228,6 +240,16 @@ export const AgreementTemplatesManager: React.FC<Props> = ({
                         { title: 'Form No.', dataIndex: 'formNo', key: 'formNo', render: value => value || '—' },
                         { title: 'Revision No.', dataIndex: 'revisionNo', key: 'revisionNo', render: value => value || '—' },
                         { title: 'Effective Date', dataIndex: 'effectiveDate', key: 'effectiveDate', render: value => value || '—' },
+                        {
+                            title: 'Witnesses',
+                            key: 'witnesses',
+                            render: (_: unknown, row: AgreementRow) => {
+                                const slots = witnessSlotsFor(row.agreementId, row.witnesses)
+                                return slots.length
+                                    ? slots.map(slot => <Tag key={slot}>{WITNESS_SLOT_LABEL[slot]}</Tag>)
+                                    : '—'
+                            }
+                        },
                         {
                             title: 'Status',
                             dataIndex: 'active',
@@ -350,6 +372,21 @@ export const AgreementTemplatesManager: React.FC<Props> = ({
                             </Form.Item>
                         </Col>
                     </Row>
+
+                    <Form.Item
+                        name='witnesses'
+                        label='Witness lines'
+                        extra='Tick each signature that has a witness line under it on the document. The signer is then asked to add a witness after signing, and the witness’s name and signature fill that line.'
+                    >
+                        <Checkbox.Group
+                            options={WITNESS_SLOTS.map(slot => ({
+                                value: slot,
+                                label: slot === 'incubator'
+                                    ? 'Under Lepharo’s signature'
+                                    : 'Under the SME’s signature'
+                            }))}
+                        />
+                    </Form.Item>
 
                     <Row gutter={12}>
                         <Col span={12}>

@@ -88,6 +88,9 @@ import {
     downloadPreIncubationDocxFromArgs
 } from '@/components/modals/Contracts/PreIncubationContract'
 import { type MoaVars, saveMoaDocx } from '@/components/modals/Contracts/moa.pages'
+import { WitnessBanner } from '@/components/agreements/witness/WitnessBanner'
+import { AgreementWitnessModal } from '@/components/agreements/witness/AgreementWitnessModal'
+import { readWitness, useWitnessSlots } from '@/components/agreements/witness/witnessConfig'
 import { exportGapDocx } from '@/utils/gapDocx'
 import {
     complianceStatusCountsAsCovered,
@@ -198,6 +201,8 @@ type ComplianceDocument = {
     participantSignedAt?: any
     participantSignatureURL?: string
     gapAnalysisId?: string
+    /** The raw agreement record, for its witness lines. */
+    agreementMeta?: any
     // Set when the document was matched to its requirement by title: the key
     // it is stored under (see docsForPart).
     storedKey?: string
@@ -980,6 +985,32 @@ const ComplianceTrackingPage: React.FC = () => {
     }, [deptRequired, visibleProgramTemplates])
 
     const isROMDept = hasDepartmentRole(currentUser?.departmentId, 'rom')
+    const witnessSlotsOf = useWitnessSlots()
+    // Asked right after staff counter-sign a document with a Lepharo witness line.
+    const [romWitnessTarget, setRomWitnessTarget] = useState<{
+        applicationId: string
+        agreementId: string
+        signerName?: string
+    } | null>(null)
+
+    // Witness fields are written server-side: re-read the agreement into the row.
+    const refreshAgreementWitness = async (applicationId: string, agreementId: string) => {
+        const [appSnap, agreementSnap] = await Promise.all([
+            getDoc(doc(db, 'applications', applicationId)),
+            getDoc(doc(db, 'applications', applicationId, 'agreements', agreementId))
+        ])
+        const embedded = (appSnap.data() as any)?.signedAgreements?.[agreementId] || {}
+        const agreementMeta = { ...embedded, ...(agreementSnap.data() || {}) }
+        setApps(prev => prev.map(a => a.id !== applicationId ? a : {
+            ...a,
+            signedAgreements: { ...(a.signedAgreements || {}), [agreementId]: { ...(a.signedAgreements?.[agreementId] || {}), ...embedded } },
+            complianceDocuments: (a.complianceDocuments || []).map(d =>
+                d.kind === 'agreement' && normalize(d.agreementId) === normalize(agreementId)
+                    ? { ...d, agreementMeta }
+                    : d
+            )
+        }))
+    }
 
     const appByParticipant: Record<string, ApplicationDoc> = useMemo(() => {
         const m: Record<string, ApplicationDoc> = {}
@@ -1333,7 +1364,8 @@ const ComplianceTrackingPage: React.FC = () => {
                                 romSignatureURL: romSig,
                                 participantSignedAt: v.participantSignedAt || v.acceptedAt || v.signedAt,
                                 participantSignatureURL: v.participantSignatureURL || v.signatureURL || v.userSignatureURL,
-                                gapAnalysisId: isGapAgreement ? gapRecord?.id : undefined
+                                gapAnalysisId: isGapAgreement ? gapRecord?.id : undefined,
+                                agreementMeta: { ...(ad.signedAgreements?.[s.id] || {}), ...v }
                             }
                         })
 
@@ -2145,8 +2177,11 @@ const ComplianceTrackingPage: React.FC = () => {
         const participant = participants.find(item => item.id === participantId) || {}
         const meta = {
             ...(application?.signedAgreements?.[agreementId] || {}),
+            ...(documentRecord.agreementMeta || {}),
             ...documentRecord
         }
+        const smeWitness = readWitness(meta, 'incubatee')
+        const romWitness = readWitness(meta, 'incubator')
         const cleanName = String(
             application?.programName || participant.beneficiaryName || documentRecord.documentName || agreementId
         ).replace(/[^a-z0-9]+/gi, '_')
@@ -2231,7 +2266,9 @@ const ComplianceTrackingPage: React.FC = () => {
                     romNameToRender: meta.romName || meta.romSignedBy,
                     romPositionToRender: meta.romPosition || 'Operations',
                     incubateeSignedAt: meta.participantSignedAt || meta.acceptedAt,
-                    romSignedAt: meta.romSignedAt
+                    romSignedAt: meta.romSignedAt,
+                    witnessName: smeWitness.signatureURL ? smeWitness.name : undefined,
+                    witnessSignatureImg: smeWitness.signatureURL
                 }, `Pre-Incubation_Agreement_${cleanName || 'SMME'}.docx`)
                 message.success('Pre-Incubation Agreement downloaded.')
                 return
@@ -2270,7 +2307,9 @@ const ComplianceTrackingPage: React.FC = () => {
                             month: acceptedAt?.format('MMMM') || '',
                             year: acceptedAt?.format('YYYY') || '',
                             signatureUrl:
-                                meta.participantSignatureURL || meta.signatureURL || meta.userSignatureURL
+                                meta.participantSignatureURL || meta.signatureURL || meta.userSignatureURL,
+                            witnessName: smeWitness.signatureURL ? smeWitness.name : '',
+                            witnessSignatureUrl: smeWitness.signatureURL
                         },
                         incubator: {
                             name: meta.romSignerName || meta.romName || '',
@@ -2279,7 +2318,9 @@ const ComplianceTrackingPage: React.FC = () => {
                             day: romSignedAt?.format('DD') || '',
                             month: romSignedAt?.format('MMMM') || '',
                             year: romSignedAt?.format('YYYY') || '',
-                            signatureUrl: meta.romSignatureURL || meta.romSignatureUrl
+                            signatureUrl: meta.romSignatureURL || meta.romSignatureUrl,
+                            witnessName: romWitness.signatureURL ? romWitness.name : '',
+                            witnessSignatureUrl: romWitness.signatureURL
                         }
                     }
                 )
@@ -2646,6 +2687,10 @@ const ComplianceTrackingPage: React.FC = () => {
             // Let the signature finish drawing before the modal closes.
             await romSignPlayback.finished()
             message.success('Agreement signed with your saved signature.')
+            // A document with a witness line under Lepharo's signature asks for it next.
+            if (witnessSlotsOf(agreementId).includes('incubator')) {
+                setRomWitnessTarget({ applicationId: app.id, agreementId: normalize(agreementId), signerName: romName })
+            }
             setRomSignOpen(false)
             setRomSignTarget(null)
             setRomSignPreview('')
@@ -2910,8 +2955,24 @@ const ComplianceTrackingPage: React.FC = () => {
             .map(key => actions[key])
             .filter((action): action is DocAction => !!action && action.key !== primaryKey)
 
+        const witnessApp = appByParticipant[participantId]
+        const agreementKey = normalize(requirement.agreementId || requirement.id)
         return (
             <>
+                {/* Blank witness lines: the SME names its own; staff name Lepharo's. */}
+                {isAgreement && d && witnessApp && witnessSlotsOf(agreementKey).map(slot => (
+                    <WitnessBanner
+                        key={slot}
+                        variant='compact'
+                        applicationId={witnessApp.id}
+                        agreementId={agreementKey}
+                        slot={slot}
+                        meta={{ ...(witnessApp.signedAgreements?.[agreementKey] || {}), ...(d.agreementMeta || {}), ...(slot === 'incubator' && isRomSigned(d) ? { romSigned: true } : {}) }}
+                        canManage={slot === 'incubator' && isROMDept}
+                        signerName={slot === 'incubator' ? d.romSignedBy : undefined}
+                        onChanged={() => void refreshAgreementWitness(witnessApp.id, agreementKey)}
+                    />
+                ))}
                 {/* Only the next step is filled; View and More stay quiet. */}
                 {canView && (
                     <Button size='small' type='text' icon={<EyeOutlined />} onClick={() => { void openFile() }}>
@@ -4056,6 +4117,22 @@ const ComplianceTrackingPage: React.FC = () => {
                             onComplete={romSignPlayback.complete}
                         />
                     </Modal>
+
+                    {romWitnessTarget && (
+                        <AgreementWitnessModal
+                            open
+                            applicationId={romWitnessTarget.applicationId}
+                            agreementId={romWitnessTarget.agreementId}
+                            slot='incubator'
+                            signerName={romWitnessTarget.signerName}
+                            onClose={() => setRomWitnessTarget(null)}
+                            onDone={() => {
+                                const target = romWitnessTarget
+                                setRomWitnessTarget(null)
+                                void refreshAgreementWitness(target.applicationId, target.agreementId)
+                            }}
+                        />
+                    )}
 
                     <PreIncubationContractModal
                         open={!!preIncViewer}

@@ -5,14 +5,26 @@ import { admin, db } from "./firebase";
 import { CALLABLE_CORS, APP_BASE_URL } from "./config";
 import { sendSystemEmail } from "./mail/mailer";
 import { notifyInApp } from "./inAppNotifications";
+import {
+  type WitnessSlot,
+  type WitnessedAgreement,
+  isSlot,
+  partyHasSigned,
+  signedAtFor,
+  signerNameFor,
+  signerSignatureFor,
+  witnessFieldNames,
+  witnessedAgreement,
+} from "./agreementWitnessConfig";
 
 /**
- * Witness for the SME's signature on an agreement (today: the Pre-Incubation
- * agreement). The template has one witness block, under the incubatee's
- * signature, so only the SME side is witnessed.
+ * Witnesses for signatures on agreements. Which agreements, and which of the
+ * two signatures (the SME's "incubatee" line, Lepharo's "incubator" line), is
+ * set in agreementWitnessConfig.ts: built-in defaults plus the "Witness lines"
+ * setting on each agreement template.
  *
  * Three ways to witness, all ending in the same fields on the agreement:
- *  - in_person: the witness is with the director and draws on their device.
+ *  - in_person: the witness is with the signer and signs on their device.
  *  - staff:     a staff member at the SME's centre, asked in-app and by email.
  *  - link:      anyone else, sent a one-time link by email.
  *
@@ -20,10 +32,6 @@ import { notifyInApp } from "./inAppNotifications";
  * edited after the fact, and so someone without an account can still sign.
  */
 
-const AGREEMENTS = new Set(["pre-incubation-contract"]);
-const AGREEMENT_TITLES: Record<string, string> = {
-  "pre-incubation-contract": "Pre-Incubation, Confidentiality & Non-Circumvention Agreement",
-};
 const REQUESTS = "agreementWitnessRequests";
 const REQUEST_TTL_MS = 14 * 24 * 3600 * 1000;
 const MAX_SIGNATURE_BYTES = 1.5 * 1024 * 1024;
@@ -47,28 +55,37 @@ async function callerProfile(request: CallableRequest<any>): Promise<Caller> {
   return { uid: request.auth.uid, profile };
 }
 
-/** The application, checked to belong to the signed-in SME. */
-async function ownedApplication(caller: Caller, applicationId: string) {
+const isStaffProfile = (profile: any) =>
+  !clean(profile?.participantId) && !NON_STAFF_ROLES.has(roleKey(profile?.role)) && !INACTIVE.has(lower(profile?.status));
+
+/** The agreement as the app reads it: the application's copy, overlaid by the agreements/ record. */
+async function loadAgreement(applicationId: string, agreementId: string) {
+  const appRef = db.collection("applications").doc(applicationId);
+  const [appSnap, agreementSnap] = await Promise.all([appRef.get(), appRef.collection("agreements").doc(agreementId).get()]);
+  const app = appSnap.data();
+  if (!app) throw new HttpsError("not-found", "Application not found.");
+  const meta = { ...(app.signedAgreements?.[agreementId] || {}), ...(agreementSnap.data() || {}) };
+  return { appRef, app, meta };
+}
+
+/**
+ * Who may name the witness for a line: the SME for its own signature, staff
+ * for Lepharo's. Returns the loaded agreement.
+ */
+async function authorise(caller: Caller, applicationId: unknown, agreement: WitnessedAgreement, slot: WitnessSlot) {
   const id = clean(applicationId);
   if (!id) throw new HttpsError("invalid-argument", "Missing application.");
-  const snap = await db.collection("applications").doc(id).get();
-  const app = snap.data();
-  const participantId = clean(caller.profile.participantId);
-  if (!app || !participantId || clean(app.participantId) !== participantId) {
-    throw new HttpsError("permission-denied", "This agreement isn't yours to witness.");
+  if (!agreement.slots.includes(slot)) throw new HttpsError("invalid-argument", "This document has no such witness line.");
+  const loaded = await loadAgreement(id, agreement.agreementId);
+  if (slot === "incubatee") {
+    const participantId = clean(caller.profile.participantId);
+    if (!participantId || clean(loaded.app.participantId) !== participantId) {
+      throw new HttpsError("permission-denied", "Only the SME can name the witness to its signature.");
+    }
+  } else if (!isStaffProfile(caller.profile)) {
+    throw new HttpsError("permission-denied", "Only Lepharo staff can name the witness to Lepharo's signature.");
   }
-  return { ref: snap.ref, app };
-}
-
-function checkAgreement(agreementId: unknown): string {
-  const id = clean(agreementId);
-  if (!AGREEMENTS.has(id)) throw new HttpsError("invalid-argument", "Witnessing isn't set up for this document.");
-  return id;
-}
-
-function smeHasSigned(app: any, agreementId: string) {
-  const meta = app?.signedAgreements?.[agreementId] || {};
-  return Boolean(meta.participantSigned || meta.participantSignatureURL || meta.participantSignedAt);
+  return loaded;
 }
 
 /** The SME's centre: its programme's branch, else the branch on the application/participant. */
@@ -98,16 +115,17 @@ async function centreOf(app: any): Promise<{ id: string | null; name: string | n
 
 type StaffOption = { uid: string; name: string; role: string; email: string };
 
-async function centreStaff(branchId: string): Promise<StaffOption[]> {
+/** Active staff at a centre, never including the people in `exclude` (the signer). */
+async function centreStaff(branchId: string, exclude: string[] = []): Promise<StaffOption[]> {
   const [byAssigned, byBranch] = await Promise.all([
     db.collection("users").where("assignedBranch", "==", branchId).get(),
     db.collection("users").where("branchId", "==", branchId).get(),
   ]);
+  const skip = new Set(exclude.filter(Boolean));
   const seen = new Map<string, StaffOption>();
   for (const doc of [...byAssigned.docs, ...byBranch.docs]) {
     const u = doc.data() as any;
-    if (NON_STAFF_ROLES.has(roleKey(u.role)) || INACTIVE.has(lower(u.status))) continue;
-    if (clean(u.participantId)) continue; // an SME login, whatever its role says
+    if (skip.has(doc.id) || !isStaffProfile(u)) continue;
     seen.set(doc.id, {
       uid: doc.id,
       name: clean(u.name || u.displayName || [u.firstName, u.lastName].filter(Boolean).join(" ")) || clean(u.email),
@@ -136,62 +154,83 @@ async function saveSignature(dataUrl: unknown, folder: string): Promise<string> 
   return `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
 }
 
+/** Write a witness line's fields in both places the app reads agreements from. */
+async function writeWitnessFields(applicationId: string, agreementId: string, fields: Record<string, unknown>) {
+  const appRef = db.collection("applications").doc(applicationId);
+  const updates: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fields)) updates[`signedAgreements.${agreementId}.${key}`] = value ?? null;
+  const batch = db.batch();
+  batch.update(appRef, updates);
+  batch.set(
+    appRef.collection("agreements").doc(agreementId),
+    { ...fields, updatedAt: admin.firestore.FieldValue.serverTimestamp() },
+    { merge: true }
+  );
+  await batch.commit();
+}
+
 type WitnessRecord = {
-  witnessName: string;
-  witnessSignatureURL: string;
-  witnessSignedAt: string;
-  witnessMethod: "in_person" | "staff" | "link";
-  witnessUid?: string | null;
-  witnessEmail?: string | null;
+  name: string;
+  signatureURL: string;
+  method: "in_person" | "staff" | "link";
+  uid?: string | null;
+  email?: string | null;
 };
 
-/** Write the witness onto the agreement, in both places the app reads it from. */
-async function recordWitness(applicationId: string, agreementId: string, witness: WitnessRecord) {
-  const appRef = db.collection("applications").doc(applicationId);
-  const fields: Record<string, unknown> = {
-    ...witness,
-    witnessStatus: "signed",
-    // The stored PDF predates the witness; the app regenerates it on next open.
+function recordWitness(applicationId: string, agreementId: string, slot: WitnessSlot, witness: WitnessRecord) {
+  const f = witnessFieldNames(slot);
+  return writeWitnessFields(applicationId, agreementId, {
+    [f.name]: witness.name,
+    [f.signatureURL]: witness.signatureURL,
+    [f.signedAt]: new Date().toISOString(),
+    [f.status]: "signed",
+    [f.method]: witness.method,
+    [f.uid]: witness.uid ?? null,
+    [f.email]: witness.email ?? null,
+    // A stored PDF predates the witness; the app regenerates it on next open.
     signedFileStale: true,
-  };
-  const batch = db.batch();
-  for (const [key, value] of Object.entries(fields)) {
-    batch.update(appRef, { [`signedAgreements.${agreementId}.${key}`]: value ?? null });
-  }
-  batch.set(appRef.collection("agreements").doc(agreementId), { ...fields, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
-  await batch.commit();
+  });
 }
 
-async function markPending(applicationId: string, agreementId: string, pending: Record<string, unknown>) {
-  const appRef = db.collection("applications").doc(applicationId);
-  const fields: Record<string, unknown> = {
-    witnessStatus: "pending",
-    witnessName: pending.witnessName,
-    witnessMethod: pending.witnessMethod,
-    witnessRequestedAt: new Date().toISOString(),
-    witnessUid: pending.witnessUid ?? null,
-    witnessEmail: pending.witnessEmail ?? null,
-  };
-  const batch = db.batch();
-  for (const [key, value] of Object.entries(fields)) {
-    batch.update(appRef, { [`signedAgreements.${agreementId}.${key}`]: value ?? null });
-  }
-  batch.set(appRef.collection("agreements").doc(agreementId), { ...fields, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
-  await batch.commit();
+function markPending(applicationId: string, agreementId: string, slot: WitnessSlot, pending: Omit<WitnessRecord, "signatureURL">) {
+  const f = witnessFieldNames(slot);
+  return writeWitnessFields(applicationId, agreementId, {
+    [f.name]: pending.name,
+    [f.status]: "pending",
+    [f.method]: pending.method,
+    [f.requestedAt]: new Date().toISOString(),
+    [f.uid]: pending.uid ?? null,
+    [f.email]: pending.email ?? null,
+  });
 }
 
-function witnessEmail(opts: { witnessName: string; directorName: string; companyName: string; title: string; link: string }) {
-  const { witnessName, directorName, companyName, title, link } = opts;
-  const subject = `Please witness ${directorName || companyName}'s signature`;
+const partyLabel = (slot: WitnessSlot, companyName: string) =>
+  slot === "incubator" ? "Lepharo Incubation Programme" : companyName || "the SME";
+
+function witnessEmail(opts: { witnessName: string; signerName: string; party: string; title: string; link: string }) {
+  const { witnessName, signerName, party, title, link } = opts;
+  const who = signerName ? `${signerName} (for ${party})` : party;
+  const subject = `Please witness a signature on the ${title}`;
   const html = `
     <p>Hi ${escapeHtml(witnessName)},</p>
-    <p>${escapeHtml(directorName || "A director")} of <strong>${escapeHtml(companyName || "an SME")}</strong> has signed the
-    <em>${escapeHtml(title)}</em> with Lepharo and named you as their witness.</p>
-    <p>Open the link below to review the agreement and add your signature as witness. It takes about a minute.</p>
+    <p>${escapeHtml(who)} has signed the <em>${escapeHtml(title)}</em> and named you as their witness.</p>
+    <p>Open the link below to review it and add your signature as witness. It takes about a minute.</p>
     <p><a href="${link}" style="display:inline-block;padding:10px 18px;background:#1677ff;color:#fff;border-radius:8px;text-decoration:none">Review and sign as witness</a></p>
     <p style="color:#666;font-size:13px">This link is for you only and expires in 14 days. If you weren't expecting it, you can ignore this email.</p>`;
-  const text = `Hi ${witnessName},\n\n${directorName || "A director"} of ${companyName || "an SME"} has signed the ${title} and named you as their witness.\n\nReview and sign: ${link}\n\nThis link is for you only and expires in 14 days.`;
+  const text = `Hi ${witnessName},\n\n${who} has signed the ${title} and named you as their witness.\n\nReview and sign: ${link}\n\nThis link is for you only and expires in 14 days.`;
   return { subject, html, text };
+}
+
+async function agreementOrFail(agreementId: unknown) {
+  const agreement = await witnessedAgreement(agreementId);
+  if (!agreement) throw new HttpsError("invalid-argument", "This document has no witness lines.");
+  return agreement;
+}
+
+function slotOrFail(value: unknown): WitnessSlot {
+  const slot = value ?? "incubatee";
+  if (!isSlot(slot)) throw new HttpsError("invalid-argument", "Unknown witness line.");
+  return slot;
 }
 
 /* ------------------------------------------------------------------ */
@@ -199,42 +238,41 @@ function witnessEmail(opts: { witnessName: string; directorName: string; company
 /** Staff at the SME's centre who can be asked to witness. */
 export const listAgreementWitnessStaff = onCall({ region: "us-central1", cors: CALLABLE_CORS }, async (request) => {
   const caller = await callerProfile(request);
-  const { app } = await ownedApplication(caller, request.data?.applicationId);
+  const agreement = await agreementOrFail(request.data?.agreementId);
+  const slot = slotOrFail(request.data?.slot);
+  const { app, meta } = await authorise(caller, request.data?.applicationId, agreement, slot);
   const centre = await centreOf(app);
   if (!centre.id) return { centreName: null, staff: [] };
-  const staff = await centreStaff(centre.id);
+  // Nobody witnesses their own signature.
+  const signerUid = slot === "incubator" ? clean(meta.romSignedByUid || meta.romUid) : "";
+  const staff = await centreStaff(centre.id, [caller.uid, signerUid]);
   return { centreName: centre.name, staff: staff.map(({ uid, name, role }) => ({ uid, name, role })) };
 });
 
-/** The SME names their witness: signs here now, or sends a request. */
+/** The signer names their witness: signs here now, or sends a request. */
 export const requestAgreementWitness = onCall({ region: "us-central1", cors: CALLABLE_CORS, timeoutSeconds: 60 }, async (request) => {
   const caller = await callerProfile(request);
-  const agreementId = checkAgreement(request.data?.agreementId);
-  const { ref, app } = await ownedApplication(caller, request.data?.applicationId);
-  if (!smeHasSigned(app, agreementId)) {
-    throw new HttpsError("failed-precondition", "Sign the agreement first; your witness signs after you.");
+  const agreement = await agreementOrFail(request.data?.agreementId);
+  const slot = slotOrFail(request.data?.slot);
+  const { appRef, app, meta } = await authorise(caller, request.data?.applicationId, agreement, slot);
+  const f = witnessFieldNames(slot);
+
+  if (!partyHasSigned(meta, slot)) {
+    throw new HttpsError("failed-precondition", "The signature must be on the document first; the witness signs after it.");
   }
-  if (lower(app.signedAgreements?.[agreementId]?.witnessStatus) === "signed") {
-    throw new HttpsError("already-exists", "A witness has already signed this agreement.");
+  if (meta[f.signatureURL]) {
+    throw new HttpsError("already-exists", "A witness has already signed this line.");
   }
 
   const mode = clean(request.data?.mode);
   const companyName = clean(app.beneficiaryName || app.companyName);
-  const directorName = clean(app.directorName || app.contactPerson || caller.profile.name);
-  const title = AGREEMENT_TITLES[agreementId];
+  const signerName = signerNameFor(meta, app, slot) || clean(caller.profile.name);
 
   if (mode === "in_person") {
     const witnessName = clean(request.data?.witnessName);
     if (witnessName.length < 3) throw new HttpsError("invalid-argument", "Enter the witness's full name.");
-    const url = await saveSignature(request.data?.signatureDataUrl, ref.id);
-    await recordWitness(ref.id, agreementId, {
-      witnessName,
-      witnessSignatureURL: url,
-      witnessSignedAt: new Date().toISOString(),
-      witnessMethod: "in_person",
-      witnessUid: null,
-      witnessEmail: null,
-    });
+    const url = await saveSignature(request.data?.signatureDataUrl, appRef.id);
+    await recordWitness(appRef.id, agreement.agreementId, slot, { name: witnessName, signatureURL: url, method: "in_person" });
     return { status: "signed", witnessName, witnessSignatureURL: url };
   }
 
@@ -244,9 +282,9 @@ export const requestAgreementWitness = onCall({ region: "us-central1", cors: CAL
 
   if (mode === "staff") {
     const centre = await centreOf(app);
-    const staff = centre.id ? await centreStaff(centre.id) : [];
+    const staff = centre.id ? await centreStaff(centre.id, [caller.uid]) : [];
     const chosen = staff.find((s) => s.uid === clean(request.data?.staffUid));
-    if (!chosen) throw new HttpsError("permission-denied", "Choose a staff member from your centre.");
+    if (!chosen) throw new HttpsError("permission-denied", "Choose a staff member from the SME's centre.");
     witnessName = chosen.name;
     email = chosen.email;
     staffUid = chosen.uid;
@@ -256,24 +294,27 @@ export const requestAgreementWitness = onCall({ region: "us-central1", cors: CAL
     if (witnessName.length < 3) throw new HttpsError("invalid-argument", "Enter the witness's full name.");
     if (!EMAIL_RX.test(email)) throw new HttpsError("invalid-argument", "Enter a valid email address for the witness.");
     if (email === lower(caller.profile.email)) {
-      throw new HttpsError("invalid-argument", "Your witness must be someone other than you.");
+      throw new HttpsError("invalid-argument", "The witness must be someone other than the person who signed.");
     }
   } else {
-    throw new HttpsError("invalid-argument", "Choose how your witness will sign.");
+    throw new HttpsError("invalid-argument", "Choose how the witness will sign.");
   }
 
-  // Cancel any earlier open request for this agreement: one witness at a time.
+  // One open request per line: a new one replaces the old.
   const open = await db.collection(REQUESTS)
-    .where("applicationId", "==", ref.id)
-    .where("agreementId", "==", agreementId)
+    .where("applicationId", "==", appRef.id)
+    .where("agreementId", "==", agreement.agreementId)
     .where("status", "==", "pending")
     .get();
   const token = crypto.randomBytes(24).toString("base64url");
   const batch = db.batch();
-  open.docs.forEach((d) => batch.update(d.ref, { status: "replaced", closedAt: new Date() }));
+  open.docs
+    .filter((d) => (d.get("slot") || "incubatee") === slot)
+    .forEach((d) => batch.update(d.ref, { status: "replaced", closedAt: new Date() }));
   batch.set(db.collection(REQUESTS).doc(token), {
-    applicationId: ref.id,
-    agreementId,
+    applicationId: appRef.id,
+    agreementId: agreement.agreementId,
+    slot,
     participantId: clean(app.participantId),
     method: mode,
     witnessName,
@@ -281,28 +322,31 @@ export const requestAgreementWitness = onCall({ region: "us-central1", cors: CAL
     witnessUid: staffUid,
     requestedBy: caller.uid,
     companyName,
-    directorName,
+    signerName,
     status: "pending",
     createdAt: new Date(),
     expiresAt: new Date(Date.now() + REQUEST_TTL_MS),
   });
   await batch.commit();
-  await markPending(ref.id, agreementId, { witnessName, witnessMethod: mode, witnessUid: staffUid, witnessEmail: email || null });
+  await markPending(appRef.id, agreement.agreementId, slot, { name: witnessName, method: mode as "staff" | "link", uid: staffUid, email: email || null });
 
   const link = `${APP_BASE_URL}/witness?t=${token}`;
   let emailed = false;
   if (email) {
     try {
-      await sendSystemEmail({ to: email, ...witnessEmail({ witnessName, directorName, companyName, title, link }) });
+      await sendSystemEmail({
+        to: email,
+        ...witnessEmail({ witnessName, signerName, party: partyLabel(slot, companyName), title: agreement.title, link }),
+      });
       emailed = true;
     } catch (error) {
-      logger.warn("agreement_witness.email_failed", { applicationId: ref.id, error: String(error) });
+      logger.warn("agreement_witness.email_failed", { applicationId: appRef.id, error: String(error) });
     }
   }
   if (staffUid) {
     await notifyInApp({
       type: "agreement_witness_request",
-      message: `${directorName || companyName} asked you to witness their signature on the ${title}.`,
+      message: `${signerName || partyLabel(slot, companyName)} asked you to witness their signature on the ${agreement.title}.`,
       recipientIds: [staffUid],
       link: `/witness?t=${token}`,
     });
@@ -316,7 +360,7 @@ async function openRequest(token: unknown) {
   const snap = await db.collection(REQUESTS).doc(id).get();
   const req = snap.data() as any;
   if (!req) throw new HttpsError("not-found", "This witness link isn't valid.");
-  return { ref: snap.ref, req };
+  return { ref: snap.ref, req, slot: (isSlot(req.slot) ? req.slot : "incubatee") as WitnessSlot };
 }
 
 function requestState(req: any): "pending" | "signed" | "expired" | "replaced" {
@@ -328,9 +372,9 @@ function requestState(req: any): "pending" | "signed" | "expired" | "replaced" {
 
 /** Public: what the witness link is for. No sign-in needed. */
 export const getAgreementWitnessRequest = onCall({ region: "us-central1", cors: CALLABLE_CORS }, async (request) => {
-  const { req } = await openRequest(request.data?.token);
-  const app = (await db.collection("applications").doc(req.applicationId).get()).data() as any;
-  const meta = app?.signedAgreements?.[req.agreementId] || {};
+  const { req, slot } = await openRequest(request.data?.token);
+  const { meta } = await loadAgreement(req.applicationId, req.agreementId);
+  const agreement = await witnessedAgreement(req.agreementId);
   const isStaffSelf = Boolean(req.witnessUid && request.auth?.uid === req.witnessUid);
   let savedSignatureURL: string | null = null;
   if (isStaffSelf) {
@@ -340,11 +384,13 @@ export const getAgreementWitnessRequest = onCall({ region: "us-central1", cors: 
   return {
     state: requestState(req),
     method: req.method,
-    agreementTitle: AGREEMENT_TITLES[req.agreementId] || "Agreement",
+    slot,
+    agreementTitle: agreement?.title || "Agreement",
     companyName: req.companyName,
-    directorName: req.directorName,
-    directorSignedAt: meta.participantSignedAt || null,
-    directorSignatureURL: meta.participantSignatureURL || null,
+    party: partyLabel(slot, req.companyName),
+    signerName: req.signerName || null,
+    signerSignedAt: signedAtFor(meta, slot),
+    signerSignatureURL: signerSignatureFor(meta, slot),
     signedFileURL: meta.signedFileURL || null,
     witnessName: req.witnessName,
     requiresStaffSignIn: Boolean(req.witnessUid),
@@ -355,10 +401,10 @@ export const getAgreementWitnessRequest = onCall({ region: "us-central1", cors: 
 
 /** The witness signs, from the link. */
 export const signAgreementAsWitness = onCall({ region: "us-central1", cors: CALLABLE_CORS, timeoutSeconds: 60 }, async (request) => {
-  const { ref, req } = await openRequest(request.data?.token);
+  const { ref, req, slot } = await openRequest(request.data?.token);
   const state = requestState(req);
-  if (state === "signed") throw new HttpsError("already-exists", "This agreement has already been witnessed.");
-  if (state !== "pending") throw new HttpsError("failed-precondition", "This witness link has expired. Ask the SME to send a new one.");
+  if (state === "signed") throw new HttpsError("already-exists", "This signature has already been witnessed.");
+  if (state !== "pending") throw new HttpsError("failed-precondition", "This witness link has expired. Ask for a new one.");
   if (request.data?.confirmed !== true) {
     throw new HttpsError("invalid-argument", "Confirm that you witnessed the signature.");
   }
@@ -381,22 +427,21 @@ export const signAgreementAsWitness = onCall({ region: "us-central1", cors: CALL
   }
   if (!signatureURL) signatureURL = await saveSignature(request.data?.signatureDataUrl, req.applicationId);
 
-  const signedAt = new Date().toISOString();
-  await recordWitness(req.applicationId, req.agreementId, {
-    witnessName,
-    witnessSignatureURL: signatureURL,
-    witnessSignedAt: signedAt,
-    witnessMethod: req.method,
-    witnessUid: req.witnessUid || null,
-    witnessEmail: req.witnessEmail || null,
+  await recordWitness(req.applicationId, req.agreementId, slot, {
+    name: witnessName,
+    signatureURL,
+    method: req.method,
+    uid: req.witnessUid || null,
+    email: req.witnessEmail || null,
   });
   await ref.update({ status: "signed", signedAt: new Date(), signedFromIp: clean(request.rawRequest?.ip) || null });
 
+  const agreement = await witnessedAgreement(req.agreementId);
   await notifyInApp({
     type: "agreement_witness_signed",
-    message: `${witnessName} signed as witness on your ${AGREEMENT_TITLES[req.agreementId] || "agreement"}.`,
+    message: `${witnessName} signed as witness on the ${agreement?.title || "agreement"}.`,
     recipientIds: [req.requestedBy],
-    link: "/incubatee/compliance",
+    link: slot === "incubatee" ? "/incubatee/compliance" : null,
   });
   return { status: "signed" };
 });

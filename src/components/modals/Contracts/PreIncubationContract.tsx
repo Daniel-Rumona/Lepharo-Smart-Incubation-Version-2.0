@@ -47,7 +47,8 @@ import {
 import { saveAs } from 'file-saver'
 import { useFullIdentity } from '@/hooks/useFullIdentity'
 import { requestOpenAccountSettings } from '@/lib/accountSettings'
-import { AgreementWitnessModal } from '@/components/agreements/witness/AgreementWitnessModal'
+import { WitnessBanner } from '@/components/agreements/witness/WitnessBanner'
+import { readWitness } from '@/components/agreements/witness/witnessConfig'
 
 const { Paragraph: AParagraph, Text } = Typography
 
@@ -133,14 +134,9 @@ export function PreIncubationContractModal ({
     useState<any>()
   const [existingRomSignedAt, setExistingRomSignedAt] = useState<any>()
   const [previewSignatureURL, setPreviewSignatureURL] = useState<string>()
-  // The SME's witness (one block, under the incubatee's signature).
-  const [witness, setWitness] = useState<{
-    name?: string
-    signatureURL?: string
-    status?: 'pending' | 'signed'
-    method?: string
-  }>({})
-  const [witnessModalOpen, setWitnessModalOpen] = useState(false)
+  // The agreement record as loaded; the SME's witness line is read from it.
+  const [agreementMeta, setAgreementMeta] = useState<any>({})
+  const witness = readWitness(agreementMeta, 'incubatee')
   const [pdfStale, setPdfStale] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const [previewSignedAt, setPreviewSignedAt] = useState<string>()
@@ -312,12 +308,7 @@ export function PreIncubationContractModal ({
         setExistingParticipantSignedAt(participantSignedAt)
         setExistingRomSignedAt(romSignedAt)
         const witnessSigned = Boolean(saved.witnessSignatureURL)
-        setWitness({
-          name: saved.witnessName ? String(saved.witnessName) : undefined,
-          signatureURL: witnessSigned ? String(saved.witnessSignatureURL) : undefined,
-          status: witnessSigned ? 'signed' : saved.witnessStatus === 'pending' ? 'pending' : undefined,
-          method: saved.witnessMethod ? String(saved.witnessMethod) : undefined
-        })
+        setAgreementMeta(saved)
         const staleAfterWitness = Boolean(saved.signedFileStale && witnessSigned)
 
         // 4) participant + program
@@ -566,10 +557,6 @@ export function PreIncubationContractModal ({
       .then(() => setPdfStale(false))
       .catch(error => console.warn('Could not refresh the signed PDF after the witness signed.', error))
   }, [open, pdfStale, renderedHtml]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const showWitnessPanel = viewerRole === 'incubatee'
-    ? Boolean(existingParticipantSig && !witness.signatureURL && (canManageWitness || witness.status === 'pending'))
-    : Boolean(existingParticipantSig && !witness.signatureURL)
 
   /* ---------- Sign: persist meta and upload PDF ---------- */
   const handleSign = async () => {
@@ -845,52 +832,17 @@ export function PreIncubationContractModal ({
         />
       )}
       {/* The template has a witness line under the SME's signature. */}
-      {showWitnessPanel && (
-        <Alert
-          type={witness.status === 'pending' ? 'info' : 'warning'}
-          showIcon
-          style={{ margin: 16 }}
-          message={
-            witness.status === 'pending'
-              ? `Waiting for ${witness.name || 'the witness'} to sign as witness`
-              : 'Your signature still needs a witness'
-          }
-          description={
-            viewerRole === 'incubatee'
-              ? witness.status === 'pending'
-                ? witness.method === 'staff'
-                  ? 'They have been asked in the app and by email. You can choose someone else instead.'
-                  : 'We emailed them a link. You can send it to someone else instead.'
-                : 'Someone must witness your signature: a person with you now, a staff member at your centre, or anyone you invite by email.'
-              : witness.status === 'pending'
-                ? 'The SME has asked a witness to sign. The witness line stays blank until they do.'
-                : 'The SME has not named a witness yet, so the witness line is blank.'
-          }
-          action={
-            viewerRole === 'incubatee' && canManageWitness ? (
-              <Button
-                size='small'
-                type={witness.status === 'pending' ? 'default' : 'primary'}
-                onClick={() => setWitnessModalOpen(true)}
-              >
-                {witness.status === 'pending' ? 'Change witness' : 'Add witness'}
-              </Button>
-            ) : undefined
-          }
-        />
-      )}
-
-      {application?.id && canManageWitness && (
-        <AgreementWitnessModal
-          open={witnessModalOpen}
-          applicationId={application.id}
+      {existingParticipantSig && (
+        <WitnessBanner
+          applicationId={application?.id}
           agreementId='pre-incubation-contract'
-          directorName={directorName}
-          onClose={() => setWitnessModalOpen(false)}
-          onDone={() => {
-            setWitnessModalOpen(false)
-            setReloadKey(key => key + 1)
-          }}
+          slot='incubatee'
+          // The SME's own signature counts even before the record says so.
+          meta={{ ...agreementMeta, participantSignatureURL: existingParticipantSig }}
+          canManage={viewerRole === 'incubatee' && canManageWitness}
+          signerName={directorName}
+          style={{ margin: 16 }}
+          onChanged={() => setReloadKey(key => key + 1)}
         />
       )}
 

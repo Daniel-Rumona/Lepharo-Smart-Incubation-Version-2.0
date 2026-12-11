@@ -69,6 +69,8 @@ import {
 } from '@/services/complianceResolver'
 import { verifyComplianceDocument } from '@/services/complianceVerificationService'
 import { AgreementWitnessModal } from '@/components/agreements/witness/AgreementWitnessModal'
+import { WitnessBanner } from '@/components/agreements/witness/WitnessBanner'
+import { useWitnessSlots } from '@/components/agreements/witness/witnessConfig'
 import { DashboardFilterBar } from '@/components/dashboards/metrics/Header'
 
 
@@ -323,6 +325,7 @@ export const ComplianceDocuments: React.FC = () => {
 
     // sign modals (kept for “Review & Sign” actions)
     const [witnessStepOpen, setWitnessStepOpen] = useState(false)
+    const witnessSlotsOf = useWitnessSlots()
     const [viewer, setViewer] = useState<{ slug: string; meta?: any } | null>(
         null
     )
@@ -860,6 +863,21 @@ export const ComplianceDocuments: React.FC = () => {
         setSignedAgreements(prev => ({ ...prev, [agreementId]: normalized }))
     }
 
+    // Re-read one agreement after its witness changes (written server-side).
+    const refreshAgreement = async (agreementIdRaw: string) => {
+        const agreementId = canonicalAgreementId(agreementIdRaw)
+        if (!applicationId) return
+        const [appSnap, agreementSnap] = await Promise.all([
+            getDoc(doc(db, 'applications', applicationId)),
+            getDoc(doc(db, 'applications', applicationId, 'agreements', agreementId))
+        ])
+        const merged = {
+            ...((appSnap.data() as any)?.signedAgreements?.[agreementId] || {}),
+            ...(agreementSnap.data() || {})
+        }
+        setSignedAgreements(prev => ({ ...prev, [agreementId]: { ...(prev[agreementId] || {}), ...merged } }))
+    }
+
     const viewComplianceDocument = (row: any) => {
         if (!row?._url) return message.info('No uploaded file is available for this document yet.')
         const opened = window.open(row._url, '_blank', 'noopener,noreferrer')
@@ -1218,6 +1236,19 @@ export const ComplianceDocuments: React.FC = () => {
                                 <Text type='secondary'>{acceptedAt ? `Signed: ${formatDateAny(acceptedAt)}` : 'Not signed'}</Text>
                             </div>
                             <Tag color='green'>Signed</Tag>
+                            {/* Witness lines on this document that are still blank. */}
+                            {witnessSlotsOf(contract.agreementId).map(slot => (
+                                <WitnessBanner
+                                    key={slot}
+                                    variant='compact'
+                                    applicationId={applicationId}
+                                    agreementId={canonicalAgreementId(contract.agreementId)}
+                                    slot={slot}
+                                    meta={meta}
+                                    canManage={slot === 'incubatee' && !isViewingAs}
+                                    onChanged={() => void refreshAgreement(contract.agreementId)}
+                                />
+                            ))}
                             <div className='compliance-document-icon-actions compliance-agreement-actions'>
                                 {actions}
                             </div>
@@ -1587,7 +1618,9 @@ export const ComplianceDocuments: React.FC = () => {
                     message.success('Pre-Incubation Contract signed.')
                     setViewer(null)
                     // The template has a witness line under their signature: ask for it next.
-                    if (applicationId) setWitnessStepOpen(true)
+                    if (applicationId && witnessSlotsOf('pre-incubation-contract').includes('incubatee')) {
+                        setWitnessStepOpen(true)
+                    }
                 }}
                 canManageWitness={!isViewingAs}
                 readOnly={
@@ -1609,7 +1642,10 @@ export const ComplianceDocuments: React.FC = () => {
                     applicationId={applicationId}
                     agreementId='pre-incubation-contract'
                     onClose={() => setWitnessStepOpen(false)}
-                    onDone={() => setWitnessStepOpen(false)}
+                    onDone={() => {
+                        setWitnessStepOpen(false)
+                        void refreshAgreement('pre-incubation-contract')
+                    }}
                 />
             )}
         </div>

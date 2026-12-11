@@ -7,33 +7,36 @@ import {
     requestWitness,
     witnessErrorText,
     type WitnessMethod,
-    type WitnessStaffOption,
-    type WitnessedAgreementId
+    type WitnessStaffOption
 } from './witnessApi'
+import type { WitnessSlot } from './witnessConfig'
 import { WitnessSignaturePad, type WitnessSignaturePadHandle } from './WitnessSignaturePad'
 import './witness.css'
 
 type Props = {
     open: boolean
     applicationId: string
-    agreementId: WitnessedAgreementId
-    directorName?: string
+    agreementId: string
+    /** Whose signature is being witnessed: the SME's or Lepharo's. */
+    slot?: WitnessSlot
+    /** The person who signed, for the witness's confirmation. */
+    signerName?: string
     onClose: () => void
     /** Called once the witness has signed here, or a request has been sent. */
     onDone: (result: { status: 'signed' | 'pending'; witnessName: string }) => void
 }
 
-const OPTIONS: Array<{ key: WitnessMethod; icon: React.ReactNode; title: string; hint: string }> = [
+const optionsFor = (slot: WitnessSlot): Array<{ key: WitnessMethod; icon: React.ReactNode; title: string; hint: string }> => [
     {
         key: 'in_person',
         icon: <EditOutlined />,
-        title: 'My witness is with me',
+        title: slot === 'incubator' ? 'The witness is with me' : 'My witness is with me',
         hint: 'They type their name and sign on this device now.'
     },
     {
         key: 'staff',
         icon: <TeamOutlined />,
-        title: 'A staff member at my centre',
+        title: slot === 'incubator' ? 'A colleague at this centre' : 'A staff member at my centre',
         hint: 'We ask them in the app and by email. They sign from their own account.'
     },
     {
@@ -45,7 +48,15 @@ const OPTIONS: Array<{ key: WitnessMethod; icon: React.ReactNode; title: string;
 ]
 
 /** The SME names the witness for their signature on an agreement. */
-export function AgreementWitnessModal ({ open, applicationId, agreementId, directorName, onClose, onDone }: Props) {
+export function AgreementWitnessModal ({
+    open,
+    applicationId,
+    agreementId,
+    slot = 'incubatee',
+    signerName,
+    onClose,
+    onDone
+}: Props) {
     const [mode, setMode] = useState<WitnessMethod | null>(null)
     const [form] = Form.useForm()
     const padRef = useRef<WitnessSignaturePadHandle>(null)
@@ -70,14 +81,14 @@ export function AgreementWitnessModal ({ open, applicationId, agreementId, direc
     useEffect(() => {
         if (!open || mode !== 'staff' || staff) return
         setStaffLoading(true)
-        listWitnessStaff({ applicationId })
+        listWitnessStaff({ applicationId, agreementId, slot })
             .then(result => {
                 setStaff(result.staff)
                 setCentreName(result.centreName)
             })
             .catch(e => setError(witnessErrorText(e)))
             .finally(() => setStaffLoading(false))
-    }, [open, mode, staff, applicationId])
+    }, [open, mode, staff, applicationId, agreementId, slot])
 
     const submit = async () => {
         if (!mode) return
@@ -103,6 +114,7 @@ export function AgreementWitnessModal ({ open, applicationId, agreementId, direc
             const result = await requestWitness({
                 applicationId,
                 agreementId,
+                slot,
                 mode,
                 witnessName: values.witnessName,
                 witnessEmail: values.witnessEmail,
@@ -137,7 +149,7 @@ export function AgreementWitnessModal ({ open, applicationId, agreementId, direc
             onClose={() => !submitting && onClose()}
             modalStyle
             width={560}
-            title='Add your witness'
+            title={slot === 'incubator' ? "Add a witness to Lepharo's signature" : 'Add your witness'}
             footer={
                 mode ? (
                     <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
@@ -157,14 +169,16 @@ export function AgreementWitnessModal ({ open, applicationId, agreementId, direc
             }
         >
             <Typography.Paragraph type='secondary' style={{ marginTop: 0 }}>
-                The agreement has a witness line under your signature. Choose who will sign it.
+                {slot === 'incubator'
+                    ? 'The agreement has a witness line under the Lepharo signature. Choose who will sign it.'
+                    : 'The agreement has a witness line under your signature. Choose who will sign it.'}
             </Typography.Paragraph>
 
             {error && <Alert type='error' showIcon message={error} style={{ marginBottom: 14 }} />}
 
             {!mode && (
                 <div className='witness-options'>
-                    {OPTIONS.map(option => (
+                    {optionsFor(slot).map(option => (
                         <button
                             key={option.key}
                             type='button'
@@ -212,14 +226,14 @@ export function AgreementWitnessModal ({ open, applicationId, agreementId, direc
                 {mode === 'staff' && staff && staff.length === 0 && (
                     <Empty
                         image={Empty.PRESENTED_IMAGE_SIMPLE}
-                        description='No staff are listed for your centre yet. Go back and choose another option.'
+                        description='No other staff are listed for this centre yet. Go back and choose another option.'
                     />
                 )}
 
                 {mode === 'staff' && !(staff && staff.length === 0) && (
                     <Form.Item
                         name='staffUid'
-                        label={centreName ? `Staff at ${centreName}` : 'Staff at your centre'}
+                        label={centreName ? `Staff at ${centreName}` : 'Staff at the centre'}
                         rules={[{ required: true, message: 'Choose a staff member' }]}
                     >
                         <Select
@@ -250,7 +264,7 @@ export function AgreementWitnessModal ({ open, applicationId, agreementId, direc
                             <WitnessSignaturePad ref={padRef} onChange={setHasInk} />
                         </Form.Item>
                         <Checkbox checked={confirmed} onChange={e => setConfirmed(e.target.checked)}>
-                            I, the witness, saw {directorName || 'the director'} sign this agreement.
+                            I, the witness, saw {signerName || (slot === 'incubator' ? 'the Lepharo signatory' : 'the director')} sign this agreement.
                         </Checkbox>
                     </>
                 )}

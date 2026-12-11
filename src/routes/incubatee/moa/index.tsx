@@ -36,6 +36,9 @@ import { DownloadOutlined } from '@ant-design/icons'
 import { SignatureAnimation } from '@/components/shared/SignatureAnimation'
 import { prefersReducedMotion } from '@/utils/signatureReplay'
 import '@/styles/contract-paper.css'
+import { WitnessBanner } from '@/components/agreements/witness/WitnessBanner'
+import { AgreementWitnessModal } from '@/components/agreements/witness/AgreementWitnessModal'
+import { readWitness, useWitnessSlots, type WitnessSlot } from '@/components/agreements/witness/witnessConfig'
 
 const { Title, Text } = Typography
 
@@ -62,6 +65,10 @@ export default function MOAForm() {
     // Set for the signature placed by this visit's Sign click, which is animated.
     const [justSigned, setJustSigned] = useState(false)
     const signatureBlockRef = useRef<HTMLElement | null>(null)
+    // Witness lines under each party's signature, as set for the MOA.
+    const witnessSlots = useWitnessSlots()('moa')
+    const [reloadKey, setReloadKey] = useState(0)
+    const [witnessStepOpen, setWitnessStepOpen] = useState(false)
 
     // Load "signed" status
     useEffect(() => {
@@ -90,7 +97,7 @@ export default function MOAForm() {
             setAlreadySigned(incubateeSigned) // keep your existing flag semantics
             setMoaStatus({ incubateeSigned, incubatorSigned, loading: false })
         })()
-    }, [appId])
+    }, [appId, reloadKey])
 
     // Helper to open signature settings
     const openAccountSettings = () => {
@@ -374,6 +381,8 @@ export default function MOAForm() {
                 updatedAt: serverTimestamp()
             })
             message.success('MOA signed successfully.')
+            // The MOA has a witness line under the SME's signature: ask for it next.
+            if (witnessSlots.includes('incubatee')) setWitnessStepOpen(true)
         } catch (e) {
             console.error(e)
             setSignedAgreementMeta(previousMeta)
@@ -431,6 +440,33 @@ export default function MOAForm() {
                     message='Action required'
                     description='Your application indicates you must sign the MOA to continue in the programme.'
                     style={{ margin: '12px 0 20px' }}
+                />
+            )}
+
+            {appId && witnessSlots.includes('incubatee') && (
+                <WitnessBanner
+                    applicationId={appId}
+                    agreementId='moa'
+                    slot='incubatee'
+                    meta={signedAgreementMeta}
+                    canManage
+                    signerName={signedAgreementMeta?.signerName || vars?.participantName}
+                    style={{ marginBottom: 16 }}
+                    onChanged={() => setReloadKey(key => key + 1)}
+                />
+            )}
+            {appId && (
+                <AgreementWitnessModal
+                    open={witnessStepOpen}
+                    applicationId={appId}
+                    agreementId='moa'
+                    slot='incubatee'
+                    signerName={user?.name || vars?.participantName}
+                    onClose={() => setWitnessStepOpen(false)}
+                    onDone={() => {
+                        setWitnessStepOpen(false)
+                        setReloadKey(key => key + 1)
+                    }}
                 />
             )}
 
@@ -526,6 +562,9 @@ export default function MOAForm() {
                                         </p>
                                         <p className='contract-paper__signature-detail'>{signedAgreementMeta?.signerEmail || vars?.email}</p>
                                         <p className='contract-paper__signature-detail'>Signed on {signedDate}</p>
+                                        {witnessSlots.includes('incubatee') && (
+                                            <WitnessLine meta={signedAgreementMeta} slot='incubatee' />
+                                        )}
                                     </section>
                                     <section className='contract-paper__signature-block'>
                                         <h3>For Lepharo Incubation Programme</h3>
@@ -538,6 +577,9 @@ export default function MOAForm() {
                                         <p className='contract-paper__signature-detail'>
                                             {signedAgreementMeta?.romSignerTitle || 'Centre Coordinator'}
                                         </p>
+                                        {witnessSlots.includes('incubator') && (
+                                            <WitnessLine meta={signedAgreementMeta} slot='incubator' />
+                                        )}
                                     </section>
                                 </div>
                                 <span className='contract-paper__page-number'>
@@ -550,6 +592,22 @@ export default function MOAForm() {
                     <Text type='secondary'>Loading agreement…</Text>
                 )}
             </MotionCard>
+        </div>
+    )
+}
+
+/** A party's witness: signature and name once signed, blank lines until then. */
+function WitnessLine ({ meta, slot }: { meta: any; slot: WitnessSlot }) {
+    const witness = readWitness(meta, slot)
+    return (
+        <div style={{ marginTop: 16 }}>
+            <p className='contract-paper__signature-detail'><strong>Witness</strong></p>
+            {witness.signatureURL ? (
+                <img className='contract-paper__signature-image' src={witness.signatureURL} alt='Witness signature' />
+            ) : <div className='contract-paper__signature-line' />}
+            <p className='contract-paper__signature-name'>
+                {witness.status === 'signed' ? witness.name : witness.status === 'pending' ? `Awaiting ${witness.name || 'witness'}` : 'Full name & surname'}
+            </p>
         </div>
     )
 }

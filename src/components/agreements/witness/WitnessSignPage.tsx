@@ -91,12 +91,14 @@ export default function WitnessSignPage () {
     if (loadError) return shell(<Result status='warning' title='This link can’t be used' subTitle={loadError} />)
     if (!view) return shell(<Skeleton active paragraph={{ rows: 6 }} />)
 
+    const signerLabel = view.signerName || (view.slot === 'incubator' ? 'The Lepharo signatory' : 'The director')
+
     if (done || view.state === 'signed') {
         return shell(
             <Result
                 status='success'
                 title={done ? 'Thank you, your witness signature is saved' : 'This agreement has already been witnessed'}
-                subTitle={`${view.companyName || 'The SME'} can now see your signature on the ${view.agreementTitle}.`}
+                subTitle={`Your signature now appears as witness on the ${view.agreementTitle}.`}
             />
         )
     }
@@ -105,7 +107,7 @@ export default function WitnessSignPage () {
             <Result
                 status='warning'
                 title={view.state === 'expired' ? 'This witness link has expired' : 'This witness link was replaced'}
-                subTitle='Ask the SME to send you a new link from their agreement.'
+                subTitle='Ask the person who signed to send you a new link.'
             />
         )
     }
@@ -117,13 +119,13 @@ export default function WitnessSignPage () {
             <Result
                 icon={<SafetyCertificateOutlined />}
                 title='Sign in to witness this agreement'
-                subTitle={`${view.directorName || 'An SME director'} asked ${view.witnessName} to witness their signature. Sign in with that staff account to continue.`}
+                subTitle={`${signerLabel} asked ${view.witnessName} to witness their signature. Sign in with that staff account to continue.`}
                 extra={<Button type='primary' href={`/login?redirect=${redirect}`}>Sign in</Button>}
             />
         )
     }
 
-    const signedOn = view.directorSignedAt ? dayjs(view.directorSignedAt).format('D MMMM YYYY') : null
+    const signedOn = view.signerSignedAt ? dayjs(view.signerSignedAt).format('D MMMM YYYY') : null
 
     return shell(
         <Space direction='vertical' size={18} style={{ width: '100%' }}>
@@ -132,21 +134,21 @@ export default function WitnessSignPage () {
                     Witness a signature
                 </Typography.Title>
                 <Typography.Text type='secondary'>
-                    {view.directorName || 'The director'} has named you as the witness to their signature.
+                    {signerLabel} has named you as the witness to their signature.
                 </Typography.Text>
             </div>
 
             <Descriptions column={1} size='small' bordered>
                 <Descriptions.Item label='Agreement'>{view.agreementTitle}</Descriptions.Item>
-                <Descriptions.Item label='Company'>{view.companyName || '—'}</Descriptions.Item>
+                <Descriptions.Item label='SME'>{view.companyName || '—'}</Descriptions.Item>
                 <Descriptions.Item label='Signed by'>
                     <Space direction='vertical' size={6}>
                         <span>
-                            {view.directorName || '—'}
+                            {view.signerName || '—'}, for {view.party}
                             {signedOn ? `, on ${signedOn}` : ''}
                         </span>
-                        {view.directorSignatureURL && (
-                            <img className='witness-director-sig' src={view.directorSignatureURL} alt='Director signature' />
+                        {view.signerSignatureURL && (
+                            <img className='witness-director-sig' src={view.signerSignatureURL} alt='Signature being witnessed' />
                         )}
                     </Space>
                 </Descriptions.Item>
@@ -194,7 +196,7 @@ export default function WitnessSignPage () {
             </div>
 
             <Checkbox checked={confirmed} onChange={e => setConfirmed(e.target.checked)}>
-                I confirm that I witnessed {view.directorName || 'the director'} sign this agreement.
+                I confirm that I witnessed {view.signerName || signerLabel.toLowerCase()} sign this agreement.
             </Checkbox>
 
             <Button
