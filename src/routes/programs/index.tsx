@@ -315,7 +315,24 @@ type RequiredDoc = {
     ownerDepartmentId?: string | null
     /** Departments that may open the file without changing its status. */
     viewerDepartmentIds?: string[]
+    /** Set when a department added it from the Compliance page; kept on save. */
+    addedByDepartmentId?: string
+    addedByDepartmentName?: string
+    addedBy?: string
+    addedByName?: string
+    addedAt?: string
+    description?: string
 }
+
+/** Fields a department-added document carries, kept as they are on save. */
+const DEPARTMENT_DOCUMENT_FIELDS = [
+    'addedByDepartmentId',
+    'addedByDepartmentName',
+    'addedBy',
+    'addedByName',
+    'addedAt',
+    'description'
+] as const
 
 // generic helpers
 
@@ -1211,6 +1228,13 @@ const OwnerTags: React.FC<{
                     : 'Choose the department that manages it. M&E verifies it until then.'}
                 >
                     <Tag color='orange' style={{ margin: 0 }}>Needs an owner</Tag>
+                </Tooltip>
+            )}
+            {row.addedByDepartmentId && (
+                <Tooltip title={`Added by ${row.addedByDepartmentName || departmentName(row.addedByDepartmentId)}${row.addedByName ? ` (${row.addedByName})` : ''} from the Compliance page. Every SME in the programme is asked for it; you can reassign or remove it.`}>
+                    <Tag color='purple' style={{ margin: 0 }}>
+                        Added by {row.addedByDepartmentName || departmentName(row.addedByDepartmentId)}
+                    </Tag>
                 </Tooltip>
             )}
             {viewers.length > 0 && (
@@ -2516,7 +2540,12 @@ const ProgramManager: React.FC = () => {
                 ? { agreementId: d.agreementId }
                 : {
                     ...(d.ownerDepartmentId !== undefined ? { ownerDepartmentId: d.ownerDepartmentId } : {}),
-                    ...(d.viewerDepartmentIds?.length ? { viewerDepartmentIds: d.viewerDepartmentIds } : {})
+                    ...(d.viewerDepartmentIds?.length ? { viewerDepartmentIds: d.viewerDepartmentIds } : {}),
+                    ...Object.fromEntries(
+                        DEPARTMENT_DOCUMENT_FIELDS
+                            .filter(field => d[field])
+                            .map(field => [field, d[field]])
+                    )
                 })
         }))
 

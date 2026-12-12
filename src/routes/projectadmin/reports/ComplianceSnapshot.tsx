@@ -124,7 +124,7 @@ const ComplianceSnapshot: React.FC<{
                                     {programme.documents.map(row => (
                                         <FigureBar
                                             key={row.key}
-                                            title={row.title}
+                                            title={row.addedBy ? `${row.title} (added by ${row.addedBy})` : row.title}
                                             total={row.required}
                                             statuses={DOCUMENT_STATUSES}
                                             counts={row}

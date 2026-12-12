@@ -35,6 +35,14 @@ export type ComplianceRequirement = {
     viewerDepartmentIds?: string[]
     /** What the department asking may do with it (department views only). */
     access?: RequirementAccess
+    /**
+     * Set when a department added the document itself (Compliance page, Add
+     * document) rather than the project admin. Shown to the SME as "Required by".
+     */
+    addedByDepartmentId?: string
+    addedByDepartmentName?: string
+    /** What the document is, for the SME. */
+    description?: string
 
     /**
      * Stored by /programs on every requirement, so it no longer decides who
@@ -285,6 +293,17 @@ export const ownershipFieldsOf = (raw: any) => {
     return out
 }
 
+/** Department-added document fields, as stored on a programme requirement row. */
+export const addedByFieldsOf = (raw: any) => {
+    const out: Pick<ComplianceRequirement, 'addedByDepartmentId' | 'addedByDepartmentName' | 'description'> = {}
+    if (cleanId(raw?.addedByDepartmentId)) {
+        out.addedByDepartmentId = cleanId(raw.addedByDepartmentId)
+        out.addedByDepartmentName = cleanId(raw.addedByDepartmentName) || undefined
+    }
+    if (cleanId(raw?.description)) out.description = cleanId(raw.description)
+    return out
+}
+
 export const normalizeComplianceRequirement = (
     raw: any,
     templates: AgreementTemplate[] = []
@@ -359,6 +378,7 @@ export const normalizeComplianceRequirement = (
         ),
         departmentId: raw?.departmentId,
         ...ownershipFieldsOf(raw),
+        ...addedByFieldsOf(raw),
         ...(isOnboarding !== undefined
             ? { isOnboarding }
             : {})

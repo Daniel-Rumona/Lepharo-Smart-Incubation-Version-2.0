@@ -145,3 +145,28 @@ export const asDate = (value: any): Date | null => {
     const parsed = new Date(value)
     return Number.isNaN(parsed.getTime()) ? null : parsed
 }
+
+// ── Department documents ─────────────────────────────────────────────────────
+
+export type DepartmentDocumentInput = {
+    programId: string
+    title: string
+    description?: string
+    hasExpiry: boolean
+    expiryMonths?: number | null
+}
+
+export const addDepartmentComplianceDocument = call<
+    DepartmentDocumentInput,
+    { requirementKey: string }
+>('addDepartmentComplianceDocument')
+
+export const updateDepartmentComplianceDocument = call<
+    DepartmentDocumentInput & { requirementKey: string },
+    { ok: true }
+>('updateDepartmentComplianceDocument')
+
+export const removeDepartmentComplianceDocument = call<
+    { programId: string; requirementKey: string },
+    { ok: true }
+>('removeDepartmentComplianceDocument')

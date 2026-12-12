@@ -27,6 +27,7 @@ import {
 import {
     UploadOutlined,
     FlagOutlined,
+    FileAddOutlined,
     LockOutlined,
     TeamOutlined,
     FileSearchOutlined,
@@ -103,6 +104,7 @@ import {
     type ComplianceFlag
 } from '@/services/complianceAccessApi'
 import { ComplianceFlagsDrawer } from './ComplianceFlagsDrawer'
+import { DepartmentDocumentsDrawer } from './DepartmentDocumentsDrawer'
 import { exportGapDocx } from '@/utils/gapDocx'
 import {
     complianceStatusCountsAsCovered,
@@ -111,6 +113,7 @@ import {
     loadDefaultProgramRequirements,
     loadDepartmentSetupUse,
     ownershipFieldsOf,
+    addedByFieldsOf,
     requirementAccessFor,
     resolveComplianceDocumentStatus,
     resolveComplianceRequirements,
@@ -176,6 +179,10 @@ type RequiredDoc = {
     viewerDepartmentIds?: string[]
     /** What the signed-in department may do with it. Missing means manage (M&E, all-programme loads). */
     access?: RequirementAccess
+    /** Added by a department itself, not the project admin. */
+    addedByDepartmentId?: string
+    addedByDepartmentName?: string
+    description?: string
 }
 
 const canManageRequirement = (requirement?: RequiredDoc | null) =>
@@ -446,7 +453,8 @@ const mapProgramReqToRequiredDoc = (pr: ProgramRequirement | any): RequiredDoc =
         requiredAtApplication: pr.requiredAtApplication === true,
         hasExpiry,
         expiryMonths: hasExpiry ? pr.expiryMonths ?? pr.expiryRule?.months ?? null : null,
-        ...ownershipFieldsOf(pr)
+        ...ownershipFieldsOf(pr),
+        ...addedByFieldsOf(pr)
     }
 
     if (isAgreement) base.agreementId = pr.agreementId || s
@@ -530,6 +538,9 @@ const ComplianceTrackingPage: React.FC = () => {
     } = useDepartmentRoles()
     const [setupUse, setSetupUse] = useState<Map<string, DepartmentSetupUse>>(() => new Map())
     const [ownershipLoading, setOwnershipLoading] = useState(false)
+    // Bumped after this department adds, edits or removes a document, to reload the list.
+    const [requirementsVersion, setRequirementsVersion] = useState(0)
+    const [departmentDocsOpen, setDepartmentDocsOpen] = useState(false)
     const [docScope, setDocScope] = useState<'mine' | 'all'>('mine')
     // Access requests this department has waiting, and open flags on any document.
     const [pendingAccessRequests, setPendingAccessRequests] = useState<ComplianceAccessRequest[]>([])
@@ -886,7 +897,7 @@ const ComplianceTrackingPage: React.FC = () => {
         return () => {
             cancelled = true
         }
-    }, [activeProgramId, isAllPrograms])
+    }, [activeProgramId, isAllPrograms, requirementsVersion])
 
     // What this department may do with each document: the owner (set on the
     // programme by the project admin) manages it, viewers open the file, and
@@ -1533,7 +1544,7 @@ const ComplianceTrackingPage: React.FC = () => {
         return () => {
             cancelled = true
         }
-    }, [activeProgramId, isAllPrograms, currentUser?.departmentId, tracksWholeProgramme, identityLoaded, departmentRolesLoading])
+    }, [activeProgramId, isAllPrograms, currentUser?.departmentId, tracksWholeProgramme, identityLoaded, departmentRolesLoading, requirementsVersion])
 
     // One view per SME with an application in scope: the list rows, the tiles and the detail.
     const views: ComplianceView[] = useMemo(
@@ -3272,6 +3283,21 @@ const ComplianceTrackingPage: React.FC = () => {
                 Flags{flagsToHandle.length ? ` (${flagsToHandle.length})` : ''}
             </Button>
 
+            <Tooltip
+                title={!activeProgramId || isAllPrograms
+                    ? 'Pick one programme to add documents to it.'
+                    : 'Documents your department needs from every SME in this programme.'}
+            >
+                <Button
+                    className='ws-toolbar-button'
+                    icon={<FileAddOutlined />}
+                    disabled={!activeProgramId || isAllPrograms || !currentUser?.departmentId}
+                    onClick={() => setDepartmentDocsOpen(true)}
+                >
+                    Department documents
+                </Button>
+            </Tooltip>
+
             {/* M&E manages every document, so it has nothing to switch. */}
             {!tracksWholeProgramme && (
                 <Segmented
@@ -3481,6 +3507,21 @@ const ComplianceTrackingPage: React.FC = () => {
                             </Form.Item>
                         </Form>
                     </Modal>
+
+                    {activeProgramId && !isAllPrograms && (
+                        <DepartmentDocumentsDrawer
+                            open={departmentDocsOpen}
+                            onClose={() => setDepartmentDocsOpen(false)}
+                            programId={activeProgramId}
+                            programName={programName}
+                            departmentName={departmentInfo?.name || currentUser?.department || 'Your department'}
+                            requirements={visibleProgramTemplates}
+                            allProgrammeTitles={programTemplates.map(template => template.title)}
+                            ownLineage={accessContext.lineage}
+                            departmentNameOf={id => departmentNameOf(id, 'another department')}
+                            onChanged={() => setRequirementsVersion(version => version + 1)}
+                        />
+                    )}
 
                     <ComplianceFlagsDrawer
                         open={flagsDrawerOpen}

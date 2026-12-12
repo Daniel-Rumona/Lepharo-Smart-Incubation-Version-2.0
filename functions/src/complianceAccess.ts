@@ -445,3 +445,209 @@ export const logComplianceDocumentAccess = onCall(
     return { ok: true };
   }
 );
+
+// ── Department documents ─────────────────────────────────────────────────────
+//
+// A department may add a document of its own to a programme's list. It is an
+// ordinary programRequirements row (so the SME, reports and expiry reminders
+// all pick it up), owned by that department and marked with addedBy* so the
+// SME sees "Required by …" and the project admin can review or remove it on
+// the Programs page.
+
+/** complianceTitleKey in the app: loose title comparison. */
+const titleKeyOf = (value: unknown) =>
+  lower(value)
+    .replace(/\(signed\)/g, "")
+    .replace(/\b(docs|documents)\b/g, "document")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+/**
+ * The programme's requirement rows, as the app resolves them: its own list,
+ * else its older requiredDocs, else the shared default. Adding a document to
+ * a programme without its own list first copies that list in, so the
+ * programme keeps everything it had.
+ */
+async function requirementRowsFor(programId: string, program: any): Promise<any[]> {
+  if (Array.isArray(program?.programRequirements) && program.programRequirements.length) {
+    return program.programRequirements;
+  }
+  const legacy = await db.collection("programs").doc(programId).collection("requiredDocs").get();
+  if (!legacy.empty) {
+    return legacy.docs.map((d) => {
+      const row = d.data() as any;
+      const isAgreement = row.type === "agreement";
+      return {
+        id: d.id,
+        key: d.id,
+        title: row.title || d.id,
+        isOnboarding: true,
+        kind: isAgreement ? "agreement" : "upload",
+        ...(isAgreement ? { agreementId: row.agreementId || d.id } : {}),
+        hasExpiry: Boolean(row.expiryRule),
+        expiryMonths: row.expiryRule?.months ?? null,
+        requiredAtApplication: Boolean(row.mandatory),
+      };
+    });
+  }
+  const defaults = (await db.collection("systemSettings").doc("defaultProgramRequirements").get()).data()?.requirements;
+  return Array.isArray(defaults) ? defaults : [];
+}
+
+type DocumentInput = { title: string; description: string; hasExpiry: boolean; expiryMonths: number | null };
+
+const documentInput = (data: any): DocumentInput => {
+  const title = clean(data?.title).slice(0, 120);
+  const description = clean(data?.description).slice(0, 500);
+  const hasExpiry = data?.hasExpiry === true;
+  const months = Math.round(Number(data?.expiryMonths));
+  if (title.length < 3) throw new HttpsError("invalid-argument", "Give the document a name.");
+  if (hasExpiry && !(months >= 1 && months <= 120)) {
+    throw new HttpsError("invalid-argument", "Set how many months it stays valid (1 to 120).");
+  }
+  return { title, description, hasExpiry, expiryMonths: hasExpiry ? months : null };
+};
+
+/** A row that is already this document, by key or by title. */
+const duplicateOf = (rows: any[], title: string, exceptIndex = -1) => {
+  const key = `upload:${normalizeId(title)}`;
+  const titleKey = titleKeyOf(title);
+  return rows.find((row, index) =>
+    index !== exceptIndex &&
+    !isAgreementRow(row) &&
+    (uploadKeyOf(row) === key || titleKeyOf(row.title || row.name) === titleKey)
+  );
+};
+
+export const addDepartmentComplianceDocument = onCall(
+  { region: "us-central1", cors: CALLABLE_CORS },
+  async (request) => {
+    const caller = await staffCaller(request);
+    const programId = clean(request.data?.programId);
+    const input = documentInput(request.data);
+    const departmentId = clean(caller.profile.departmentId);
+    if (!programId) throw new HttpsError("invalid-argument", "Pick a programme first.");
+    if (!departmentId) throw new HttpsError("failed-precondition", "Your profile has no department.");
+
+    const departments = await loadDepartments();
+    const departmentName = departments.get(departmentId)?.name || clean(caller.profile.department) || "A department";
+    const programRef = db.collection("programs").doc(programId);
+
+    const result = await db.runTransaction(async (tx) => {
+      const programSnap = await tx.get(programRef);
+      if (!programSnap.exists) throw new HttpsError("not-found", "Programme not found.");
+      const program = programSnap.data() || {};
+      const rows = [...(await requirementRowsFor(programId, program))];
+
+      const existing = duplicateOf(rows, input.title);
+      if (existing) {
+        throw new HttpsError(
+          "already-exists",
+          `"${clean(existing.title) || input.title}" is already on this programme's list. Ask for access to it instead of adding it again.`
+        );
+      }
+
+      const keys = new Set(rows.map((row) => normalizeId(row.key || row.presetId || row.id || row.title)));
+      const base = normalizeId(input.title) || "document";
+      let key = base;
+      for (let n = 2; keys.has(key); n++) key = `${base}-${n}`;
+
+      const row = {
+        id: key,
+        key,
+        title: input.title,
+        ...(input.description ? { description: input.description } : {}),
+        isOnboarding: true,
+        kind: "upload",
+        hasExpiry: input.hasExpiry,
+        expiryMonths: input.expiryMonths,
+        requiredAtApplication: false,
+        ownerDepartmentId: departmentId,
+        addedByDepartmentId: departmentId,
+        addedByDepartmentName: departmentName,
+        addedBy: caller.uid,
+        addedByName: caller.name,
+        addedAt: new Date().toISOString(),
+      };
+      tx.update(programRef, { programRequirements: [...rows, row], updatedAt: new Date() });
+      return { key: `upload:${key}`, program };
+    });
+
+    await notifyInApp({
+      type: "compliance-department-document",
+      message: `${departmentName} added "${input.title}" to ${programNameOf(result.program)}'s required documents. Every SME in the programme now needs it.`,
+      recipientIds: await projectAdminsFor(result.program),
+      link: "/programs",
+    });
+    logger.info("compliance_department_document.added", { programId, departmentId, key: result.key });
+    return { requirementKey: result.key };
+  }
+);
+
+/** Edit or remove a document the caller's department added (or any, for the project admin). */
+async function changeDepartmentDocument(
+  request: CallableRequest<any>,
+  change: (rows: any[], index: number) => any[]
+) {
+  const caller = await staffCaller(request);
+  const programId = clean(request.data?.programId);
+  const requirementKey = clean(request.data?.requirementKey);
+  if (!programId || !requirementKey) throw new HttpsError("invalid-argument", "Missing programme or document.");
+
+  const departments = await loadDepartments();
+  const lineage = lineageOf(clean(caller.profile.departmentId), departments);
+  const programRef = db.collection("programs").doc(programId);
+
+  await db.runTransaction(async (tx) => {
+    const programSnap = await tx.get(programRef);
+    const rows: any[] = Array.isArray(programSnap.data()?.programRequirements)
+      ? [...programSnap.data()!.programRequirements]
+      : [];
+    const index = rows.findIndex((row) => !isAgreementRow(row) && uploadKeyOf(row) === requirementKey);
+    if (index < 0) throw new HttpsError("not-found", "The document is no longer on the programme's list.");
+    const addedBy = clean(rows[index].addedByDepartmentId);
+    if (!addedBy) {
+      throw new HttpsError("permission-denied", "The project admin set this document up; change it on the Programs page.");
+    }
+    if (!lineage.includes(addedBy) && !isProgramAdmin(caller.profile)) {
+      throw new HttpsError("permission-denied", "Only the department that added this document can change it.");
+    }
+    tx.update(programRef, { programRequirements: change(rows, index), updatedAt: new Date() });
+  });
+}
+
+export const updateDepartmentComplianceDocument = onCall(
+  { region: "us-central1", cors: CALLABLE_CORS },
+  async (request) => {
+    const input = documentInput(request.data);
+    await changeDepartmentDocument(request, (rows, index) => {
+      const existing = duplicateOf(rows, input.title, index);
+      if (existing) {
+        throw new HttpsError("already-exists", `"${clean(existing.title)}" is already on this programme's list.`);
+      }
+      const next = [...rows];
+      const { description: _old, ...rest } = next[index];
+      next[index] = {
+        ...rest,
+        title: input.title,
+        ...(input.description ? { description: input.description } : {}),
+        hasExpiry: input.hasExpiry,
+        expiryMonths: input.expiryMonths,
+      };
+      return next;
+    });
+    return { ok: true };
+  }
+);
+
+export const removeDepartmentComplianceDocument = onCall(
+  { region: "us-central1", cors: CALLABLE_CORS },
+  async (request) => {
+    await changeDepartmentDocument(request, (rows, index) => rows.filter((_, i) => i !== index));
+    logger.info("compliance_department_document.removed", {
+      programId: clean(request.data?.programId),
+      requirementKey: clean(request.data?.requirementKey),
+    });
+    return { ok: true };
+  }
+);

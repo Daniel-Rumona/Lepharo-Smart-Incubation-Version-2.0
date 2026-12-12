@@ -41,6 +41,8 @@ export type OnboardingRow = {
 export type DocumentRow = {
     key: string
     title: string
+    /** The department that added it, for documents a department asked for itself. */
+    addedBy?: string
     required: number
     valid: number
     expiring: number
@@ -234,7 +236,7 @@ export function buildComplianceModel({
             const upload = uploads.get(key) ?? uploadsByTitle.get(complianceTitleKey(requirement.title))
             const bucket = upload ? bucketOf(uploadStatus(upload)) : 'missing'
             if (!programme.rows.has(key)) {
-                programme.rows.set(key, { key, title: requirement.title, required: 0, valid: 0, expiring: 0, pending: 0, attention: 0, missing: 0 })
+                programme.rows.set(key, { key, title: requirement.title, addedBy: requirement.addedByDepartmentName, required: 0, valid: 0, expiring: 0, pending: 0, attention: 0, missing: 0 })
             }
             const row = programme.rows.get(key)!
             row.required += 1

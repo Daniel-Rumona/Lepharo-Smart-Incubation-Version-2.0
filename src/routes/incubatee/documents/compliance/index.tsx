@@ -89,7 +89,21 @@ type RequiredUpload = {
     type?: 'upload' | 'agreement'
     hasExpiry?: boolean
     expiryMonths?: number | null
+    /** A department added it: shown as "Required by …". */
+    requiredBy?: string
+    description?: string
 }
+
+/** Who asked for a department-added document, and what it is. */
+const RequiredByNote: React.FC<{ item: any }> = ({ item }) =>
+    item?._requiredBy || item?._description ? (
+        <div style={{ margin: '2px 0 6px' }}>
+            {item._requiredBy && (
+                <Tag color='geekblue' style={{ marginInlineEnd: 6 }}>Required by {item._requiredBy}</Tag>
+            )}
+            {item._description && <Text type='secondary' style={{ fontSize: 12 }}>{item._description}</Text>}
+        </div>
+    ) : null
 
 // Loose title comparison, for older uploads saved with only a title.
 const titleMatchKey = (value?: unknown) => String(value ?? '').toLowerCase()
@@ -382,6 +396,8 @@ export const ComplianceDocuments: React.FC = () => {
             _issueDate: d.issueDate ?? d.createdAt ?? null,
             _expiryDate: effectiveExpiry,
             _source: d._source ?? 'subcollection',
+            _requiredBy: requirement?.requiredBy,
+            _description: requirement?.description,
             _raw: d
         }
     }
@@ -487,7 +503,9 @@ export const ComplianceDocuments: React.FC = () => {
                             title: requirement.title,
                             type: 'upload' as const,
                             hasExpiry: requirement.hasExpiry,
-                            expiryMonths: requirement.expiryMonths
+                            expiryMonths: requirement.expiryMonths,
+                            requiredBy: requirement.addedByDepartmentName,
+                            description: requirement.description
                         }))
                     reqAgreementsLocal = resolved.requirements
                         .filter(requirement => requirement.kind === 'agreement' && requirement.agreementId)
@@ -1405,6 +1423,7 @@ export const ComplianceDocuments: React.FC = () => {
                                         <Text strong>{item.type}</Text>
                                         {getStatusTag(item.status)}
                                     </div>
+                                    <RequiredByNote item={item} />
                                     <div className='compliance-document-card-details'>
                                         <Text type='secondary'>Issued: {item.issued}</Text>
                                         <Text type='secondary'>Expiry: {item.expiry}</Text>
@@ -1442,6 +1461,7 @@ export const ComplianceDocuments: React.FC = () => {
                                             <Text strong>{item.type}</Text>
                                             {getStatusTag(item.status)}
                                         </Space>
+                                        <RequiredByNote item={item} />
                                         <Space
                                             style={{ justifyContent: 'space-between', width: '100%' }}
                                         >
