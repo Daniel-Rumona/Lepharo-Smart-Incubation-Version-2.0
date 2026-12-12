@@ -87,18 +87,25 @@ service firebase.storage {
     // consultant on their behalf (routes/operations/participants/new).
     // Nothing in the app deletes these: a superseded document is replaced by
     // uploading a newer one, which keeps the audit trail intact.
+    // Reading a compliance file directly is limited to whoever uploaded it
+    // (to get its link right after the upload). Everyone else opens it through
+    // openComplianceFile (functions/src/complianceAccess.ts), which checks the
+    // department's access, logs the open and returns a short-lived link.
     match /participant_documents/{fileName} {
-      allow read: if request.auth != null;
+      allow read: if request.auth != null
+        && resource.metadata.get('uploadedBy', '') == request.auth.uid;
       allow create: if request.auth != null
         && request.resource.size <= 10 * 1024 * 1024;
       allow update, delete: if false;
     }
 
     // Compliance documents an incubatee uploads after onboarding
-    // (routes/incubatee/documents/compliance). Each upload gets a new
+    // (routes/incubatee/documents/compliance), or staff upload for them
+    // (routes/shared/compliance). Each upload gets a new
     // timestamped name, so a replacement is a new file, never an overwrite.
     match /compliance/{applicationId}/{fileName} {
-      allow read: if request.auth != null;
+      allow read: if request.auth != null
+        && resource.metadata.get('uploadedBy', '') == request.auth.uid;
       allow create: if request.auth != null
         && request.resource.size <= 10 * 1024 * 1024;
       allow update, delete: if false;

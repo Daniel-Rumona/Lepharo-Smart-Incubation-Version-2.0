@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react'
+import { openComplianceFile, storedFileRef } from '@/services/complianceAccessApi'
 import {
     Card,
     Typography,
@@ -392,7 +393,7 @@ export const ComplianceDocuments: React.FC = () => {
             issued: formatYMD(issued),
             expiry: formatYMD(effectiveExpiry),
             _id: d.id,
-            _url: d.url ?? null,
+            _url: d.url || d.storagePath || null,
             _issueDate: d.issueDate ?? d.createdAt ?? null,
             _expiryDate: effectiveExpiry,
             _source: d._source ?? 'subcollection',
@@ -896,30 +897,27 @@ export const ComplianceDocuments: React.FC = () => {
         setSignedAgreements(prev => ({ ...prev, [agreementId]: { ...(prev[agreementId] || {}), ...merged } }))
     }
 
-    const viewComplianceDocument = (row: any) => {
+    // Files open through the server, which checks the caller may see them
+    // and returns a link that expires in minutes.
+    const openUploadedFile = async (row: any, action: 'view' | 'download') => {
         if (!row?._url) return message.info('No uploaded file is available for this document yet.')
-        const opened = window.open(row._url, '_blank', 'noopener,noreferrer')
-        if (opened) opened.opener = null
+        if (!applicationId) return message.error('Your application could not be found.')
+        try {
+            await openComplianceFile({
+                applicationId,
+                file: storedFileRef(row._raw) || row._url,
+                action,
+                fileName: String(row.type || 'compliance-document')
+            })
+        } catch (error: any) {
+            console.error(error)
+            message.error(error?.message || 'The document could not be opened.')
+        }
     }
 
-    const downloadComplianceDocument = (row: any) => {
-        if (!row?._url) return message.info('No uploaded file is available for this document yet.')
-        const cleanTitle = String(row.type || row._raw?.fileName || 'compliance-document')
-            .trim()
-            .replace(/[^a-z0-9._-]+/gi, '_')
-        const urlWithoutQuery = String(row._url).split('?')[0]
-        const extension = urlWithoutQuery.match(/\.[a-z0-9]{2,5}$/i)?.[0] || ''
-        const anchor = document.createElement('a')
-        anchor.href = row._url
-        anchor.download = extension && !cleanTitle.toLowerCase().endsWith(extension.toLowerCase())
-            ? `${cleanTitle}${extension}`
-            : cleanTitle
-        anchor.target = '_blank'
-        anchor.rel = 'noopener noreferrer'
-        document.body.appendChild(anchor)
-        anchor.click()
-        document.body.removeChild(anchor)
-    }
+    const viewComplianceDocument = (row: any) => openUploadedFile(row, 'view')
+
+    const downloadComplianceDocument = (row: any) => openUploadedFile(row, 'download')
 
     const openDocumentDetailsEditor = (row: any) => {
         if (isViewingAs) {
@@ -1052,6 +1050,7 @@ export const ComplianceDocuments: React.FC = () => {
                 ...(requirement ? { presetId: requirement.id } : {}),
                 status: 'pending',
                 url,
+                storagePath: path,
                 fileName: uploadFile.name ?? safeName,
                 uploadedBy,
                 // Dates and review state always reflect the new file, never the one it replaces.

@@ -50,6 +50,7 @@ from firestore_tools import (
     _parse_date_like,
 )
 from compliance_check import (
+    compliance_file_location,
     assess_compliance_document,
     build_compliance_prompt,
     claim_daily_check,
@@ -2344,6 +2345,32 @@ def _fetch_document_bytes(url: str) -> Optional[tuple[bytes, str]]:
         return None
 
 
+def _fetch_compliance_file(document: dict) -> Optional[tuple[bytes, str]]:
+    """
+    The uploaded file's bytes. Compliance uploads are read from Storage by
+    path with the service's own credentials, so the check keeps working once
+    their public download links are revoked; only a link outside this
+    project's Storage is fetched over HTTP.
+    """
+    location = compliance_file_location(document, db.project)
+    if location:
+        try:
+            from firebase_admin import storage
+
+            bucket, path = location
+            blob = storage.bucket(bucket).blob(path)
+            blob.reload(timeout=30)
+            if not blob.size or blob.size > MAX_COMPLIANCE_FILE_BYTES:
+                return None
+            data = blob.download_as_bytes(timeout=30, if_generation_match=blob.generation)
+            return data, (blob.content_type or "application/octet-stream")
+        except Exception:
+            # An older file uploaded to the other default bucket name.
+            if not str(document.get("url") or "").startswith("https://firebasestorage.googleapis.com/"):
+                return None
+    return _fetch_document_bytes(document.get("url") or "")
+
+
 def _resolve_compliance_expiry(document: dict, requirement: Optional[dict]) -> Optional[datetime]:
     # Same rule as complianceEffectiveExpiry in the app: the requirement's
     # validity period from the issue date wins, otherwise the stored expiryDate.
@@ -2449,7 +2476,7 @@ def run_compliance_verification(application_id: str, document_id: str, reviewed_
         }
     else:
         final_status = current_status
-        fetched = _fetch_document_bytes(document.get("url") or "")
+        fetched = _fetch_compliance_file(document)
         if not fetched:
             review = {
                 "recommendation": "unclear",

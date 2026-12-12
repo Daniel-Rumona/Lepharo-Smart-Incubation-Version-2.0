@@ -170,3 +170,62 @@ export const removeDepartmentComplianceDocument = call<
     { programId: string; requirementKey: string },
     { ok: true }
 >('removeDepartmentComplianceDocument')
+
+// ── Opening files ────────────────────────────────────────────────────────────
+
+type OpenFileResult =
+    | { url: string; expiresInSeconds?: number }
+    | { data: string; contentType: string; fileName: string }
+
+const openFileCall = call<
+    { applicationId: string; file: string; action: 'view' | 'download' },
+    OpenFileResult
+>('openComplianceFile')
+
+/** The stored link or path of an uploaded compliance document. */
+export const storedFileRef = (document: any): string =>
+    String(
+        document?.url || document?.storagePath || document?.fileUrl || document?.fileURL ||
+        document?.downloadURL || document?.filePath || document?.path || ''
+    ).trim()
+
+/**
+ * Opens (or downloads) an SME's compliance upload. The server checks the
+ * caller may see it, logs the open, and returns a link that expires in
+ * minutes. The tab is opened before the request so browsers don't block it.
+ */
+export const openComplianceFile = async (
+    input: { applicationId: string; file: string; action?: 'view' | 'download'; fileName?: string }
+) => {
+    const action = input.action ?? 'view'
+    const tab = action === 'view' ? window.open('', '_blank') : null
+    if (tab) tab.opener = null
+    try {
+        const result = await openFileCall({ applicationId: input.applicationId, file: input.file, action })
+        let href: string
+        let fileName = input.fileName || 'document'
+        if ('url' in result) {
+            href = result.url
+        } else {
+            const bytes = Uint8Array.from(atob(result.data), char => char.charCodeAt(0))
+            href = URL.createObjectURL(new Blob([bytes], { type: result.contentType }))
+            fileName = input.fileName || result.fileName
+            setTimeout(() => URL.revokeObjectURL(href), 60_000)
+        }
+        if (action === 'view') {
+            if (tab) tab.location.href = href
+            else window.open(href, '_blank', 'noopener,noreferrer')
+            return
+        }
+        const link = document.createElement('a')
+        link.href = href
+        link.download = fileName
+        link.rel = 'noopener'
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+    } catch (error) {
+        tab?.close()
+        throw error
+    }
+}

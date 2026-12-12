@@ -1,4 +1,5 @@
 import { admin, db } from "./firebase";
+import { temporaryFileLink } from "./complianceAccess";
 import { candidatePhoneValues, clean, normalizePhone } from "./whatsappCommon";
 import { isDepartmentInRole } from "./departmentRoles";
 import { participantComplianceRecords, requirementStates } from "./complianceExpiry";
@@ -636,7 +637,7 @@ async function smeDocumentsOf(participantId: string) {
         continue;
       }
       documents.push({
-        key: docKey(state.title), label: state.title, url: clean(state.document.url), fileName: clean(state.document.fileName),
+        key: docKey(state.title), label: state.title, url: clean(state.document.url || state.document.storagePath), fileName: clean(state.document.fileName),
         issued: dateOnly(state.document.issueDate), expires: state.expires ? sastParts(state.expires).date : null,
         status: state.status, applicationId,
       });
@@ -649,9 +650,9 @@ async function smeDocumentsOf(participantId: string) {
     for (const item of uploaded) {
       const label = clean(item?.type || item?.documentName || item?.title);
       const key = docKey(label);
-      if (!key || newest.has(key) || !clean(item?.url)) continue;
+      if (!key || newest.has(key) || !clean(item?.url || item?.storagePath)) continue;
       newest.set(key, {
-        key, label, url: clean(item.url), fileName: clean(item.fileName),
+        key, label, url: clean(item.url || item.storagePath), fileName: clean(item.fileName),
         issued: dateOnly(item.issueDate), expires: dateOnly(item.expiryDate), status: clean(item.status).toLowerCase() || null, applicationId,
       });
     }
@@ -736,7 +737,8 @@ async function smeDocument(identity: StaffIdentity, payload: any): Promise<Gatew
     participantId,
     participantName: name,
     document: {
-      url: doc.url,
+      // A link that expires, not the stored one: WhatsApp fetches it once.
+      url: await temporaryFileLink(doc.url),
       filename: `${fileSafe(name)} - ${fileSafe(doc.label)}.${extensionOf(doc.fileName)}`,
       label: doc.label,
       signedOn: doc.key === POPIA_KEY ? doc.issued : null,

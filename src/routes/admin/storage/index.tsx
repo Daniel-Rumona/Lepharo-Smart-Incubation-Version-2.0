@@ -38,6 +38,7 @@ import { Helmet } from 'react-helmet'
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
 import { httpsCallable } from 'firebase/functions'
+import { ComplianceLinksCard } from './ComplianceLinksCard'
 import { functions } from '@/firebase'
 import { useIsMobile } from '@/hooks/useIsMobile'
 import { formatRole } from '@/lib/roleLabels'
@@ -545,6 +546,7 @@ const StoragePage: React.FC = () => {
 
             {!prefix ? (
                 <>
+                    <ComplianceLinksCard />
                     <Row gutter={[16, 16]}>
                         <Col xs={24} sm={12} xl={6}>
                             <AdminKpiTile

@@ -130,3 +130,25 @@ class DailyCheckTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ComplianceFileLocationTest(unittest.TestCase):
+    def test_storage_path(self):
+        from compliance_check import compliance_file_location
+        self.assertEqual(
+            compliance_file_location({"storagePath": "compliance/app1/1_id.pdf"}, "proj"),
+            ("proj.firebasestorage.app", "compliance/app1/1_id.pdf"),
+        )
+
+    def test_firebase_link(self):
+        from compliance_check import compliance_file_location
+        url = "https://firebasestorage.googleapis.com/v0/b/proj.appspot.com/o/participant_documents%2Fid.pdf?alt=media&token=t"
+        self.assertEqual(compliance_file_location({"url": url}, "proj"), ("proj.appspot.com", "participant_documents/id.pdf"))
+
+    def test_refuses_other_places(self):
+        from compliance_check import compliance_file_location
+        other_bucket = "https://firebasestorage.googleapis.com/v0/b/evil.appspot.com/o/compliance%2Fx.pdf?alt=media"
+        self.assertIsNone(compliance_file_location({"url": other_bucket}, "proj"))
+        self.assertIsNone(compliance_file_location({"storagePath": "signatures/u.png"}, "proj"))
+        self.assertIsNone(compliance_file_location({"storagePath": "compliance/../users/x"}, "proj"))
+        self.assertIsNone(compliance_file_location({"url": "https://example.com/file.pdf"}, "proj"))

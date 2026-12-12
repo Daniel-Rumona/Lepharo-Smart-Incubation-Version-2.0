@@ -1,8 +1,9 @@
 import { onCall, HttpsError, type CallableRequest } from "firebase-functions/v2/https";
 import * as logger from "firebase-functions/logger";
-import { db } from "./firebase";
+import { admin, db } from "./firebase";
 import { CALLABLE_CORS } from "./config";
 import { notifyInApp } from "./inAppNotifications";
+import { scheduledJob } from "./cronHeartbeat";
 
 /**
  * Who may do what with a programme's compliance documents.
@@ -649,5 +650,327 @@ export const removeDepartmentComplianceDocument = onCall(
       requirementKey: clean(request.data?.requirementKey),
     });
     return { ok: true };
+  }
+);
+
+// ── Opening files ────────────────────────────────────────────────────────────
+//
+// Compliance uploads are opened through here, never through a stored link:
+// the caller's access is checked against the document's owner and viewers,
+// the open is logged, and a link that expires in minutes is returned.
+
+/** Where compliance uploads live. Nothing outside these is served here. */
+const COMPLIANCE_PREFIXES = ["compliance/", "participant_documents/", "compliance-documents/"];
+const LINK_TTL_MS = 10 * 60 * 1000;
+const MAX_INLINE_BYTES = 12 * 1024 * 1024;
+
+/** The bucket path a stored link or path points at, if it is in this bucket. */
+export const storagePathOf = (value: unknown, bucketName: string): string | null => {
+  const raw = clean(value);
+  if (!raw) return null;
+  try {
+    if (raw.startsWith("gs://")) {
+      const rest = raw.slice(5);
+      const slash = rest.indexOf("/");
+      return slash > 0 && rest.slice(0, slash) === bucketName ? rest.slice(slash + 1) : null;
+    }
+    if (/^https?:\/\//i.test(raw)) {
+      const url = new URL(raw);
+      const firebase = url.pathname.match(/^\/v0\/b\/([^/]+)\/o\/(.+)$/);
+      if (firebase) return firebase[1] === bucketName ? decodeURIComponent(firebase[2]) : null;
+      const gcs = url.pathname.match(/^\/([^/]+)\/(.+)$/);
+      if (url.hostname === "storage.googleapis.com" && gcs) return gcs[1] === bucketName ? decodeURIComponent(gcs[2]) : null;
+      return null;
+    }
+    return raw.replace(/^\/+/, "");
+  } catch {
+    return null;
+  }
+};
+
+const FILE_FIELDS = ["url", "storagePath", "fileUrl", "fileURL", "downloadURL", "filePath", "path", "pdfPath", "pdfUrl"];
+
+/** The application's compliance documents: the subcollection, then the embedded arrays. */
+async function complianceDocumentsOf(applicationId: string, application: any): Promise<any[]> {
+  const [sub, participant] = await Promise.all([
+    db.collection("applications").doc(applicationId).collection("complianceDocuments").get(),
+    clean(application.participantId)
+      ? db.collection("participants").doc(clean(application.participantId)).get()
+      : Promise.resolve(null),
+  ]);
+  const embedded = [
+    ...(Array.isArray(participant?.data()?.complianceDocuments) ? participant!.data()!.complianceDocuments : []),
+    ...(Array.isArray(application.complianceDocuments) ? application.complianceDocuments : []),
+  ];
+  return [...sub.docs.map((d) => d.data()), ...embedded];
+}
+
+/** The programme row a stored document belongs to: by key, then by title. */
+const rowForDocument = (rows: any[], document: any) => {
+  const keys = new Set(
+    [document.slug, document.presetId, document.preset, document.templateId, document.type, document.documentName, document.title]
+      .map((value) => `upload:${normalizeId(value)}`)
+      .filter((key) => key !== "upload:")
+  );
+  const titles = new Set(
+    [document.documentName, document.type, document.title, document.name].map(titleKeyOf).filter(Boolean)
+  );
+  return rows.find((row) => !isAgreementRow(row) && keys.has(uploadKeyOf(row))) ||
+    rows.find((row) => !isAgreementRow(row) && titles.has(titleKeyOf(row.title || row.name)));
+};
+
+export const openComplianceFile = onCall(
+  { region: "us-central1", cors: CALLABLE_CORS, memory: "512MiB" },
+  async (request) => {
+    if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in again.");
+    const profile = (await db.collection("users").doc(request.auth.uid).get()).data() || {};
+    const applicationId = clean(request.data?.applicationId);
+    const fileRef = clean(request.data?.file);
+    const action = request.data?.action === "download" ? "download" : "view";
+    if (!applicationId || !fileRef) throw new HttpsError("invalid-argument", "Missing application or file.");
+
+    const bucket = admin.storage().bucket();
+    const path = storagePathOf(fileRef, bucket.name);
+    const applicationSnap = await db.collection("applications").doc(applicationId).get();
+    if (!applicationSnap.exists) throw new HttpsError("not-found", "Application not found.");
+    const application = applicationSnap.data() || {};
+
+    // The file must be one of this application's documents.
+    const documents = await complianceDocumentsOf(applicationId, application);
+    const document = documents.find((item) =>
+      FILE_FIELDS.some((field) => {
+        const value = clean(item?.[field]);
+        if (!value) return false;
+        return value === fileRef || (path !== null && storagePathOf(value, bucket.name) === path);
+      })
+    );
+    if (!document) throw new HttpsError("not-found", "That file isn't one of this SME's compliance documents.");
+
+    // Who may open it: the SME itself; the project admin and operations; M&E;
+    // the department that manages the document and those that may view it.
+    const isOwnSme = clean(profile.participantId) !== "" && clean(profile.participantId) === clean(application.participantId);
+    const programId = clean(application.programId);
+    const programSnap = programId ? await db.collection("programs").doc(programId).get() : null;
+    const program = programSnap?.data() || {};
+    let row: any = null;
+    let allowed = isOwnSme || isProgramAdmin(profile);
+    if (!allowed) {
+      if (clean(profile.participantId) || NON_STAFF_ROLES.has(roleKey(profile.role)) || INACTIVE.has(lower(profile.status))) {
+        throw new HttpsError("permission-denied", "You can't open this file.");
+      }
+      const departments = await loadDepartments();
+      const lineage = lineageOf(clean(profile.departmentId), departments);
+      const monitoring = await monitoringDepartmentId();
+      row = programId ? rowForDocument(await requirementRowsFor(programId, program), document) : null;
+      let owner = clean(row?.ownerDepartmentId);
+      if (row && !owner && !Object.prototype.hasOwnProperty.call(row, "ownerDepartmentId") && programId) {
+        const setups = await db.collection("programs").doc(programId).collection("deptRequirements").get();
+        const key = uploadKeyOf(row);
+        const users = setups.docs
+          .filter((d) => ((d.data() as any)?.requiredDocuments || []).some((item: any) => !isAgreementRow(item) && uploadKeyOf(item) === key))
+          .map((d) => d.id);
+        if (users.length === 1) owner = users[0];
+      }
+      const viewers: string[] = Array.isArray(row?.viewerDepartmentIds) ? row.viewerDepartmentIds.map(clean) : [];
+      allowed = Boolean(
+        (monitoring && lineage.includes(monitoring)) ||
+        (owner && lineage.includes(owner)) ||
+        viewers.some((id) => lineage.includes(id))
+      );
+    }
+    if (!allowed) {
+      throw new HttpsError(
+        "permission-denied",
+        "Your department can see this document's status but not open it. Use Request access to ask the project admin."
+      );
+    }
+
+    const title = clean(row?.title || document.documentName || document.type || document.title) || "Document";
+    const participantName = clean(application.beneficiaryName || application.companyName || application.participantName);
+    let departmentName = clean(profile.department);
+    if (!departmentName && clean(profile.departmentId)) {
+      departmentName = clean((await db.collection("departments").doc(clean(profile.departmentId)).get()).data()?.name);
+    }
+    await db.collection(ACCESS_LOG).add({
+      programId: programId || null,
+      applicationId,
+      participantId: clean(application.participantId) || null,
+      participantName: participantName || null,
+      requirementKey: row ? uploadKeyOf(row) : null,
+      documentTitle: title,
+      action,
+      uid: request.auth.uid,
+      userName: clean(profile.name || profile.displayName || profile.email) || null,
+      role: clean(profile.role) || null,
+      departmentId: clean(profile.departmentId) || null,
+      departmentName: departmentName || null,
+      at: new Date(),
+    });
+
+    // A link outside this bucket (older records) can't be narrowed: hand it back.
+    if (path === null) {
+      if (/^https?:\/\//i.test(fileRef)) return { url: fileRef };
+      throw new HttpsError("not-found", "That file could not be found.");
+    }
+    if (!COMPLIANCE_PREFIXES.some((prefix) => path.startsWith(prefix))) {
+      throw new HttpsError("permission-denied", "That file isn't a compliance upload.");
+    }
+
+    const file = bucket.file(path);
+    const [exists] = await file.exists();
+    if (!exists) throw new HttpsError("not-found", "The file is missing from storage.");
+    const fileName = path.split("/").pop() || "document";
+
+    try {
+      const [url] = await file.getSignedUrl({
+        version: "v4",
+        action: "read",
+        expires: Date.now() + LINK_TTL_MS,
+        ...(action === "download"
+          ? { responseDisposition: `attachment; filename="${fileName.replace(/["\\]/g, "")}"` }
+          : {}),
+      });
+      return { url, expiresInSeconds: LINK_TTL_MS / 1000 };
+    } catch (error) {
+      // Signing needs the functions' service account to hold "Service Account
+      // Token Creator" on itself. Without it, send the file itself.
+      logger.warn("compliance_file.sign_failed", { error: String(error) });
+      const [meta] = await file.getMetadata();
+      if (Number(meta.size || 0) > MAX_INLINE_BYTES) {
+        throw new HttpsError("unavailable", "The file is too large to open right now. Ask the system admin to enable signed links.");
+      }
+      const [bytes] = await file.download();
+      return { data: bytes.toString("base64"), contentType: meta.contentType || "application/octet-stream", fileName };
+    }
+  }
+);
+
+/**
+ * A link to a stored file that expires in an hour, for callers that already
+ * checked access and hand the link on once (the WhatsApp staff assistant). If
+ * signing isn't allowed, the stored link is used as before.
+ */
+export async function temporaryFileLink(stored: string, ttlMs = 60 * 60 * 1000): Promise<string> {
+  const value = clean(stored);
+  if (!value) return "";
+  const bucket = admin.storage().bucket();
+  const path = storagePathOf(value, bucket.name);
+  if (!path) return value;
+  try {
+    const [url] = await bucket.file(path).getSignedUrl({ version: "v4", action: "read", expires: Date.now() + ttlMs });
+    return url;
+  } catch (error) {
+    logger.warn("compliance_file.temporary_link_failed", { error: String(error) });
+    return /^https?:\/\//i.test(value) ? value : "";
+  }
+}
+
+// ── Revoking stored links ────────────────────────────────────────────────────
+//
+// Every compliance upload has a Firebase download token, and the link built
+// from it opens the file for anyone who has it, whatever the rules say. Once
+// every screen opens files through openComplianceFile, the system admin
+// removes those tokens here (Storage page): the stored links stop working and
+// the only way in is the checked, logged one. The hourly job keeps doing it
+// for new uploads once switched on. Nothing runs until the admin starts it.
+
+const LINKS_SETTINGS = db.collection("systemSettings").doc("complianceFileLinks");
+const STORAGE_ADMIN_ROLES = new Set(["systemadmin", "superadmin"]);
+
+async function assertSystemAdmin(request: CallableRequest<any>) {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in again.");
+  const profile = (await db.collection("users").doc(request.auth.uid).get()).data() || {};
+  if (!STORAGE_ADMIN_ROLES.has(roleKey(profile.role))) {
+    throw new HttpsError("permission-denied", "Only a system admin can do this.");
+  }
+  return { uid: request.auth.uid, name: clean(profile.name || profile.email) || "System admin" };
+}
+
+type RevokeResult = { scanned: number; withLinks: number; revoked: number; failed: number; capped: boolean };
+const REVOKE_SCAN_CAP = 20_000;
+
+/** Removes the download tokens of compliance uploads created before `before`. */
+async function revokeComplianceLinks(before: Date, dryRun: boolean): Promise<RevokeResult> {
+  const bucket = admin.storage().bucket();
+  const result: RevokeResult = { scanned: 0, withLinks: 0, revoked: 0, failed: 0, capped: false };
+  for (const prefix of COMPLIANCE_PREFIXES) {
+    let pageToken: string | undefined;
+    do {
+      const [files, next] = await bucket.getFiles({ prefix, autoPaginate: false, maxResults: 500, pageToken });
+      for (const file of files) {
+        result.scanned += 1;
+        const meta: any = file.metadata || {};
+        if (!clean(meta.metadata?.firebaseStorageDownloadTokens)) continue;
+        if (new Date(meta.timeCreated || 0).getTime() >= before.getTime()) continue;
+        result.withLinks += 1;
+        if (dryRun) continue;
+        try {
+          await file.setMetadata({ metadata: { firebaseStorageDownloadTokens: null } });
+          result.revoked += 1;
+        } catch (error) {
+          result.failed += 1;
+          logger.warn("compliance_links.revoke_failed", { path: file.name, error: String(error) });
+        }
+      }
+      pageToken = (next as any)?.pageToken;
+      if (result.scanned >= REVOKE_SCAN_CAP) {
+        result.capped = Boolean(pageToken);
+        break;
+      }
+    } while (pageToken);
+    if (result.capped) break;
+  }
+  return result;
+}
+
+/** Counts (dryRun) or revokes the stored links; optionally switches the hourly job on or off. */
+export const revokeComplianceFileLinks = onCall(
+  { region: "us-central1", cors: CALLABLE_CORS, timeoutSeconds: 540, memory: "512MiB" },
+  async (request) => {
+    const caller = await assertSystemAdmin(request);
+    const dryRun = request.data?.dryRun !== false;
+    const result = await revokeComplianceLinks(new Date(), dryRun);
+    const autoRevoke = typeof request.data?.autoRevoke === "boolean" ? request.data.autoRevoke : undefined;
+    await LINKS_SETTINGS.set({
+      ...(dryRun ? { lastCheck: { ...result, at: new Date(), by: caller.name } } : { lastRun: { ...result, at: new Date(), by: caller.name } }),
+      ...(autoRevoke !== undefined ? { autoRevoke, autoRevokeChangedBy: caller.name, autoRevokeChangedAt: new Date() } : {}),
+    }, { merge: true });
+    if (!dryRun) logger.info("compliance_links.revoked", { ...result, by: caller.uid });
+    return { ...result, dryRun };
+  }
+);
+
+export const complianceFileLinksStatus = onCall(
+  { region: "us-central1", cors: CALLABLE_CORS },
+  async (request) => {
+    await assertSystemAdmin(request);
+    const settings = (await LINKS_SETTINGS.get()).data() || {};
+    const at = (value: any) => (value?.toDate ? value.toDate().toISOString() : value ? String(value) : null);
+    return {
+      autoRevoke: settings.autoRevoke === true,
+      lastCheck: settings.lastCheck ? { ...settings.lastCheck, at: at(settings.lastCheck.at) } : null,
+      lastRun: settings.lastRun ? { ...settings.lastRun, at: at(settings.lastRun.at) } : null,
+    };
+  }
+);
+
+/** Hourly, once switched on: removes links from uploads older than an hour. */
+export const complianceFileLinksCron = scheduledJob("complianceFileLinksCron",
+  {
+    region: "us-central1",
+    schedule: "17 * * * *",
+    timeZone: "Africa/Johannesburg",
+    timeoutSeconds: 540,
+    memory: "512MiB",
+    maxInstances: 1,
+  },
+  async () => {
+    const settings = (await LINKS_SETTINGS.get()).data() || {};
+    if (settings.autoRevoke !== true) return;
+    const result = await revokeComplianceLinks(new Date(Date.now() - 60 * 60 * 1000), false);
+    if (result.revoked || result.failed) {
+      await LINKS_SETTINGS.set({ lastAuto: { ...result, at: new Date() } }, { merge: true });
+      logger.info("compliance_links.auto_revoked", result);
+    }
   }
 );

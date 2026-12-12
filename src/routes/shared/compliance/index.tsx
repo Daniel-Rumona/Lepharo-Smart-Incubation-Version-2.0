@@ -98,6 +98,8 @@ import {
     loadOpenFlags,
     loadPendingRequestsFor,
     logComplianceDocumentAccess,
+    openComplianceFile,
+    storedFileRef,
     requestComplianceDocumentAccess,
     resolveComplianceFlag,
     type ComplianceAccessRequest,
@@ -1813,7 +1815,8 @@ const ComplianceTrackingPage: React.FC = () => {
         if (!app || !requirement || !document) throw new Error('This document could not be found.')
         if (!document.id.startsWith('flat_')) return document.id
 
-        const url = await resolveDocUrl(document)
+        // The stored link or path as is: files are read by path on the server.
+        const url = storedFileRef(document)
         if (!url) throw new Error('This document has no file to verify.')
 
         const presetId = requirement.presetId || requirement.id
@@ -1826,7 +1829,7 @@ const ComplianceTrackingPage: React.FC = () => {
             status: document.status || 'pending',
             issueDate: document.issueDate || '',
             expiryDate: document.expiryDate || '',
-            url,
+            ...(/^https?:\/\//i.test(url) ? { url } : { url: '', storagePath: url }),
             uploadedBy: document.uploadedBy || '',
             uploadedAt: document.uploadedAt || '',
             queryOpen: document.queryOpen === true,
@@ -2350,7 +2353,9 @@ const ComplianceTrackingPage: React.FC = () => {
         const isReplacement = Boolean(existingDoc)
 
         const f = fileList[0].originFileObj as File
-        const storageRef2 = ref(storage, `compliance-documents/${Date.now()}-${f.name}`)
+        // Same folder the SME's own uploads use, which the storage rules cover.
+        const storagePath = `compliance/${app.id}/${Date.now()}_${f.name.replace(/[^a-zA-Z0-9._-]+/g, '_')}`
+        const storageRef2 = ref(storage, storagePath)
         const task = uploadBytesResumable(storageRef2, f, withOwner({}, { participantId: pId, applicationId: app.id }))
 
         const url: string = await new Promise((resolve, reject) => {
@@ -2386,6 +2391,7 @@ const ComplianceTrackingPage: React.FC = () => {
             issueDate: issueISO ? issueISO.format('YYYY-MM-DD') : '',
             expiryDate: expiryISO,
             url,
+            storagePath,
             uploadedBy,
             uploadedAt: uploadedAtISO,
             departmentId: currentUser?.departmentId || '',
@@ -2431,6 +2437,7 @@ const ComplianceTrackingPage: React.FC = () => {
             issueDate: issueISO ? issueISO.format('YYYY-MM-DD') : '',
             expiryDate: expiryISO,
             url,
+            storagePath,
             uploadedBy,
             uploadedAt: uploadedAtISO,
             presetId: slug,
@@ -2753,7 +2760,24 @@ const ComplianceTrackingPage: React.FC = () => {
             guide?: string
         }
 
+        // Uploads open through the server, which checks access and logs it.
+        const uploadFile = !isAgreement && application?.id ? storedFileRef(d) : ''
+        const openUpload = async (action: 'view' | 'download') => {
+            try {
+                await openComplianceFile({
+                    applicationId: application!.id,
+                    file: uploadFile,
+                    action,
+                    fileName: requirement.title
+                })
+            } catch (error: any) {
+                console.error(error)
+                message.error(error?.message || 'The file could not be opened.')
+            }
+        }
+
         const openFile = async () => {
+            if (uploadFile) return openUpload('view')
             const url = await resolveDocUrl(d)
             if (url || d) logAccess('view')
             if (url) {
@@ -2782,6 +2806,7 @@ const ComplianceTrackingPage: React.FC = () => {
                 icon: <DownloadOutlined />,
                 guide: 'download-document-action',
                 onClick: () => {
+                    if (uploadFile) return openUpload('download')
                     logAccess('download')
                     return isAgreement
                         ? downloadAgreement(participantId, requirement, d)

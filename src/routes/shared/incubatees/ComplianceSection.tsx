@@ -3,6 +3,7 @@ import { Space, Tag, Empty, Skeleton, Alert, Button, message } from 'antd'
 import { FileTextOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import dayjs from 'dayjs'
+import { openComplianceFile, storedFileRef } from '@/services/complianceAccessApi'
 import { COMPLIANCE_BUCKETS, ComplianceBucket, ComplianceDoc, ComplianceStats, SmeRow, canonicalComplianceId, complianceBucket, formatDateTime, resolveDocumentUrl, toDateSafe } from './participantsData'
 import { SummaryStrip } from './SummaryStrip'
 
@@ -130,6 +131,19 @@ export const ComplianceSection: React.FC<ComplianceSectionProps> = ({
                                             loading={agreementViewerLoading && hasGeneratedViewer}
                                             onClick={async () => {
                                                 if (hasGeneratedViewer && await openGeneratedAgreement(record)) return
+                                                // Uploads open through the server, which checks access and logs it.
+                                                if (record.kind === 'upload' && selectedRow?.appId && storedFileRef(record)) {
+                                                    try {
+                                                        await openComplianceFile({
+                                                            applicationId: selectedRow.appId,
+                                                            file: storedFileRef(record),
+                                                            fileName: record.title
+                                                        })
+                                                    } catch (error: any) {
+                                                        message.error(error?.message || 'The document file could not be opened.')
+                                                    }
+                                                    return
+                                                }
                                                 const url = await resolveDocumentUrl(record)
                                                 if (!url) {
                                                     message.warning('The document file could not be opened.')

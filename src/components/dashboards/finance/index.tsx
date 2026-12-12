@@ -1,3 +1,4 @@
+import { openComplianceFile } from '@/services/complianceAccessApi'
 import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react'
 import {
     Table,
@@ -8,6 +9,7 @@ import {
     Button,
     Typography,
     Alert,
+    message
 } from 'antd'
 import {
     ExclamationCircleOutlined,
@@ -816,7 +818,19 @@ const FinanceDashboard: React.FC = () => {
                                     </Col>
                                     <Col span={4}>
                                         {d?.url ? (
-                                            <a onClick={() => window.open(d.url!, '_blank')}>view</a>
+                                            <a
+                                                onClick={() => {
+                                                    // Uploads open through the server, which checks access and logs it.
+                                                    if (d.kind === 'agreement' || !selectedAppId) {
+                                                        window.open(d.url!, '_blank')
+                                                        return
+                                                    }
+                                                    openComplianceFile({ applicationId: selectedAppId, file: d.url!, fileName: req.title })
+                                                        .catch((error: any) => message.error(error?.message || 'The file could not be opened.'))
+                                                }}
+                                            >
+                                                view
+                                            </a>
                                         ) : (
                                             <span style={{ color: '#999' }}>—</span>
                                         )}

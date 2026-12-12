@@ -217,3 +217,46 @@ def review_note(review: dict) -> str:
     """One line for the status history and the page's message."""
     label = RECOMMENDATION_LABELS.get(review.get("recommendation"), "could not be checked")
     return f"AI suggestion: {label}. {review.get('reason') or ''}".strip()
+
+
+# Folders compliance uploads live in. Files are read from these by path, with
+# the service's own credentials, so the check never depends on a public link.
+COMPLIANCE_FILE_PREFIXES = ("compliance/", "participant_documents/", "compliance-documents/")
+
+
+def compliance_file_location(document: dict, project: str) -> Optional[tuple[str, str]]:
+    """
+    (bucket, path) of a compliance upload in this project's Storage, from its
+    storagePath or its stored Firebase link. None for anything else (an
+    external link, another project's bucket, a folder that isn't for
+    compliance uploads).
+    """
+    from urllib.parse import unquote, urlparse
+
+    buckets = {f"{project}.appspot.com", f"{project}.firebasestorage.app"}
+    allowed = lambda path: path.startswith(COMPLIANCE_FILE_PREFIXES) and ".." not in path
+
+    path = str((document or {}).get("storagePath") or "").strip().lstrip("/")
+    if path and not path.startswith(("gs://", "http")):
+        return (f"{project}.firebasestorage.app", path) if allowed(path) else None
+
+    for value in ((document or {}).get("storagePath"), (document or {}).get("url")):
+        raw = str(value or "").strip()
+        if raw.startswith("gs://"):
+            bucket, _, rest = raw[5:].partition("/")
+            if bucket in buckets and allowed(rest):
+                return bucket, rest
+            continue
+        parsed = urlparse(raw)
+        parts = parsed.path.split("/")
+        if (
+            parsed.scheme == "https"
+            and parsed.hostname == "firebasestorage.googleapis.com"
+            and len(parts) == 6
+            and parts[1:3] == ["v0", "b"]
+            and parts[4] == "o"
+        ):
+            bucket, rest = parts[3], unquote(parts[5])
+            if bucket in buckets and allowed(rest):
+                return bucket, rest
+    return None
