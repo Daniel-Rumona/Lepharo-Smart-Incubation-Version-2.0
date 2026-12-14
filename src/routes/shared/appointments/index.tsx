@@ -158,6 +158,7 @@ import { completeIntervention, completionFailureEvidence, loadInterventionComple
 import { splitMovRequirement } from '@/services/completionMovRules'
 import InterventionCompletionFields from '@/components/interventions/InterventionCompletionFields'
 import { useSearchParams } from 'react-router-dom'
+import { isCurrentSme } from '@/lib/applicationPopulation'
 
 const COVERAGE_ATTENDANCE_PAGE_SIZE = 5
 
@@ -2944,6 +2945,8 @@ const Appointments: React.FC = () => {
                     applicationsSnap.docs
                         .map(applicationDoc => applicationDoc.data() as any)
                         .filter(application => norm(application?.applicationStatus) === 'accepted')
+                        // Exited SMEs (smePopulationLogic.ts) are not offered for new sessions.
+                        .filter(isCurrentSme)
                         .map(application => String(application?.participantId || '').trim())
                         .filter(Boolean)
                 )

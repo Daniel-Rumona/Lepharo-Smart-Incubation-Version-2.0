@@ -1,4 +1,5 @@
 import { scheduledJob } from "./cronHeartbeat";
+import { isExitedApplication } from "./smePopulationLogic";
 import * as logger from "firebase-functions/logger";
 import { admin, db } from "./firebase";
 import { suppressRecordNotifications } from "./syntheticData";
@@ -117,11 +118,14 @@ export async function runSmeRiskScoring(now = new Date()) {
     .filter((user) => Array.isArray(user.assignedPrograms) && user.assignedPrograms.map(clean).includes(programId))
     .map(uidOf);
 
-  // One accepted application per SME: the most recently updated.
+  // One accepted application per SME: the most recently updated. Exited SMEs
+  // (smePopulationLogic.ts) are not scored, and their old snapshot is removed.
   const applicationByParticipant = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+  const exitedParticipants = new Set<string>();
   for (const doc of applicationsSnapshot.docs) {
     const participantId = clean(doc.data().participantId);
     if (!participantId) continue;
+    if (isExitedApplication(doc.data())) { exitedParticipants.add(participantId); continue; }
     const current = applicationByParticipant.get(participantId);
     const time = (snapshot: FirebaseFirestore.QueryDocumentSnapshot) =>
       snapshot.data().updatedAt?.toMillis?.() ?? snapshot.updateTime.toMillis();
@@ -223,6 +227,12 @@ export async function runSmeRiskScoring(now = new Date()) {
     }
   }
 
+  const retired = Array.from(exitedParticipants).filter((id) => !applicationByParticipant.has(id) && previous.has(id));
+  for (let offset = 0; offset < retired.length; offset += BATCH_SIZE) {
+    const batch = db.batch();
+    retired.slice(offset, offset + BATCH_SIZE).forEach((id) => batch.delete(db.collection(SNAPSHOTS).doc(id)));
+    await batch.commit();
+  }
   for (let offset = 0; offset < writes.length; offset += BATCH_SIZE) {
     const batch = db.batch();
     writes.slice(offset, offset + BATCH_SIZE).forEach(({ id, data }) => batch.set(db.collection(SNAPSHOTS).doc(id), data));

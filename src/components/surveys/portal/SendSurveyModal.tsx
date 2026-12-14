@@ -24,6 +24,7 @@ import {
     type SentSurvey,
     type SurveyTemplate
 } from './surveyData'
+import { isCurrentSme } from '@/lib/applicationPopulation'
 
 // One firestore batch holds 500 writes: the sent form plus one per SME.
 const MAX_RECIPIENTS = 499
@@ -77,7 +78,7 @@ type PriorState = { label: string; color: string; onThisSurvey: boolean }
 const chunk = <T,>(items: T[], size: number) =>
     Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, i * size + size))
 
-/** The programme's accepted SMEs, read by id rather than the whole collection. */
+/** The programme's accepted SMEs that have not exited, read by id rather than the whole collection. */
 const loadRecipients = async (programId: string) => {
     const appSnap = await getDocs(
         query(
@@ -86,7 +87,8 @@ const loadRecipients = async (programId: string) => {
             where('applicationStatus', 'in', ['accepted', 'Accepted'])
         )
     )
-    const applications = appSnap.docs.map(d => d.data() as any)
+    // Exited SMEs (smePopulationLogic.ts) are not sent new surveys.
+    const applications = appSnap.docs.map(d => d.data() as any).filter(isCurrentSme)
     const ids = Array.from(new Set(applications.map(a => String(a.participantId || '').trim()).filter(Boolean)))
     const snaps = await Promise.all(
         chunk(ids, 30).map(part => getDocs(query(collection(db, 'participants'), where(documentId(), 'in', part))))

@@ -7,6 +7,7 @@ import { isDepartmentInRole } from "./departmentRoles";
 import { loadComplianceContext, participantComplianceRecords, requirementStates } from "./complianceExpiry";
 import { documentAccess, sessionsTodayFor, staffIdentityFromUser, StaffIdentity } from "./whatsappStaff";
 import { sessionsAwaitingCoverage } from "./whatsappCoverage";
+import { isExitedApplication, participantExited } from "./smePopulationLogic";
 
 /**
  * Proactive Lepharo WhatsApp alerts. Outside the 24 hours after someone last messaged us WhatsApp only delivers
@@ -114,6 +115,7 @@ export async function sendWhatsAppAlert(userId: string, alert: Alert, dedupeKey:
   const user = (await db.collection("users").doc(userId).get()).data();
   const number = normalizePhone(user?.whatsappConsent?.number);
   if (user?.whatsappConsent?.status !== "granted" || number.length < 9) return false;
+  if (user?.incubationExited === true) return false;
   if (["inactive", "disabled", "deleted"].includes(lower(user?.status))) return false;
   return sendAlert(number, alert, dedupeKey);
 }
@@ -135,13 +137,15 @@ async function complianceWorkload(): Promise<Workload> {
   const [context, applications] = await Promise.all([
     loadComplianceContext(),
     db.collection("applications").where("applicationStatus", "in", ["accepted", "Accepted"])
-      .select("programId", "complianceDocuments").get(),
+      .select("programId", "complianceDocuments", "incubationStatus").get(),
   ]);
   const weekAhead = Date.now() + 7 * DAY_MS;
   let awaitingReview = 0;
   let expiringThisWeek = 0;
   for (const application of applications.docs) {
     const data = application.data();
+    // Exited SMEs owe no more documents (smePopulationLogic.ts).
+    if (isExitedApplication(data)) continue;
     const documents = [
       ...(Array.isArray(data.complianceDocuments) ? data.complianceDocuments : []),
       ...(context.subcollectionDocuments.get(application.id) || []),
@@ -214,7 +218,8 @@ export const whatsappStaffMorningSummary = scheduledJob("whatsappStaffMorningSum
 
 /** Consenting SME logins, by participant id (users.participantId, docs/sme-identity-migration-plan.md). */
 async function consentingSmes() {
-  const smes = (await consentingUsers()).filter((user) => lower(user.data.role) === "incubatee");
+  // Exited SMEs (smeExit.ts) get no more alerts.
+  const smes = (await consentingUsers()).filter((user) => lower(user.data.role) === "incubatee" && user.data.incubationExited !== true);
   const byParticipant = new Map<string, Recipient & { participantName: string }>();
   for (const sme of smes) {
     const linkedId = clean(sme.data.participantId);
@@ -231,6 +236,7 @@ async function consentingSmes() {
     }
     if (!participant) continue;
     const data = participant.data() || {};
+    if (participantExited(data)) continue;
     byParticipant.set(participant.id, {
       ...sme,
       participantName: clean(data.beneficiaryName || data.participantName || data.businessName || data.companyName || sme.data.name),

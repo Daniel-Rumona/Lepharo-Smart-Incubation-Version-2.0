@@ -1,6 +1,7 @@
 import { collection, doc, getDocs, query, runTransaction, serverTimestamp, where } from 'firebase/firestore'
 import { db } from '@/firebase'
 import { mergeCompulsoryInterventions } from '@/utils/compulsoryInterventions'
+import { isCurrentSme } from '@/lib/applicationPopulation'
 
 /** Add requirements only; never manufacture department or SME signatures. */
 export async function ensureCompulsoryPlan(app: any, definitions: any[], knownPlan?: any) {
@@ -38,6 +39,8 @@ export async function ensureCompulsoryPlan(app: any, definitions: any[], knownPl
 export async function allocateCompulsoryPlans(definitions: any[]) {
     const applications = await getDocs(query(collection(db, 'applications'), where('applicationStatus', '==', 'accepted')))
     for (const application of applications.docs) {
+        // Exited SMEs (smePopulationLogic.ts) get no new compulsory work.
+        if (!isCurrentSme(application.data())) continue
         await ensureCompulsoryPlan(application.data(), definitions)
     }
 }

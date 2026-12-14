@@ -109,6 +109,7 @@ import {
     type GroupInterventionDelivery,
 } from "@/services/groupInterventionDeliveryService";
 import { ensureCompulsoryPlan } from '@/services/compulsoryInterventionService';
+import { isCurrentSme } from '@/lib/applicationPopulation';
 import { eligiblePlanInterventions, isCompulsoryIntervention } from '@/utils/compulsoryInterventions';
 import {
     cycleKeyForMode,
@@ -1961,7 +1962,10 @@ export const InterventionsAssignments: React.FC = () => {
                     )
                 );
 
-                for (const app of apps) {
+                // Exited SMEs (smePopulationLogic.ts) keep their records but get no
+                // new plans and are not offered for new work.
+                const currentApps = apps.filter(isCurrentSme);
+                for (const app of currentApps) {
                     const pid = String(app.participantId || "");
                     if (!pid) continue;
                     dpMap[pid] = await ensureCompulsoryPlan(app, departmentInterventions, dpMap[pid]);
@@ -1970,8 +1974,8 @@ export const InterventionsAssignments: React.FC = () => {
                 setDpByPid(dpMap);
 
                 const visibleApps = isMonitoringDepartment
-                    ? apps
-                    : apps.filter((app) => {
+                    ? currentApps
+                    : currentApps.filter((app) => {
                         const dp = dpMap[String(app.participantId)];
                         return hasBothConfirmationsForDept(dp, deptId) ||
                             (dp?.interventions || []).some((iv: any) =>

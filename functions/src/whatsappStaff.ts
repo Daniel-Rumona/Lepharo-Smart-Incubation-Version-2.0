@@ -4,6 +4,7 @@ import { candidatePhoneValues, clean, normalizePhone } from "./whatsappCommon";
 import { isDepartmentInRole } from "./departmentRoles";
 import { participantComplianceRecords, requirementStates } from "./complianceExpiry";
 import { FindScope, findScope, isOpenAssignment, smesWithConfirmedPlans, smesWithOpenWork } from "./findSmeLogic";
+import { isExitedApplication, participantExited } from "./smePopulationLogic";
 
 /**
  * Staff side of the Lepharo WhatsApp gateway. The ai-backend decides what a staff
@@ -242,17 +243,22 @@ export async function programmeFilter(identity: StaffIdentity): Promise<Programm
 
 export const inProgramme = (filter: ProgrammeFilter, programId: unknown) => !filter.ids || filter.ids.has(clean(programId));
 
-/** SMEs with an accepted application to one of the programmes. */
-async function acceptedParticipantIds(programIds: Set<string>): Promise<Set<string>> {
+/**
+ * SMEs with an accepted application to one of the programmes. Exited SMEs
+ * (smePopulationLogic.ts) are left out unless asked for: their records can
+ * still be looked up, but they are not counted or offered for new work.
+ */
+async function acceptedParticipantIds(programIds: Set<string>, includeExited = false): Promise<Set<string>> {
   const ids = Array.from(programIds);
   const found = new Set<string>();
   for (let i = 0; i < ids.length; i += 30) {
     const snapshot = await db.collection("applications")
       .where("programId", "in", ids.slice(i, i + 30))
-      .select("participantId", "applicationStatus")
+      .select("participantId", "applicationStatus", "incubationStatus")
       .get();
     snapshot.docs
       .filter((doc) => clean(doc.data().applicationStatus).toLowerCase() === "accepted")
+      .filter((doc) => includeExited || !isExitedApplication(doc.data()))
       .forEach((doc) => found.add(clean(doc.data().participantId)));
   }
   found.delete("");
@@ -369,7 +375,11 @@ async function staffOverview(identity: StaffIdentity): Promise<GatewayResult> {
       : db.collection("assignedInterventions").where("assigneeId", "in", ownerIds(identity));
   const organisationSmes = () => programme.ids
     ? acceptedParticipantIds(programme.ids).then((ids) => ids.size)
-    : db.collection("participants").count().get().then((snap) => snap.data().count);
+    // Every SME record less the exited ones (smeExit.ts sets lastExitedAt).
+    : Promise.all([
+      db.collection("participants").count().get(),
+      db.collection("participants").where("lastExitedAt", ">", new Date(0)).count().get(),
+    ]).then(([all, exited]) => Math.max(0, all.data().count - exited.data().count));
   const [assignmentSnapshot, upcoming, participantCount, department] = await Promise.all([
     assignmentsQuery.select("assignmentStatus", "participantId", "programId").get(),
     upcomingSessionDocs(identity, scope, programme),
@@ -523,13 +533,14 @@ async function findableSmes(identity: StaffIdentity, scope: FindScope, programme
 }
 
 /** SMEs whose name contains every word of the needle, limited to the enrolled ids when given. */
-async function findParticipants(needle: string, enrolled: Set<string> | null) {
+async function findParticipants(needle: string, enrolled: Set<string> | null, includeExited = false) {
   const snapshot = await db.collection("participants")
-    .select("beneficiaryName", "participantName", "businessName", "companyName", "name")
+    .select("beneficiaryName", "participantName", "businessName", "companyName", "name", "exitedProgramIds")
     .limit(2000)
     .get();
   return snapshot.docs
     .filter((doc) => !enrolled || enrolled.has(doc.id))
+    .filter((doc) => includeExited || !participantExited(doc.data()))
     .map((doc) => ({ id: doc.id, name: participantLabel(doc.data()) }))
     .filter((row) => row.name && needle.split(" ").every((token) => row.name.toLowerCase().includes(token)))
     .slice(0, 6);
@@ -681,7 +692,7 @@ async function smeDocument(identity: StaffIdentity, payload: any): Promise<Gatew
 
   // Only SMEs enrolled in a programme this person is looking at.
   const programme = await programmeFilter(identity);
-  const enrolled = programme.ids ? await acceptedParticipantIds(programme.ids) : null;
+  const enrolled = programme.ids ? await acceptedParticipantIds(programme.ids, true) : null;
   let participantId = clean(payload.participantId);
   if (participantId && enrolled && !enrolled.has(participantId)) {
     return ok({ found: false, reason: "not_in_programme", programme: programme.label });
@@ -689,7 +700,7 @@ async function smeDocument(identity: StaffIdentity, payload: any): Promise<Gatew
   if (!participantId) {
     const needle = shortText(payload.query, 80).toLowerCase();
     if (needle.length < 2) return fail(400, "query_required");
-    const matches = await findParticipants(needle, enrolled);
+    const matches = await findParticipants(needle, enrolled, true);
     if (matches.length !== 1) return ok({ found: false, reason: matches.length ? "several_matches" : "no_match", matches });
     participantId = matches[0].id;
   }

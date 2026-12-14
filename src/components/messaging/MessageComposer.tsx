@@ -12,13 +12,14 @@ import { functions } from '@/firebase'
 
 export type MessageRecipient = { participantId: string; name: string }
 
-type SkipReason = 'not_permitted' | 'no_email' | 'failed'
+type SkipReason = 'not_permitted' | 'no_email' | 'failed' | 'exited'
 type SendResult = { sent: number; skipped: { participantId: string; name: string; reason: SkipReason }[] }
 
 const SKIP_LABEL: Record<SkipReason, string> = {
     not_permitted: 'not one of your SMEs',
     no_email: 'no email address on record',
-    failed: 'the email could not be sent'
+    failed: 'the email could not be sent',
+    exited: 'exited the programme (message them on their own instead)'
 }
 
 // Roles that may email SMEs; the server enforces which SMEs each may reach.

@@ -65,6 +65,7 @@ import {
     type PageGuideRegistration
 } from '@/components/guide-me'
 import { functionsBaseUrl } from '@/firebaseConfig'
+import { isCurrentSme } from '@/lib/applicationPopulation'
 
 const { Text } = Typography
 const { useBreakpoint } = Grid
@@ -161,7 +162,8 @@ async function fetchApplicationRows(programId: string) {
     )
 
     const snap = await getDocs(qRef)
-    return snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))
+    // Exited SMEs (smePopulationLogic.ts) have no plan to confirm or chase.
+    return snap.docs.map(d => ({ id: d.id, ...(d.data() as any) })).filter(isCurrentSme)
 }
 
 export type DpRow = {
