@@ -259,6 +259,8 @@ export const useSmeRows = ({ user, activeProgramId, isAllPrograms, isQuantilytix
                         ...statusState,
                         incubationStatus: statusState.status,
                         incubationStatusReason: (app as any).incubationStatusReason || null,
+                        departmentEngagement: (app as any).departmentEngagement || null,
+                        serviceFreeze: (app as any).serviceFreeze || null,
                         appId: app.id,
                         participantId,
                         programId: app.programId,

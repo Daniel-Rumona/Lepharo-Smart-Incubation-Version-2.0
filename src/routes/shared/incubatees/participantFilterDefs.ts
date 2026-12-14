@@ -5,11 +5,11 @@ import type { SmeRow } from './participantsData'
  * and Reset. Adding a filter means adding one entry to FILTER_DEFS.
  */
 
-export type FilterKey = 'incubationStatus' | 'gender' | 'group' | 'sector' | 'province' | 'branch' | 'hub' | 'bee' | 'ownership' | 'gap'
+export type FilterKey = 'incubationStatus' | 'gender' | 'group' | 'sector' | 'province' | 'branch' | 'hub' | 'bee' | 'ownership' | 'gap' | 'engagement'
 
 export type ParticipantFilterState = { search: string } & Record<FilterKey, string>
 
-export const FILTER_KEYS: FilterKey[] = ['incubationStatus', 'gender', 'group', 'sector', 'province', 'branch', 'hub', 'bee', 'ownership', 'gap']
+export const FILTER_KEYS: FilterKey[] = ['incubationStatus', 'gender', 'group', 'sector', 'province', 'branch', 'hub', 'bee', 'ownership', 'gap', 'engagement']
 
 export const DEFAULT_PARTICIPANT_FILTERS: ParticipantFilterState = {
     search: '',
@@ -71,6 +71,21 @@ export const FILTER_DEFS: Record<FilterKey, FilterDef> = {
         allLabel: 'Any GAP status',
         order: ['Completed', 'Not completed'],
         valuesOf: r => [r.gapCompleted ? 'Completed' : 'Not completed']
+    },
+    // Department freezes and neglect (functions/src/smeEngagementLogic.ts).
+    engagement: {
+        label: 'Department engagement',
+        allLabel: 'Any engagement',
+        order: ['All services frozen', 'Frozen by enough departments to exit', 'Frozen by a department', 'Neglecting a department', 'No flags'],
+        valuesOf: r => {
+            const e = r.departmentEngagement
+            const values: string[] = []
+            if (r.serviceFreeze?.allServices || e?.allServicesFrozen) values.push('All services frozen')
+            else if (e?.freezeExit) values.push('Frozen by enough departments to exit')
+            if ((r.serviceFreeze?.departmentIds || e?.frozenDepartmentIds || []).length) values.push('Frozen by a department')
+            if (e?.neglectFlag) values.push('Neglecting a department')
+            return values.length ? values : ['No flags']
+        }
     }
 }
 

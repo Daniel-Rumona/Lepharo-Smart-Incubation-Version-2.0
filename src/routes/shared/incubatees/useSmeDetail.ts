@@ -8,7 +8,7 @@ import type { DashboardDateRange } from '@/lib/useDashboardDateRange'
 import { smeReportingWindow } from './smeReportingWindow'
 import { ComplianceDoc, ComplianceStats, DeptGap, FINANCE_API_BASE_URL, Intervention, JobContract, MonthlyFinancePoint, Participant, SmePerformanceDetail, SmeRow, buildUploadedByMonth, canonicalComplianceId, directDocumentUrl, documentStoragePath, mergePrefUploaded, normalizeHeadcountMap, normalizeRevenueMap, standardComplianceName } from './participantsData'
 
-export type SmeSection = 'demographics' | 'performance' | 'interventions' | 'compliance' | 'readiness'
+export type SmeSection = 'demographics' | 'performance' | 'interventions' | 'compliance' | 'readiness' | 'access'
 
 /**
  * Everything shown in the detail workspace for the selected SME: performance history,

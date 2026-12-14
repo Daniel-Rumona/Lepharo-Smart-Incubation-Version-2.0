@@ -3,8 +3,15 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const Module = require('node:module');
 const ts = require('typescript');
-const { loadTs } = require('../../scripts/digital-twin/validate.cjs');
-const logic = loadTs('functions/src/smeIncubationLogic.ts');
+const loadTs = (name, deps = {}) => {
+  const file = __dirname + '/' + name;
+  const mod = new Module(file, module);
+  mod.require = dep => { if (deps[dep]) return deps[dep]; throw new Error(dep); };
+  mod._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText, file);
+  return mod.exports;
+};
+const logic = loadTs('smeIncubationLogic.ts');
+const engagement = loadTs('smeEngagementLogic.ts', { './smeIncubationLogic': logic });
 const ago = days => new Date(Date.now() - days * 86400000).toISOString();
 function setup(overrides = {}) {
   const data = {
@@ -35,7 +42,8 @@ function setup(overrides = {}) {
     if (name === 'firebase-functions/v2/firestore') return { onDocumentWritten: (_, fn) => fn };
     if (name === './firebase') return { db, admin: { firestore: { FieldValue: { arrayUnion: entry => [entry] } } } };
     if (name === './cronHeartbeat') return { scheduledJob: (_, __, fn) => fn };
-    if (name === './departmentRoles') return { departmentIdsForRole: async () => ['rom'] };
+    if (name === './departmentRoles') return { departmentIdsForRole: async () => ['rom'], loadDepartmentRoles: async () => ({ departments: [{ id: 'rom', name: 'ROM' }, { id: 'hse', name: 'HSE' }] }) };
+    if (name === './smeEngagementLogic') return engagement;
     if (name === './syntheticData') return { suppressRecordNotifications: () => false };
     if (name === './smeIncubationLogic') return logic;
     throw new Error(name);
@@ -108,4 +116,22 @@ test('late participation restores an SME previously flagged using its onboarding
   h.data['appointments/a'].attendance = { checkedInAt: ago(10) };
   await h.handlers.onSmeAppointmentActivity(event);
   assert.equal(h.writes[1].incubationStatus, 'Active');
+});
+
+test('freezes by half the expected departments hold the SME in Potential Exit until lifted', async () => {
+  const h = setup({
+    'systemSettings/smeEngagement': { programs: { p: ['rom', 'hse'] } },
+    'smeServiceFreezes/f1': { applicationId: 'app', departmentId: 'hse', status: 'active' },
+  });
+  await h.handlers.onSmeAppointmentActivity({ data: { before: { data: () => null }, after: { data: () => ({ smeId: 'sme' }) } } });
+  assert.equal(h.writes[0].incubationStatus, 'Potential Exit');
+  assert.equal(h.writes[0].incubationStatusSource, 'department_freezes');
+  assert.equal(h.writes[0].statusBeforeFreezeExit, 'Active');
+  assert.equal(h.writes[0].incubationStatusReason, 'Frozen by 1 of 2 departments');
+  assert.deepEqual(h.writes[0].serviceFreeze, { departmentIds: ['hse'], allServices: false });
+  await assert.rejects(h.call({ status: 'Active' }), { code: 'failed-precondition' });
+  h.data['smeServiceFreezes/f1'].status = 'lifted';
+  await h.handlers.onSmeAppointmentActivity({ data: { before: { data: () => null }, after: { data: () => ({ smeId: 'sme' }) } } });
+  assert.equal(h.writes.at(-1).incubationStatus, 'Active');
+  assert.equal(h.writes.at(-1).incubationStatusReason, 'Department freezes lifted below the threshold');
 });

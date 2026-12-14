@@ -218,6 +218,18 @@ export const ParticipantList: React.FC<Props> = ({
                                                         Exit review due
                                                     </Tag>
                                                 )}
+
+                                                {(row.serviceFreeze?.allServices || (row.serviceFreeze?.departmentIds?.length || 0) > 0) && (
+                                                    <Tag color='volcano' style={{ marginInlineEnd: 0 }}>
+                                                        {row.serviceFreeze?.allServices ? 'All services frozen' : `Frozen · ${row.serviceFreeze?.departmentIds?.length}`}
+                                                    </Tag>
+                                                )}
+
+                                                {row.departmentEngagement?.neglectFlag && (
+                                                    <Tag color='orange' style={{ marginInlineEnd: 0 }}>
+                                                        Neglecting a department
+                                                    </Tag>
+                                                )}
                                             </div>
                                         </div>
                                     </motion.button>

@@ -103,6 +103,7 @@ import { RouteFallback } from "@/components/layout/RouteFallback";
 import { DashboardLoader } from "./DashboardLoader";
 import { WaitingForYouPrompt } from "@/components/incubatee/PendingDevPlanPrompt";
 import { SmeWaitingProvider } from "@/components/incubatee/SmeWaiting";
+import { ServiceFreezeGate } from "@/components/incubatee/ServiceFreezeGate";
 import { endSession } from "@/utils/sessionTracking";
 import {
     ViewAsControls,
@@ -3812,6 +3813,10 @@ export const CustomLayout: React.FC = () => {
                                 <ConfigProvider theme={ANALYTICS_BUTTON_THEME}>
                                     <Outlet />
                                 </ConfigProvider>
+                            ) : role === "incubatee" ? (
+                                <ServiceFreezeGate uid={user?.id ? String(user.id) : null}>
+                                    <Outlet />
+                                </ServiceFreezeGate>
                             ) : (
                                 <Outlet />
                             )}

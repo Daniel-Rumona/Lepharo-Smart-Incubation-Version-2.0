@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState, useCallback } from 'react'
 import { Drawer, Row, Col, Segmented, Tag, Empty, Grid } from 'antd'
-import { TeamOutlined, DollarCircleOutlined, UserOutlined, FileProtectOutlined, UsergroupAddOutlined, ThunderboltOutlined, LineChartOutlined, RocketOutlined } from '@ant-design/icons'
+import { TeamOutlined, DollarCircleOutlined, UserOutlined, FileProtectOutlined, UsergroupAddOutlined, ThunderboltOutlined, LineChartOutlined, RocketOutlined, LockOutlined } from '@ant-design/icons'
 import { Helmet } from 'react-helmet'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useFullIdentity } from '@/hooks/useFullIdentity'
@@ -35,6 +35,7 @@ import { ReadinessSection } from './ReadinessSection'
 import { DetailActions } from './DetailActions'
 import { SmeStatusPanel, SmeStatusSummary, smeStatusColor } from './SmeStatusPanel'
 import { MoaViewerModal } from './MoaViewerModal'
+import { ServiceAccessSection } from './ServiceAccessSection'
 import { ImportSmesModal } from './import/ImportSmesModal'
 import { exportAllSmes } from './exportParticipants'
 import { MessageComposer, canSendMessages, type MessageRecipient } from '@/components/messaging/MessageComposer'
@@ -274,6 +275,11 @@ const SMEOverview: React.FC = () => {
                                     <div className='ws-detail-tags'>
                                         <Tag color={smeStatusColor(selectedRow.incubationStatus)}>{selectedRow.incubationStatus || 'Active'}</Tag>
                                         {selectedRow.exitQualified && <Tag color='red'>Qualified for exit review · 90+ days</Tag>}
+                                        {selectedRow.serviceFreeze?.allServices
+                                            ? <Tag color='red' icon={<LockOutlined />}>All services frozen</Tag>
+                                            : (selectedRow.serviceFreeze?.departmentIds?.length || 0) > 0 &&
+                                                <Tag color='volcano' icon={<LockOutlined />}>Frozen by {selectedRow.serviceFreeze!.departmentIds!.length} {selectedRow.serviceFreeze!.departmentIds!.length === 1 ? 'department' : 'departments'}</Tag>}
+                                        {selectedRow.departmentEngagement?.neglectFlag && <Tag color='orange'>Neglecting a department</Tag>}
                                         {selectedRow.group && <Tag bordered={false} className='ptx-group-tag'>Group {selectedRow.group}</Tag>}
                                         <Tag>{selectedRow.branchName || 'No branch'}</Tag>
                                         {isQuantilytixDomain(selectedRow.email) && <Tag color='purple'>Internal</Tag>}
@@ -314,7 +320,8 @@ const SMEOverview: React.FC = () => {
                                 { label: <span data-guide='sme-performance-tab'>Performance</span>, value: 'performance', icon: <LineChartOutlined /> },
                                 { label: <span data-guide='sme-interventions-tab'>Interventions</span>, value: 'interventions', icon: <ThunderboltOutlined /> },
                                 { label: <span data-guide='sme-compliance-tab'>Compliance</span>, value: 'compliance', icon: <FileProtectOutlined /> },
-                                { label: 'Readiness', value: 'readiness', icon: <RocketOutlined /> }
+                                { label: 'Readiness', value: 'readiness', icon: <RocketOutlined /> },
+                                { label: 'Access', value: 'access', icon: <LockOutlined /> }
                             ]}
                         />
                         <div className='ws-detail-pane'>
@@ -364,6 +371,15 @@ const SMEOverview: React.FC = () => {
                                 </div>}
                                 {segment === 'readiness' && <div className='ptx-section-pad'>
                                     <ReadinessSection row={selectedRow} />
+                                </div>}
+                                {segment === 'access' && <div className='ptx-section-pad'>
+                                    <ServiceAccessSection
+                                        row={selectedRow}
+                                        viewerDepartmentId={viewerDepartmentId}
+                                        viewerIsRom={viewerDepartmentRole === 'rom'}
+                                        viewerIsAdmin={['system_admin', 'superadmin', 'admin'].includes(String(user?.role))}
+                                        onChanged={loadSMEs}
+                                    />
                                 </div>}
                             </motion.div>
                         </div>

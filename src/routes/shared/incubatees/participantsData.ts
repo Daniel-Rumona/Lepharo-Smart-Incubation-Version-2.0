@@ -193,6 +193,9 @@ export type SmeRow = {
     inactiveDays?: number | null
     exitQualified?: boolean
     incubationStatusReason?: string | null
+    /** Department freezes and engagement, kept on the application by refreshApplication (functions). */
+    departmentEngagement?: Partial<import('@/lib/smeEngagement').DepartmentEngagement> & { checkedAt?: string } | null
+    serviceFreeze?: { departmentIds?: string[]; allServices?: boolean } | null
     appId: string
     participantId?: string | null
     programId?: string

@@ -56,6 +56,13 @@ service cloud.firestore {
       return request.auth != null && pid is string && pid != '' &&
         hasProfile() && currentUser().get('participantId', '') == pid;
     }
+    // Department freezes (functions/src/smeServiceFreeze.ts) copied onto the
+    // SME's login: a frozen department's services, or all of them, are closed.
+    function servicesFrozenFor(departmentId) {
+      return hasProfile() && (currentUser().get('servicesFrozenAll', false) == true ||
+        (departmentId is string && departmentId != '' &&
+          departmentId in currentUser().get('servicesFrozenDepartmentIds', [])));
+    }
     function ownsApplicationData(data) {
       return ownsParticipant(data.get('participantId', ''));
     }
@@ -147,7 +154,8 @@ service cloud.firestore {
       function privilegedUserFields() {
         return ['role', 'departmentId', 'department', 'departmentName', 'assignedBranch', 'branchId',
           'assignedPrograms', 'participantId', 'trainingRole', 'trainingAttendeeId', 'companyCode',
-          'status', 'permissions', 'acceptance', 'lineManagerId', 'lineManagerSource'];
+          'status', 'permissions', 'acceptance', 'lineManagerId', 'lineManagerSource',
+          'servicesFrozenDepartmentIds', 'servicesFrozenAll'];
       }
       // Who reports to whom decides who sees performance records.
       function lineManagerFields() {
@@ -1242,7 +1250,8 @@ service cloud.firestore {
         request.resource.data.get('applicationStatus', 'pending') == 'pending' &&
         !request.resource.data.keys().hasAny(['incubationStatus', 'incubationStatusChangedAt', 'incubationStatusActivityAt',
           'incubationStatusHistory', 'incubationStatusReason', 'lastParticipationAt', 'inactivityBaselineAt',
-          'inactivityBaselineSource', 'exitQualified', 'incubationStatusCheckedAt']);
+          'inactivityBaselineSource', 'exitQualified', 'incubationStatusCheckedAt',
+          'departmentEngagement', 'serviceFreeze', 'incubationStatusSource', 'statusBeforeFreezeExit']);
       // SMEs sign agreements and record their own progress on the
       // application; the decision and identity fields are staff's.
       allow update: if ownsApplicationData(resource.data) && ownsApplicationData(request.resource.data) &&
@@ -1251,7 +1260,8 @@ service cloud.firestore {
           'applicantEmail', 'acceptedAt', 'acceptedBy', 'romSignatureURL', 'aiEvaluation',
           'aiEvaluationStatus', 'incubationStatus', 'incubationStatusChangedAt', 'incubationStatusReason',
           'incubationStatusHistory', 'incubationStatusActivityAt', 'lastParticipationAt', 'inactivityBaselineAt', 'inactivityBaselineSource',
-          'exitQualified', 'incubationStatusCheckedAt'
+          'exitQualified', 'incubationStatusCheckedAt',
+          'departmentEngagement', 'serviceFreeze', 'incubationStatusSource', 'statusBeforeFreezeExit'
         ]);
 
       // agreements, complianceDocuments, ... An SME uploads documents as
@@ -1285,7 +1295,15 @@ service cloud.firestore {
 
     match /interventionRequests/{requestId} {
       allow read: if ownsParticipant(resource.data.participantId);
-      allow create: if ownsParticipant(request.resource.data.participantId);
+      allow create: if ownsParticipant(request.resource.data.participantId) &&
+        !servicesFrozenFor(request.resource.data.get('departmentId', ''));
+    }
+
+    // Department freezes on an SME's services: staff read them; only Cloud
+    // Functions write them (smeServiceFreeze.ts), and lifted ones are kept.
+    match /smeServiceFreezes/{freezeId} {
+      allow read: if isStaff();
+      allow write: if false;
     }
 
     match /smeFeedback/{feedbackId} {
@@ -1411,7 +1429,8 @@ service cloud.firestore {
     match /resourceRequests/{requestId} {
       // requestedByUid is the SME's login (docs/sme-identity-migration-plan.md).
       allow read: if request.auth != null && resource.data.get('requestedByUid', '') == request.auth.uid;
-      allow create: if request.auth != null && request.resource.data.get('requestedByUid', '') == request.auth.uid;
+      allow create: if request.auth != null && request.resource.data.get('requestedByUid', '') == request.auth.uid &&
+        !servicesFrozenFor(request.resource.data.get('departmentId', ''));
     }
 
     match /userSessions/{sessionId} {
@@ -1736,7 +1755,7 @@ service cloud.firestore {
       allow write: if isSuperAdmin() && !(collectionId in ['applicationHistory', 'featureGovernance', 'digitalTwins']) &&
         !(collectionId in phoneLoginCollections());
       allow read, write: if isStaff() && !(collectionId in phoneLoginCollections()) &&
-        !(collectionId in ['receptionContacts', 'formTemplates', 'sentForms', 'users', 'ipmReminderLog', 'proposalReminderLog', 'smeBankingDetails', 'applicationHistory', 'applicationEscalations', 'marketOpportunities', 'opportunityInterests', 'supplyContracts', 'agentProposals', 'auditLogs', 'whatsappAgentProposals', 'whatsappAgentState', 'smeRiskSnapshots', 'interventionImpact', 'dailyBriefs', 'digestItems', 'watches', 'chasers', 'whatsappMovQueryDrafts', 'academyDrafts', 'academyKeys', 'academyVersions', 'academyCatalog', 'academyEnrollments', 'trainings', 'trainingEnrollments', 'trainingAttendees', 'trainingCompanyProgress', 'trainingCertificates', 'certificateTemplates', 'certificateCounters', 'trainingSettings', 'noticeBoard', 'agreementTemplates', 'projectProposals', 'proposalCounters', 'qualityObjectives', 'leaveRequests', 'appointments', 'appointmentSessions', 'notifications', 'notificationActions', 'chatSessions', 'programs', 'outcomeFollowUps', 'outcomeAssessments', 'interventionClosures', 'reports', 'reportBlocks', 'reportTemplates', 'reportActivity', 'pageVisits', 'featureGovernance', 'employeePerformanceCompacts', 'employeePerformanceReviews', 'performanceCycles', 'ipmCompetencies', 'performanceCheckIns', 'performanceEnhancementPlans', 'performanceReviews', 'digitalTwins', 'complianceAccessRequests', 'complianceFlags', 'complianceAccessLog']);
+        !(collectionId in ['receptionContacts', 'formTemplates', 'sentForms', 'users', 'ipmReminderLog', 'proposalReminderLog', 'smeBankingDetails', 'applicationHistory', 'applicationEscalations', 'marketOpportunities', 'opportunityInterests', 'supplyContracts', 'agentProposals', 'auditLogs', 'whatsappAgentProposals', 'whatsappAgentState', 'smeRiskSnapshots', 'interventionImpact', 'dailyBriefs', 'digestItems', 'watches', 'chasers', 'whatsappMovQueryDrafts', 'academyDrafts', 'academyKeys', 'academyVersions', 'academyCatalog', 'academyEnrollments', 'trainings', 'trainingEnrollments', 'trainingAttendees', 'trainingCompanyProgress', 'trainingCertificates', 'certificateTemplates', 'certificateCounters', 'trainingSettings', 'noticeBoard', 'agreementTemplates', 'projectProposals', 'proposalCounters', 'qualityObjectives', 'leaveRequests', 'appointments', 'appointmentSessions', 'notifications', 'notificationActions', 'chatSessions', 'programs', 'outcomeFollowUps', 'outcomeAssessments', 'interventionClosures', 'reports', 'reportBlocks', 'reportTemplates', 'reportActivity', 'pageVisits', 'featureGovernance', 'employeePerformanceCompacts', 'employeePerformanceReviews', 'performanceCycles', 'ipmCompetencies', 'performanceCheckIns', 'performanceEnhancementPlans', 'performanceReviews', 'digitalTwins', 'complianceAccessRequests', 'complianceFlags', 'complianceAccessLog', 'smeServiceFreezes']);
     }
   }
 }
