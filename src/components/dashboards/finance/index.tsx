@@ -16,6 +16,7 @@ import {
     EyeOutlined,
 } from '@ant-design/icons'
 import { collection, getDocs, query, where } from 'firebase/firestore'
+import { isCurrentSme } from '@/lib/applicationPopulation'
 import { db } from '@/firebase'
 import dayjs from 'dayjs'
 import { useFullIdentity } from '@/hooks/useFullIdentity'
@@ -246,7 +247,8 @@ const FinanceDashboard: React.FC = () => {
                 const eligibleDocs = appSnap.docs.filter(d => {
                     const data = d.data() as any
                     const email = String(data.email || data.contactEmail || data.primaryEmail || '').toLowerCase().trim()
-                    return email && !email.endsWith(EXCLUDED_DOMAIN)
+                    // Exited SMEs are kept but have no current compliance to track.
+                    return email && !email.endsWith(EXCLUDED_DOMAIN) && isCurrentSme(data)
                 })
 
                 const rows: Application[] = await Promise.all(
@@ -376,7 +378,7 @@ const FinanceDashboard: React.FC = () => {
                         )
                             .toLowerCase()
                             .trim()
-                        return email && !email.endsWith(EXCLUDED_DOMAIN)
+                        return email && !email.endsWith(EXCLUDED_DOMAIN) && isCurrentSme(data)
                     })
 
                     const rows: Application[] = await Promise.all(

@@ -25,6 +25,7 @@ import {
     where,
     documentId
 } from 'firebase/firestore'
+import { isCurrentSme } from '@/lib/applicationPopulation'
 import { getAuth } from 'firebase/auth'
 import { db } from '@/firebase'
 import { PageSkeleton } from '@/components/shared/PageSkeleton'
@@ -172,10 +173,11 @@ const PortfolioCompanies: React.FC = () => {
                     )
                 ])
 
+                // The current portfolio: exited SMEs are kept but not shown.
                 const appsList: AppDoc[] = appsSnap.docs.map(d => ({
                     id: d.id,
                     ...(d.data() as any)
-                }))
+                })).filter(isCurrentSme)
                 const programsList: ProgramDoc[] = progSnap.docs.map(d => ({
                     id: d.id,
                     ...(d.data() as any)

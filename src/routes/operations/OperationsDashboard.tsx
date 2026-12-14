@@ -31,6 +31,7 @@ import {
     query,
     updateDoc
 } from 'firebase/firestore'
+import { isCurrentSme } from '@/lib/applicationPopulation'
 import dayjs from 'dayjs'
 import Highcharts from 'highcharts'
 import HighchartsReact from 'highcharts-react-official'
@@ -376,8 +377,10 @@ export const OperationsDashboard: React.FC = () => {
                 })
                 setProgramBranchMap(nextProgramBranchMap)
 
+                // Required work of current SMEs only; exited SMEs' plans are closed.
                 const requiredCount = appSnap.docs.reduce((total, snapshot) => {
                     const data = snapshot.data() as any
+                    if (!isCurrentSme(data)) return total
                     return total + (Array.isArray(data?.interventions?.required)
                         ? data.interventions.required.length
                         : 0)

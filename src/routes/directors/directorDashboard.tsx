@@ -32,6 +32,7 @@ import {
     updateDoc,
     where
 } from 'firebase/firestore'
+import { isCurrentSme } from '@/lib/applicationPopulation'
 import { Helmet } from 'react-helmet'
 import dayjs from 'dayjs'
 
@@ -291,7 +292,8 @@ export const DirectorDashboard: React.FC = () => {
                     ...programDoc.data()
                 }))
 
-                const nextIncubatees = participantSnap.docs.map(participantDoc => {
+                // Current SMEs only: exited SMEs are kept but not counted.
+                const nextIncubatees = participantSnap.docs.filter(participantDoc => isCurrentSme(participantDoc.data())).map(participantDoc => {
                     const data = participantDoc.data() as any
                     const documents = Array.isArray(data.complianceDocuments)
                         ? data.complianceDocuments

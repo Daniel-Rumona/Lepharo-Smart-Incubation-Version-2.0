@@ -33,6 +33,7 @@ import {
     where,
     QueryConstraint
 } from 'firebase/firestore'
+import { incubatingDuring } from '@/lib/applicationPopulation'
 import { db } from '@/firebase'
 import { useDepartmentRoles } from '@/services/departmentRoles'
 import { useFullIdentity } from '@/hooks/useFullIdentity'
@@ -809,18 +810,19 @@ const CenterCoordinatorDashboard: React.FC = () => {
     const cumulativeParticipants = useMemo(() => {
         return participants.filter(row => {
             const acceptedDate = getParticipantAcceptedDate(row)
-            return isOnOrBefore(acceptedDate, currentPeriodEnd)
+            // An SME that exited before the period began is no longer a participant.
+            return isOnOrBefore(acceptedDate, currentPeriodEnd) && incubatingDuring(row, dateRange?.[0]?.toDate())
         })
-    }, [participants, currentPeriodEnd])
+    }, [participants, currentPeriodEnd, dateRange])
 
     const previousCumulativeParticipants = useMemo(() => {
         if (!previousPeriodEnd) return []
 
         return participants.filter(row => {
             const acceptedDate = getParticipantAcceptedDate(row)
-            return isOnOrBefore(acceptedDate, previousPeriodEnd)
+            return isOnOrBefore(acceptedDate, previousPeriodEnd) && incubatingDuring(row, previousDateRange?.[0]?.toDate())
         })
-    }, [participants, previousPeriodEnd])
+    }, [participants, previousPeriodEnd, previousDateRange])
 
     const totalParticipants = cumulativeParticipants.length
     const previousTotalParticipants = previousCumulativeParticipants.length

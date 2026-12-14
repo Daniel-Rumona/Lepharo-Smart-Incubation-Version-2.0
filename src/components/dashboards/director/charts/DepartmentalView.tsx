@@ -19,6 +19,7 @@ import { useActiveProgramId } from '@/lib/useActiveProgramId'
 import { MotionCard } from '@/components/dashboards/metrics/Header'
 import { PageSkeleton } from '@/components/shared/PageSkeleton'
 import isBetween from 'dayjs/plugin/isBetween'
+import { incubatingDuring } from '@/lib/applicationPopulation'
 dayjs.extend(isBetween)
 
 
@@ -594,6 +595,8 @@ const DepartmentalView: React.FC<DepartmentalViewProps> = ({
         const neededByDept = new Map<string, Set<string>>() // participants needing that dept
         apps.forEach(a => {
             if (normalize(a.applicationStatus) !== 'accepted') return
+            // SMEs that exited before the range are left out; later exits still count.
+            if (!incubatingDuring(a, dateRange[0]?.toDate())) return
             const pid = String(a.participantId || '')
             const req = a?.interventions?.required
             if (!pid || !Array.isArray(req)) return
@@ -630,7 +633,7 @@ const DepartmentalView: React.FC<DepartmentalViewProps> = ({
         const needed = ids.map(d => neededByDept.get(d)?.size || 0)
         const confirmed = ids.map(d => confirmedByDept.get(d)?.size || 0)
         return { cats, needed, confirmed }
-    }, [assignedInRange, apps, departments, hasRole, nameOf])
+    }, [assignedInRange, apps, dateRange, departments, hasRole, nameOf])
 
     const paDPHasData =
         paDPModel.cats.length &&
@@ -658,6 +661,8 @@ const DepartmentalView: React.FC<DepartmentalViewProps> = ({
         const reqCount: Record<string, number> = {}
         apps.forEach(a => {
             if (normalize(a.applicationStatus) !== 'accepted') return
+            // SMEs that exited before the range are left out; later exits still count.
+            if (!incubatingDuring(a, dateRange[0]?.toDate())) return
             const req = a?.interventions?.required
             if (!Array.isArray(req)) return
             req.forEach(it => {
@@ -684,7 +689,7 @@ const DepartmentalView: React.FC<DepartmentalViewProps> = ({
             required: ids.map(c => reqCount[c] || 0),
             completed: ids.map(c => doneCount[c] || 0)
         }
-    }, [apps, assignedInRange, hasRole, nameOf])
+    }, [apps, assignedInRange, dateRange, hasRole, nameOf])
 
     const interventionsGapHasData =
         interventionsGap.required.some(v => v > 0) ||
