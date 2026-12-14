@@ -90,14 +90,22 @@ const ReceptionistDashboard: React.FC = () => {
 
             setError(null)
 
-            try {
-                const testResult = await inquiryService.getInquiries({ limit: 1 })
-                console.log(
-                    'ReceptionistDashboard: Firestore test successful, got',
-                    testResult.length,
-                    'results'
+            // The connectivity test and the dashboard read are independent, so
+            // they run side by side. The outcomes are still checked in the old
+            // order: a failed test shows the same message as before, and the
+            // dashboard result is used only when the test passed.
+            const [testOutcome, dataOutcome] = await Promise.allSettled([
+                // One document, not the whole collection: this only proves access.
+                inquiryService.pingInquiries(),
+                inquiryService.getReceptionistDashboard(
+                    assignedBranch,
+                    user.uid,
+                    isAllPrograms ? undefined : activeProgramId
                 )
-            } catch (testError) {
+            ])
+
+            if (testOutcome.status === 'rejected') {
+                const testError = testOutcome.reason
                 console.error(
                     'ReceptionistDashboard: Firestore test failed:',
                     testError
@@ -107,12 +115,14 @@ const ReceptionistDashboard: React.FC = () => {
                     }`
                 )
             }
-
-            const data = await inquiryService.getReceptionistDashboard(
-                assignedBranch,
-                user.uid,
-                isAllPrograms ? undefined : activeProgramId
+            console.log(
+                'ReceptionistDashboard: Firestore test successful, got',
+                testOutcome.value,
+                'results'
             )
+
+            if (dataOutcome.status === 'rejected') throw dataOutcome.reason
+            const data = dataOutcome.value
 
             setDashboardData(data)
         } catch (err) {

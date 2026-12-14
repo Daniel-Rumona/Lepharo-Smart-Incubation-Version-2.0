@@ -16,7 +16,7 @@ import {
     message,
     theme
 } from 'antd'
-import { BellOutlined, CheckCircleOutlined, QuestionCircleOutlined } from '@ant-design/icons'
+import { BellOutlined, CheckCircleOutlined, LoadingOutlined, QuestionCircleOutlined } from '@ant-design/icons'
 import { Helmet } from 'react-helmet'
 import { db } from '@/firebase'
 import { sendNotification } from '@/utils/sendNotification'
@@ -24,13 +24,12 @@ import {
     Timestamp,
     arrayUnion,
     collection,
-    getDoc,
-    getDocs,
     doc,
     where,
     query,
     updateDoc
 } from 'firebase/firestore'
+import { readDoc, readDocs, type ReadSource } from '@/lib/cachedThenFresh'
 import dayjs from 'dayjs'
 import Highcharts from 'highcharts'
 import HighchartsReact from 'highcharts-react-official'
@@ -244,6 +243,169 @@ const withTimeout = <T,>(promise: Promise<T>, ms: number, label: string): Promis
     return Promise.race([promise, timeout]).finally(() => clearTimeout(timer)) as Promise<T>
 }
 
+type OperationsDashboardData = {
+    assigned: AssignedIntervention[]
+    deptMap: Record<string, string>
+    interventionDeptIds: Set<string>
+    monthlyMovSubmissions: SubmissionRecord[]
+    programBranchMap: Record<string, BranchReference>
+    totalRequired: number
+    appMap: Record<string, BranchReference & { programId: string }>
+    branchMap: Record<string, string>
+    /** Server pass only: fetchAppointments is a service call, not a cacheable read. */
+    appointments?: any[]
+}
+
+const EMPTY_OPERATIONS_DASHBOARD_DATA: OperationsDashboardData = {
+    assigned: [],
+    deptMap: {},
+    interventionDeptIds: new Set(),
+    monthlyMovSubmissions: [],
+    programBranchMap: {},
+    totalRequired: 0,
+    appMap: {},
+    branchMap: {}
+}
+
+/**
+ * The dashboard's core datasets, read from the device cache or the server
+ * (src/lib/cachedThenFresh.ts). Same queries and same processing either way.
+ * No writes or notifications here: the cache pass must stay read-only.
+ */
+const loadOperationsDashboardData = async (
+    activeProgramId: string | undefined,
+    source: ReadSource
+): Promise<OperationsDashboardData> => {
+    const ivQuery = query(
+        collection(db, 'assignedInterventions'),
+        ...(activeProgramId && activeProgramId !== 'all'
+            ? [where('programId', '==', activeProgramId)]
+            : [])
+    )
+
+    const movQuery = query(
+        collection(db, 'consolidatedMOVs'),
+        ...(activeProgramId && activeProgramId !== 'all'
+            ? [where('programId', '==', activeProgramId)]
+            : [])
+    )
+
+    const appQuery = query(
+        collection(db, 'applications'),
+        where('applicationStatus', '==', 'accepted'),
+        ...(activeProgramId && activeProgramId !== 'all'
+            ? [where('programId', '==', activeProgramId)]
+            : [])
+    )
+
+    const programsFetch = activeProgramId && activeProgramId !== 'all'
+        ? readDoc(doc(db, 'programs', activeProgramId), source).then(snap => [snap])
+        : readDocs(collection(db, 'programs'), source, { emptyIsMiss: true }).then(snap => snap.docs)
+
+    // These reads are independent of each other, so they run
+    // concurrently instead of waiting on one another in sequence.
+    // An empty cached result for the interventions or departments means
+    // the cache has nothing to show, so the cache pass gives up on it.
+    const [ivSnap, depSnap, movSnap, programDocs, appSnap, brSnap, appointmentRows] =
+        await Promise.all([
+            readDocs(ivQuery, source, { emptyIsMiss: true }),
+            readDocs(collection(db, 'departments'), source, { emptyIsMiss: true }),
+            readDocs(movQuery, source),
+            programsFetch,
+            readDocs(appQuery, source),
+            readDocs(collection(db, 'branches'), source),
+            source === 'server'
+                ? fetchAppointments({ programId: activeProgramId })
+                : Promise.resolve(undefined)
+        ])
+
+    const ivs: AssignedIntervention[] = ivSnap.docs.map(d => ({
+        id: d.id,
+        ...(d.data() as any)
+    }))
+
+    const depNameMap: Record<string, string> = {}
+    const nextInterventionDeptIds = new Set<string>()
+    depSnap.docs.forEach(d => {
+        const data = d.data() as DepartmentDoc
+        depNameMap[d.id] = data.name || data.departmentName || 'Unspecified'
+        if (data.interventionsDepartment === true) {
+            nextInterventionDeptIds.add(d.id)
+        }
+    })
+
+    const submittedPacks = movSnap.docs
+        .map(d => ({
+            id: d.id,
+            ...(d.data() as any)
+        }))
+        .filter(pack =>
+            Array.isArray((pack as any).approvals) &&
+            (pack as any).approvals.some(
+                (approval: any) =>
+                    String(approval?.step || '').toLowerCase() === 'hod_submission'
+            )
+        )
+
+    const nextProgramBranchMap: Record<string, BranchReference> = {}
+    programDocs.forEach(programDoc => {
+        if (!programDoc.exists()) return
+        const branch = getProgramBranchReference(programDoc.data() as ProgramDoc)
+        if (branch.id || branch.name) nextProgramBranchMap[programDoc.id] = branch
+    })
+
+    const requiredCount = appSnap.docs.reduce((total, snapshot) => {
+        const data = snapshot.data() as any
+        return total + (Array.isArray(data?.interventions?.required)
+            ? data.interventions.required.length
+            : 0)
+    }, 0)
+    const participantBranchMap: Record<
+        string,
+        BranchReference & { programId: string }
+    > = {}
+    appSnap.docs.forEach(d => {
+        const a = d.data() as ApplicationDoc
+        const participantId = getParticipantId(a)
+        const branch = getBranchReference(a)
+        const applicationProgramBranch = a.programId
+            ? nextProgramBranchMap[a.programId]
+            : undefined
+        const resolvedBranch = branch.id || branch.name
+            ? branch
+            : applicationProgramBranch
+        if (!resolvedBranch?.id && !resolvedBranch?.name) return
+
+        const reference = {
+            id: resolvedBranch.id,
+            name: resolvedBranch.name,
+            programId: String(a.programId || '').trim()
+        }
+        // Some legacy assignments reference the application document
+        // while current assignments reference the participant document.
+        participantBranchMap[d.id] = reference
+        if (participantId) participantBranchMap[participantId] = reference
+    })
+
+    const branchNameMap: Record<string, string> = {}
+    brSnap.docs.forEach(d => {
+        const b = d.data() as BranchDoc
+        branchNameMap[d.id] = b.name || b.branchName || 'Unknown Branch'
+    })
+
+    return {
+        assigned: ivs,
+        deptMap: depNameMap,
+        interventionDeptIds: nextInterventionDeptIds,
+        monthlyMovSubmissions: submittedPacks,
+        programBranchMap: nextProgramBranchMap,
+        totalRequired: requiredCount,
+        appMap: participantBranchMap,
+        branchMap: branchNameMap,
+        appointments: appointmentRows
+    }
+}
+
 export const OperationsDashboard: React.FC = () => {
     const { activeProgramId } = useActiveProgramId()
     const { range: dateRange, label: periodLabel, withinRange } = useDashboardDateRange()
@@ -252,6 +414,8 @@ export const OperationsDashboard: React.FC = () => {
 
     /* ----------------------------- state ---------------------------- */
     const [loading, setLoading] = useState(true)
+    // True while saved (cached) figures are on screen and the server read is running.
+    const [refreshing, setRefreshing] = useState(false)
     const [loadError, setLoadError] = useState<string | null>(null)
     const [reloadToken, setReloadToken] = useState(0)
     const [assigned, setAssigned] = useState<AssignedIntervention[]>([])
@@ -280,160 +444,81 @@ export const OperationsDashboard: React.FC = () => {
     const [appointmentDetailsVisible, setAppointmentDetailsVisible] = useState(false)
 
 
+    const applyDashboardData = (data: OperationsDashboardData) => {
+        setAssigned(data.assigned)
+        setDeptMap(data.deptMap)
+        setInterventionDeptIds(data.interventionDeptIds)
+        setMonthlyMovSubmissions(data.monthlyMovSubmissions)
+        setProgramBranchMap(data.programBranchMap)
+        setTotalRequired(data.totalRequired)
+        setAppMap(data.appMap)
+        setBranchMap(data.branchMap)
+        // Only the server pass reads appointments; the cache pass leaves them be.
+        if (data.appointments) setAppointments(data.appointments)
+    }
+
     /* ---------------------- fetch core datasets --------------------- */
     useEffect(() => {
-        const run = async () => {
-            setLoading(true)
-            setLoadError(null)
+        // Show saved data first, then refresh (src/lib/cachedThenFresh.ts). The
+        // cache pass and the server pass start together; the cache pass renders
+        // only if it finishes first, and whatever the server returns replaces it.
+        let cancelled = false
+        let serverSettled = false
+        let shownFromCache = false
 
+        setLoading(true)
+        setLoadError(null)
+        setRefreshing(false)
+
+        loadOperationsDashboardData(activeProgramId, 'cache')
+            .then(data => {
+                if (cancelled || serverSettled) return
+                shownFromCache = true
+                applyDashboardData(data)
+                setLoading(false)
+                setRefreshing(true)
+            })
+            .catch(() => {
+                // Nothing usable on the device: wait for the server, as before.
+            })
+
+        const run = async () => {
             let lastError: unknown = null
 
             for (let attempt = 1; attempt <= DATA_FETCH_MAX_ATTEMPTS; attempt++) {
-            try {
-                const ivQuery = query(
-                    collection(db, 'assignedInterventions'),
-                    ...(activeProgramId && activeProgramId !== 'all'
-                        ? [where('programId', '==', activeProgramId)]
-                        : [])
-                )
-
-                const movQuery = query(
-                    collection(db, 'consolidatedMOVs'),
-                    ...(activeProgramId && activeProgramId !== 'all'
-                        ? [where('programId', '==', activeProgramId)]
-                        : [])
-                )
-
-                const appQuery = query(
-                    collection(db, 'applications'),
-                    where('applicationStatus', '==', 'accepted'),
-                    ...(activeProgramId && activeProgramId !== 'all'
-                        ? [where('programId', '==', activeProgramId)]
-                        : [])
-                )
-
-                const programsFetch = activeProgramId && activeProgramId !== 'all'
-                    ? getDoc(doc(db, 'programs', activeProgramId)).then(snap => [snap])
-                    : getDocs(collection(db, 'programs')).then(snap => snap.docs)
-
-                // These reads are independent of each other, so they run
-                // concurrently instead of waiting on one another in sequence.
-                // Bounded by a timeout so a stalled query can't leave the
-                // dashboard on its loading skeleton indefinitely.
-                const [ivSnap, depSnap, movSnap, programDocs, appSnap, brSnap, appointmentRows] =
-                    await withTimeout(
-                        Promise.all([
-                            getDocs(ivQuery),
-                            getDocs(collection(db, 'departments')),
-                            getDocs(movQuery),
-                            programsFetch,
-                            getDocs(appQuery),
-                            getDocs(collection(db, 'branches')),
-                            fetchAppointments({ programId: activeProgramId })
-                        ]),
+                try {
+                    // Bounded by a timeout so a stalled query can't leave the
+                    // dashboard on its loading skeleton indefinitely.
+                    const data = await withTimeout(
+                        loadOperationsDashboardData(activeProgramId, 'server'),
                         DATA_FETCH_TIMEOUT_MS,
                         'Dashboard data'
                     )
-
-                const ivs: AssignedIntervention[] = ivSnap.docs.map(d => ({
-                    id: d.id,
-                    ...(d.data() as any)
-                }))
-                setAssigned(ivs)
-
-                const depNameMap: Record<string, string> = {}
-                const nextInterventionDeptIds = new Set<string>()
-                depSnap.docs.forEach(d => {
-                    const data = d.data() as DepartmentDoc
-                    depNameMap[d.id] = data.name || data.departmentName || 'Unspecified'
-                    if (data.interventionsDepartment === true) {
-                        nextInterventionDeptIds.add(d.id)
-                    }
-                })
-                setDeptMap(depNameMap)
-                setInterventionDeptIds(nextInterventionDeptIds)
-
-                const submittedPacks = movSnap.docs
-                    .map(d => ({
-                        id: d.id,
-                        ...(d.data() as any)
-                    }))
-                    .filter(pack =>
-                        Array.isArray((pack as any).approvals) &&
-                        (pack as any).approvals.some(
-                            (approval: any) =>
-                                String(approval?.step || '').toLowerCase() === 'hod_submission'
-                        )
+                    if (cancelled) return
+                    serverSettled = true
+                    applyDashboardData(data)
+                    lastError = null
+                    break
+                } catch (e) {
+                    if (cancelled) return
+                    lastError = e
+                    console.error(
+                        `Error loading dashboard datasets (attempt ${attempt}/${DATA_FETCH_MAX_ATTEMPTS}):`,
+                        e
                     )
-
-                setMonthlyMovSubmissions(submittedPacks)
-
-                const nextProgramBranchMap: Record<string, BranchReference> = {}
-                programDocs.forEach(programDoc => {
-                    if (!programDoc.exists()) return
-                    const branch = getProgramBranchReference(programDoc.data() as ProgramDoc)
-                    if (branch.id || branch.name) nextProgramBranchMap[programDoc.id] = branch
-                })
-                setProgramBranchMap(nextProgramBranchMap)
-
-                const requiredCount = appSnap.docs.reduce((total, snapshot) => {
-                    const data = snapshot.data() as any
-                    return total + (Array.isArray(data?.interventions?.required)
-                        ? data.interventions.required.length
-                        : 0)
-                }, 0)
-                setTotalRequired(requiredCount)
-                const participantBranchMap: Record<
-                    string,
-                    BranchReference & { programId: string }
-                > = {}
-                appSnap.docs.forEach(d => {
-                    const a = d.data() as ApplicationDoc
-                    const participantId = getParticipantId(a)
-                    const branch = getBranchReference(a)
-                    const applicationProgramBranch = a.programId
-                        ? nextProgramBranchMap[a.programId]
-                        : undefined
-                    const resolvedBranch = branch.id || branch.name
-                        ? branch
-                        : applicationProgramBranch
-                    if (!resolvedBranch?.id && !resolvedBranch?.name) return
-
-                    const reference = {
-                        id: resolvedBranch.id,
-                        name: resolvedBranch.name,
-                        programId: String(a.programId || '').trim()
+                    if (attempt < DATA_FETCH_MAX_ATTEMPTS) {
+                        await delay(DATA_FETCH_RETRY_DELAY_MS)
+                        if (cancelled) return
                     }
-                    // Some legacy assignments reference the application document
-                    // while current assignments reference the participant document.
-                    participantBranchMap[d.id] = reference
-                    if (participantId) participantBranchMap[participantId] = reference
-                })
-                setAppMap(participantBranchMap)
-
-                const branchNameMap: Record<string, string> = {}
-                brSnap.docs.forEach(d => {
-                    const b = d.data() as BranchDoc
-                    branchNameMap[d.id] = b.name || b.branchName || 'Unknown Branch'
-                })
-                setBranchMap(branchNameMap)
-
-                setAppointments(appointmentRows)
-                lastError = null
-                break
-            } catch (e) {
-                lastError = e
-                console.error(
-                    `Error loading dashboard datasets (attempt ${attempt}/${DATA_FETCH_MAX_ATTEMPTS}):`,
-                    e
-                )
-                if (attempt < DATA_FETCH_MAX_ATTEMPTS) {
-                    await delay(DATA_FETCH_RETRY_DELAY_MS)
                 }
             }
-            }
+
+            serverSettled = true
 
             if (lastError) {
+                // Cached figures can be incomplete and were only fit to show
+                // while the server confirmed them. It didn't, so clear them.
+                if (shownFromCache) applyDashboardData(EMPTY_OPERATIONS_DASHBOARD_DATA)
                 setAppointments([])
                 setMonthlyMovSubmissions([])
                 setLoadError(
@@ -444,9 +529,14 @@ export const OperationsDashboard: React.FC = () => {
             }
 
             setLoading(false)
+            setRefreshing(false)
         }
 
         run()
+
+        return () => {
+            cancelled = true
+        }
     }, [activeProgramId, reloadToken])
 
     useEffect(() => {
@@ -943,7 +1033,17 @@ export const OperationsDashboard: React.FC = () => {
                     <div style={{ marginBottom: 16 }}>
                         <MotionCard
                             title='Intervention progress health'
-                            extra={<Text type='secondary'>{periodLabel}</Text>}
+                            extra={
+                                <Space size={10}>
+                                    {refreshing && (
+                                        <Text type='secondary' style={{ fontSize: 12 }} role='status'>
+                                            <LoadingOutlined style={{ marginRight: 6 }} />
+                                            Updating…
+                                        </Text>
+                                    )}
+                                    <Text type='secondary'>{periodLabel}</Text>
+                                </Space>
+                            }
                         >
                             {loading ? (
                                 <Row gutter={16} align='middle'>

@@ -16,8 +16,7 @@ import {
     normalizeAcceptanceStatus,
     normalizeAssigneeCompletionStatus,
     normalizeAssignmentStatus,
-    normalizeParticipantCompletionStatus,
-    resolveAssignmentLifecycle
+    normalizeParticipantCompletionStatus
 } from '@/services/assignmentLifecycleService'
 
 export const ASSIGNED_INTERVENTIONS_COLLECTION = 'assignedInterventions'
@@ -25,43 +24,19 @@ export const ASSIGNED_INTERVENTION_SCHEMA_VERSION = 3
 
 export type AssignedInterventionView = Assignment & Record<string, any>
 
-export function getAssignedInterventionLifecycle(data: Record<string, any>) {
-    const lifecycle = resolveAssignmentLifecycle(data)
-    if (lifecycle.key === 'completed') return 'completed' as const
-    if (lifecycle.key === 'cancelled') return 'cancelled' as const
-    if (lifecycle.key === 'needs-reassignment') return 'needs-reassignment' as const
-    if (lifecycle.isDeclined) return 'declined' as const
-    return 'in-progress' as const
-}
+// Counting rules live with the shared lifecycle so the programme summary (Cloud
+// Functions) and every dashboard count assignments the same way.
+import {
+    assignedInterventionIdentityKey,
+    dedupeAssignedInterventionViews,
+    getAssignedInterventionLifecycle
+} from '@twin/assignmentCounting'
+export { assignedInterventionIdentityKey, dedupeAssignedInterventionViews, getAssignedInterventionLifecycle }
 
 /** True only when the SME/participant has confirmed completion. */
 export function hasSmeConfirmedCompletion(data: Record<string, any>) {
     return normalizeParticipantCompletionStatus(data.participantCompletionStatus) === 'confirmed' ||
         Boolean(data.participantConfirmedAt)
-}
-
-export function assignedInterventionIdentityKey(data: Record<string, any>) {
-    const participantId = clean(data.participantId)
-    const interventionId = clean(data.interventionId)
-    if (!participantId || !interventionId) return ''
-    const subInterventionId = clean(data.subInterventionId) || 'nosub'
-    const cycleKey = clean(data.cycleKey) || assignmentMonth(data.createdAt) || 'missing-cycle'
-    return [participantId, interventionId, subInterventionId, cycleKey].join('|')
-}
-
-export function dedupeAssignedInterventionViews<T extends Record<string, any>>(rows: T[]): T[] {
-    const byIdentity = new Map<string, T>()
-    const withoutIdentity: T[] = []
-    for (const row of rows) {
-        const key = assignedInterventionIdentityKey(row)
-        if (!key) {
-            withoutIdentity.push(row)
-            continue
-        }
-        const current = byIdentity.get(key)
-        if (!current || assignmentRank(row) > assignmentRank(current)) byIdentity.set(key, row)
-    }
-    return [...byIdentity.values(), ...withoutIdentity]
 }
 
 export interface AssignedInterventionFilters {
@@ -318,23 +293,3 @@ function stripUndefined<T extends Record<string, any>>(value: T): T {
     return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T
 }
 
-function assignmentRank(data: Record<string, any>) {
-    const lifecycle = getAssignedInterventionLifecycle(data)
-    const lifecycleRank = {
-        completed: 5,
-        'in-progress': 4,
-        'awaiting-assignee': 3,
-        declined: 2,
-        'needs-reassignment': 1,
-        cancelled: 0
-    }[lifecycle]
-    const timestamp = data.updatedAt?.toMillis?.() || data.updatedAt?.toDate?.()?.getTime?.() ||
-        data.createdAt?.toMillis?.() || data.createdAt?.toDate?.()?.getTime?.() || 0
-    return lifecycleRank * 10 ** 15 + Number(timestamp || 0)
-}
-
-function assignmentMonth(value: any) {
-    const date = value?.toDate?.() || (value instanceof Date ? value : null)
-    if (!date || Number.isNaN(date.getTime())) return ''
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
-}
