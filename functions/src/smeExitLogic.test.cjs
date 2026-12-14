@@ -57,3 +57,27 @@ test('exit reasons name the QMS form', () => {
     assert.equal(logic.exitReasonText('voluntary'), 'Voluntary exit (LEP QMS 112 F)')
     assert.equal(logic.exitReasonText('non_responsive', 'death_of_director'), 'Automatic exit: Death of the Director (LEP QMS 160 F)')
 })
+
+test('population rules keep exits in history and out of current figures', () => {
+    const statusFile = join(__dirname, 'smeIncubationLogic.ts')
+    const statusMod = new Module(statusFile, module)
+    statusMod._compile(ts.transpileModule(readFileSync(statusFile, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText, statusFile)
+    const popFile = join(__dirname, 'smePopulationLogic.ts')
+    const pop = new Module(popFile, module)
+    pop.require = dep => { if (dep === './smeIncubationLogic') return statusMod.exports; throw new Error(dep) }
+    pop._compile(ts.transpileModule(readFileSync(popFile, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText, popFile)
+    const p = pop.exports
+    const exited = { incubationStatus: 'Exited', exitedAt: '2026-06-15T00:00:00Z' }
+    const active = { incubationStatus: 'Potential Exit' }
+    assert.equal(p.isCurrentSme(active), true)
+    assert.equal(p.isCurrentSme(exited), false)
+    assert.equal(p.incubatingDuring(exited, '2026-06-01'), true)
+    assert.equal(p.incubatingDuring(exited, '2026-07-01'), false)
+    assert.equal(p.incubatingDuring(exited, null), true)
+    assert.equal(p.incubatingDuring({ incubationStatus: 'exited' }, '2020-01-01'), false)
+    assert.equal(p.incubatingDuring({ incubationStatus: 'Exited', incubationStatusChangedAt: '2026-08-01' }, '2026-07-01'), true)
+    assert.equal(p.exitedBetween(exited, '2026-06-01', '2026-06-30'), true)
+    assert.equal(p.exitedBetween(exited, '2026-07-01', null), false)
+    assert.equal(p.participantExited({ exitedProgramIds: ['p1'] }, 'p1'), true)
+    assert.equal(p.participantExited({ exitedProgramIds: ['p1'] }, 'p2'), false)
+})

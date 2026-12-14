@@ -1237,10 +1237,10 @@ service cloud.firestore {
       // its login and only the server sets it (linkMySmeAccount).
       allow create: if request.auth != null &&
         request.resource.data.get('createdByUid', '') == request.auth.uid &&
-        !request.resource.data.keys().hasAny(['uid', 'incubationStatus']) &&
+        !request.resource.data.keys().hasAny(['uid', 'incubationStatus', 'exitedProgramIds', 'lastExitedAt']) &&
         hasProfile() && myRole() == 'incubatee' && currentUser().get('participantId', '') == '';
       allow update: if isMyParticipant(resource.data) &&
-        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['uid', 'createdByUid', 'incubationStatus']);
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['uid', 'createdByUid', 'incubationStatus', 'exitedProgramIds', 'lastExitedAt']);
     }
 
     match /applications/{applicationId} {

@@ -383,6 +383,11 @@ export const signSmeExit = onCall({ region: 'us-central1', cors: CALLABLE_CORS }
   const exitCase = { id: ref.id, ...done.fresh };
   if (done.status === 'exited') {
     if (exitCase.participantId) {
+      // For code that only has the participant (smePopulationLogic.participantExited).
+      await db.collection('participants').doc(exitCase.participantId).set({
+        exitedProgramIds: admin.firestore.FieldValue.arrayUnion(clean(exitCase.programId) || 'unknown'),
+        lastExitedAt: new Date(),
+      }, { merge: true }).catch(error => logger.error('sme_exit.participant_mark_failed', { caseId: ref.id, error: String(error) }));
       const users = await db.collection('users').where('participantId', '==', exitCase.participantId).get();
       const batch = db.batch();
       users.docs.forEach(user => batch.update(user.ref, { incubationExited: true }));

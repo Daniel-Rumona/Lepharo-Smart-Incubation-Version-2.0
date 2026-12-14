@@ -13,3 +13,18 @@ export const applicationDecisionStatus = (app: any): string => {
 
 export const isAcceptedApplication = (app: any): boolean =>
     applicationDecisionStatus(app) === 'accepted'
+
+/** Exit-aware population rules; see functions/src/smePopulationLogic.ts. */
+import { isExitedApplication as exitedApp } from '../../functions/src/smePopulationLogic'
+export {
+    exitedAtTime,
+    exitedBetween,
+    incubatingDuring,
+    isCurrentSme,
+    isExitedApplication,
+    participantExited
+} from '../../functions/src/smePopulationLogic'
+
+/** Accepted and not exited: the SMEs in the programme today. */
+export const isCurrentIncubatee = (app: any): boolean =>
+    isAcceptedApplication(app) && !exitedApp(app)
