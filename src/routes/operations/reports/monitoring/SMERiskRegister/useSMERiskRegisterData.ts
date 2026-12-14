@@ -7,6 +7,7 @@ import { useFullIdentity } from '@/hooks/useFullIdentity'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
 import { canViewControlReportData } from '@/utils/reportVisibility'
 import { useDepartmentRoles } from '@/services/departmentRoles'
+import { isCurrentSme } from '@/lib/applicationPopulation'
 
 import {
     buildRow,
@@ -187,7 +188,7 @@ export function useSMERiskRegisterData(programIdProp?: string) {
                     getDocs(collection(db, 'programs')).catch(() => null),
                     Promise.all(
                         applicationsSnap.docs
-                            .filter((d) => normalizeLower(d.data()?.applicationStatus) === 'accepted')
+                            .filter((d) => normalizeLower(d.data()?.applicationStatus) === 'accepted' && isCurrentSme(d.data()))
                             .map(async (d) => {
                                 const uploads = await getDocs(collection(db, 'applications', d.id, 'complianceDocuments'))
                                     .then((snap) => snap.docs.map((item) => ({ id: item.id, ...item.data() }) as AnyDoc))
@@ -316,7 +317,8 @@ export function useSMERiskRegisterData(programIdProp?: string) {
             undefined
 
         const builtRows = applications
-            .filter((app) => normalizeLower(app.applicationStatus) === 'accepted')
+            // A current list: exited SMEs (smeExit.ts) are kept elsewhere, not risk-rated.
+            .filter((app) => normalizeLower(app.applicationStatus) === 'accepted' && isCurrentSme(app))
             .map((application) => {
                 const participantId = getParticipantId(application)
                 const linkedParticipant =

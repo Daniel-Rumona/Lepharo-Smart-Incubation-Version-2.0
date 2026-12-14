@@ -25,6 +25,7 @@ import {
     FilterOutlined,
     FullscreenOutlined,
     FundProjectionScreenOutlined,
+    LogoutOutlined,
     PieChartOutlined,
     TeamOutlined,
     UserAddOutlined,
@@ -62,6 +63,7 @@ import {
 } from "@/components/reports/reportChartTheme";
 import InterventionsDeptDrilldownChart from "../monitoring/DepartmentInterventionsDrilldown";
 import { filterReportRecords } from "@/utils/reportVisibility";
+import { exitedBetween } from "@/lib/applicationPopulation";
 import { useColorMode } from "@/contexts/ThemeContext";
 dayjs.extend(isoWeek);
 dayjs.extend(quarterOfYear);
@@ -495,6 +497,12 @@ const ROMSegmentedReportsPage: React.FC = () => {
             return dayjs(createdDate).isBetween(dateFrom, dateTo, "day", "[]");
         });
     }, [applications, dateFrom, dateTo]);
+
+    // SMEs that exited (smeExit.ts) in the window, whenever they applied.
+    const exitedInPeriod = useMemo(
+        () => applications.filter((app) => exitedBetween(app, dateFrom.toDate(), dateTo.toDate())),
+        [applications, dateFrom, dateTo]
+    );
 
     const acceptedApplications = useMemo(
         () =>
@@ -1551,7 +1559,7 @@ const ROMSegmentedReportsPage: React.FC = () => {
     const renderRecruitment = () => (
         <>
             <Row gutter={[16, 16]}>
-                <Col xs={24} md={8}>
+                <Col xs={24} sm={12} md={6}>
                     <MetricTile
                         title="Applicants"
                         value={timeFilteredApplications.length}
@@ -1562,7 +1570,7 @@ const ROMSegmentedReportsPage: React.FC = () => {
                         tone='info'
                     />
                 </Col>
-                <Col xs={24} md={8}>
+                <Col xs={24} sm={12} md={6}>
                     <MetricTile
                         title="Accepted"
                         value={acceptedApplications.length}
@@ -1578,7 +1586,7 @@ const ROMSegmentedReportsPage: React.FC = () => {
                         tone='success'
                     />
                 </Col>
-                <Col xs={24} md={8}>
+                <Col xs={24} sm={12} md={6}>
                     <MetricTile
                         title="Pending Review"
                         value={
@@ -1589,6 +1597,15 @@ const ROMSegmentedReportsPage: React.FC = () => {
                         subtitle="Submitted or pending applications"
                         icon={<ClockCircleOutlined />}
                         tone='warning'
+                    />
+                </Col>
+                <Col xs={24} sm={12} md={6}>
+                    <MetricTile
+                        title="Exited"
+                        value={exitedInPeriod.length}
+                        subtitle="SMEs that exited in this window"
+                        icon={<LogoutOutlined />}
+                        tone='danger'
                     />
                 </Col>
             </Row>

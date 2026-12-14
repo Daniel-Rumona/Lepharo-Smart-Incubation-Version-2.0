@@ -34,6 +34,7 @@ import { useFullIdentity } from '@/hooks/useFullIdentity'
 import { MotionCard } from '@/components/dashboards/metrics/Header'
 import './incubateesInsights.css'
 import { isReportRecordVisible, loadReportVisibilityContext } from '@/utils/reportVisibility'
+import { incubatingDuring } from '@/lib/applicationPopulation'
 import {
     REPORT_CHART_COLORS,
     REPORT_CHART_PALETTE
@@ -80,6 +81,8 @@ type ApplicationDoc = {
     gapGroup?: GroupLetter
     group?: GroupLetter
     currentGroup?: GroupLetter
+    /** Exit fields (smeExit.ts), for incubatingDuring. */
+    exit?: { incubationStatus?: string; exitedAt?: any; incubationStatusChangedAt?: any }
 }
 type ParticipantDoc = {
     id: string
@@ -111,6 +114,7 @@ type IncubateeRow = {
     femaleOwnership?: number
     programId?: string
     createdAt?: Date
+    exit?: ApplicationDoc['exit']
 }
 
 type ProgramMeta = {
@@ -372,7 +376,8 @@ const IncubateesInsights: React.FC<Props> = ({
                             gapGroup: d.gapGroup,
                             group: d.group,
                             currentGroup: d.currentGroup,
-                            groupHistory: Array.isArray(d.groupHistory) ? d.groupHistory : []
+                            groupHistory: Array.isArray(d.groupHistory) ? d.groupHistory : [],
+                            exit: { incubationStatus: d.incubationStatus, exitedAt: d.exitedAt, incubationStatusChangedAt: d.incubationStatusChangedAt }
                         })
                     })
 
@@ -459,7 +464,8 @@ const IncubateesInsights: React.FC<Props> = ({
                             blackOwnership: p?.blackOwnership,
                             femaleOwnership: p?.femaleOwnership,
                             programId: a.programId,
-                            createdAt: a.createdAt
+                            createdAt: a.createdAt,
+                            exit: a.exit
                         }
                     })
                     if (!cancelled) {
@@ -496,7 +502,7 @@ const IncubateesInsights: React.FC<Props> = ({
     // the programme this month. Filtering on the application date alone hid
     // whole programmes whenever the period moved past their intake.
     const baseRows = useMemo(() => {
-        const [, end] = range
+        const [start, end] = range
 
         return rows.filter(r => {
             if (
@@ -506,6 +512,8 @@ const IncubateesInsights: React.FC<Props> = ({
             ) {
                 return false
             }
+            // An SME that exited before the period began is not in its portfolio.
+            if (!incubatingDuring(r.exit, start?.toDate())) return false
 
             if (!r.createdAt) return true
             return !dayjs(r.createdAt).isAfter(end, 'day')

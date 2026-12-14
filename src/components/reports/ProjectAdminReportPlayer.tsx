@@ -147,6 +147,7 @@ const ProjectAdminReportPlayer = ({ dark = true, open, preload = false, inline =
                         <div className='rp-cards' style={{ marginTop: 14 }}>
                             <StatCard value={smes.submittedInPeriod} label='Applications this period' color={BLUE} delay={0.15} active={open} />
                             <StatCard value={smes.acceptedInPeriod} label='Accepted this period' color={GREEN} delay={0.25} active={open} />
+                            {smes.exitedInPeriod > 0 && <StatCard value={smes.exitedInPeriod} label='Exited this period' color={BLUE} delay={0.3} active={open} />}
                         </div>
                         <div className='rp-card rp-rise' style={{ width: '100%', maxWidth: 900, marginTop: 14, padding: '10px 12px 2px', animationDelay: '.35s' }}>
                             <ApplicationsChart months={smes.months} dark={dark} />

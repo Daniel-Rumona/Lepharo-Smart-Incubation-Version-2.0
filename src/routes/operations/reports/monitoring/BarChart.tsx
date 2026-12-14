@@ -14,6 +14,7 @@ import {
 import { db } from "@/firebase";
 import { useFullIdentity } from "@/hooks/useFullIdentity";
 import { getCanonicalInterventionStatus } from "./interventionStatus";
+import { incubatingDuring } from "@/lib/applicationPopulation";
 
 type Props = {
     programId?: string;
@@ -65,6 +66,10 @@ export default function InterventionsByDepartmentChart({
         Array<{
             id: string;
             interventions?: { required?: Array<{ departmentId?: string }> };
+            /** Exit fields (smeExit.ts) for incubatingDuring. */
+            incubationStatus?: string;
+            exitedAt?: any;
+            incubationStatusChangedAt?: any;
         }>
     >([]);
     const [assigned, setAssigned] = useState<
@@ -117,6 +122,9 @@ export default function InterventionsByDepartmentChart({
                                 ? x.interventions.required
                                 : [],
                         },
+                        incubationStatus: x.incubationStatus,
+                        exitedAt: x.exitedAt,
+                        incubationStatusChangedAt: x.incubationStatusChangedAt,
                     };
                 });
 
@@ -153,6 +161,8 @@ export default function InterventionsByDepartmentChart({
 
         // Required: applications.interventions.required[].departmentId → departments.name
         for (const app of applications) {
+            // Work still required of an SME that exited before the period is not outstanding.
+            if (!incubatingDuring(app, dateFrom)) continue;
             const list = app.interventions?.required ?? [];
             for (const r of list) {
                 const key = keyFromDepartment(r.departmentId);

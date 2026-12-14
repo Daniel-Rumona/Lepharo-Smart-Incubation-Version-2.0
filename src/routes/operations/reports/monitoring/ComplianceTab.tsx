@@ -7,6 +7,7 @@ import { collection, getDocs, query, where } from "firebase/firestore";
 import { db } from "@/firebase";
 import { useFullIdentity } from "@/hooks/useFullIdentity";
 import { filterReportRecords, loadReportVisibilityContext } from "@/utils/reportVisibility";
+import { incubatingDuring } from "@/lib/applicationPopulation";
 import ComplianceSnapshot from "@/routes/projectadmin/reports/ComplianceSnapshot";
 import { buildComplianceModel } from "@/routes/projectadmin/reports/complianceModel";
 import { loadComplianceSource, type ComplianceSource } from "@/routes/projectadmin/reports/complianceData";
@@ -98,6 +99,8 @@ export default function ComplianceTab({ programId, dateFrom, dateTo }: Props) {
         () =>
             apps.filter(a => {
                 const submitted = toDate(a.submittedAt);
+                // An SME that exited before the period began is left out (smeExit.ts).
+                if (!incubatingDuring(a, dateFrom)) return false;
                 return !dateFrom || !dateTo || (!!submitted && submitted >= dateFrom && submitted <= dateTo);
             }),
         [apps, dateFrom, dateTo]

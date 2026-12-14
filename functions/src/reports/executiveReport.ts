@@ -6,6 +6,7 @@ import {
   BranchOperatingHours, clean, dateLabel, daysOfMonth, dayStatus, DayStatus, defaultOperatingHours, effectiveLeaseStatus, FacilityWorkshop,
   formatRole, getDayHours, leaseDuration, monthBounds, monthLabel, resolveInquiryChannel, sastDateKey, sortWorkshops, WORKSHOPS,
 } from "./lib";
+import { incubatingDuring } from "../smePopulationLogic";
 
 /**
  * The centre's Monthly Executive & Operations Report: a server port of the web app's
@@ -101,10 +102,11 @@ export async function loadExecutiveData(requester: Requester, month: string) {
     .sort((a, b) => a.name.localeCompare(b.name));
   const staff = [presenter, ...team];
 
-  // Accepted SMMEs of this centre.
+  // Accepted SMMEs of this centre in the month: one that exited before it began is left out.
   const apps = rows(appsSnap).filter((app) =>
-    [app.branchId, app.assignedBranch, app.branch?.id].includes(branchId) ||
-    (!!app.branchName && clean(app.branchName).toLowerCase() === branchName.toLowerCase()));
+    ([app.branchId, app.assignedBranch, app.branch?.id].includes(branchId) ||
+    (!!app.branchName && clean(app.branchName).toLowerCase() === branchName.toLowerCase())) &&
+    incubatingDuring(app, start));
 
   const inquiries = rows(inquiriesSnap).filter((item) => {
     const at = instant(item.submittedAt || item.createdAt);
