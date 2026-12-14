@@ -179,6 +179,8 @@ const SMEOverview: React.FC = () => {
         if (!linkedSme || !rows.length) return
         const row = rows.find(r => String(r.participantId) === linkedSme || r.appId === linkedSme)
         if (row) {
+            // An exited SME is outside the default "Current" view.
+            if (row.incubationStatus === 'Exited') patchFilters({ incubationStatus: 'all' })
             setSelectedAppId(row.appId)
             if (isPhone) setDetailOpen(true)
         }
@@ -321,7 +323,7 @@ const SMEOverview: React.FC = () => {
                                 { label: <span data-guide='sme-interventions-tab'>Interventions</span>, value: 'interventions', icon: <ThunderboltOutlined /> },
                                 { label: <span data-guide='sme-compliance-tab'>Compliance</span>, value: 'compliance', icon: <FileProtectOutlined /> },
                                 { label: 'Readiness', value: 'readiness', icon: <RocketOutlined /> },
-                                { label: 'Access', value: 'access', icon: <LockOutlined /> }
+                                { label: 'Access & exit', value: 'access', icon: <LockOutlined /> }
                             ]}
                         />
                         <div className='ws-detail-pane'>
@@ -378,6 +380,7 @@ const SMEOverview: React.FC = () => {
                                         viewerDepartmentId={viewerDepartmentId}
                                         viewerIsRom={viewerDepartmentRole === 'rom'}
                                         viewerIsAdmin={['system_admin', 'superadmin', 'admin'].includes(String(user?.role))}
+                                        viewerIsCoordinator={viewerIsCenterCoordinator}
                                         onChanged={loadSMEs}
                                     />
                                 </div>}

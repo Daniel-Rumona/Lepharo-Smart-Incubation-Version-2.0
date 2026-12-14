@@ -11,27 +11,33 @@ import { useDepartmentRoles } from '@/services/departmentRoles'
  * SME's workspace. The functions copy the SME's active freezes onto its users
  * record; Firestore rules enforce them, this only explains them.
  *
+ *  - exited (smeExit.ts): a read-only login, so the SME keeps its documents
+ *    and history but every other page explains the exit;
  *  - all services frozen: every page except the ones below shows a hold notice;
  *  - some departments frozen: a notice names them above every page.
  */
 
 /** Pages an SME whose services are all frozen can still open. */
+/** Pages an exited SME can still open: its documents and history. */
+const EXITED_OPEN = ['/incubatee/documents', '/incubatee/profile', '/incubatee/sme/inquiries', '/incubatee/whatsapp-consent']
+
 const STILL_OPEN = ['/incubatee/surveys', '/incubatee/documents', '/incubatee/profile', '/incubatee/sme', '/incubatee/whatsapp-consent']
 
 export const useServiceFreezes = (uid?: string | null) => {
-    const [state, setState] = useState<{ all: boolean; departmentIds: string[] }>({ all: false, departmentIds: [] })
+    const [state, setState] = useState<{ all: boolean; exited: boolean; departmentIds: string[] }>({ all: false, exited: false, departmentIds: [] })
     useEffect(() => {
-        if (!uid) { setState({ all: false, departmentIds: [] }); return }
+        if (!uid) { setState({ all: false, exited: false, departmentIds: [] }); return }
         return onSnapshot(
             doc(db, 'users', uid),
             snap => {
                 const data = snap.data() || {}
                 setState({
-                    all: data.servicesFrozenAll === true,
+                    all: data.servicesFrozenAll === true || data.incubationExited === true,
+                    exited: data.incubationExited === true,
                     departmentIds: Array.isArray(data.servicesFrozenDepartmentIds) ? data.servicesFrozenDepartmentIds.map(String) : []
                 })
             },
-            () => setState({ all: false, departmentIds: [] })
+            () => setState({ all: false, exited: false, departmentIds: [] })
         )
     }, [uid])
     return state
@@ -42,6 +48,17 @@ export const ServiceFreezeGate: React.FC<{ uid?: string | null; children: React.
     const { nameOf } = useDepartmentRoles()
     const location = useLocation()
     const navigate = useNavigate()
+
+    if (freezes.exited && !EXITED_OPEN.some(path => location.pathname.startsWith(path))) {
+        return (
+            <Result
+                status='info'
+                title='Your business has exited the incubation programme'
+                subTitle='Thank you for taking part. You can still view your documents and the history of your support.'
+                extra={<Button type='primary' onClick={() => navigate('/incubatee/documents/hub')}>My documents</Button>}
+            />
+        )
+    }
 
     if (freezes.all && !STILL_OPEN.some(path => location.pathname.startsWith(path))) {
         return (

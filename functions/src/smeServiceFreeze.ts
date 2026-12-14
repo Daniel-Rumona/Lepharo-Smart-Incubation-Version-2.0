@@ -31,12 +31,12 @@ const INACTIVE = new Set(['inactive', 'disabled', 'deleted']);
 
 const clean = (value: unknown) => String(value ?? '').trim();
 const lower = (value: unknown) => clean(value).toLowerCase();
-const accepted = (row: any) =>
+export const accepted = (row: any) =>
   lower(row.applicationStatus || row.status || row.decision?.status || (row.acceptedAt ? 'accepted' : '')) === 'accepted';
 
-type Caller = { uid: string; profile: any; name: string; departmentId: string; isAdmin: boolean; isRom: boolean };
+export type Caller = { uid: string; profile: any; name: string; departmentId: string; isAdmin: boolean; isRom: boolean };
 
-async function staffCaller(request: CallableRequest<any>): Promise<Caller> {
+export async function staffCaller(request: CallableRequest<any>): Promise<Caller> {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Please sign in again.');
   const profile = (await db.collection('users').doc(request.auth.uid).get()).data() || {};
   const role = lower(profile.role);
@@ -55,7 +55,7 @@ async function staffCaller(request: CallableRequest<any>): Promise<Caller> {
   };
 }
 
-const activeStaffIn = async (departmentIds: string[], exclude: string[] = []) => {
+export const activeStaffIn = async (departmentIds: string[], exclude: string[] = []) => {
   const ids = Array.from(new Set(departmentIds.filter(Boolean))).slice(0, 30);
   if (!ids.length) return [];
   const snap = await db.collection('users').where('departmentId', 'in', ids).get();
@@ -78,7 +78,7 @@ export async function mirrorFreezesToUsers(participantId: string) {
   if (users.size) await batch.commit();
 }
 
-const companyOf = (app: any) => clean(app.companyName || app.businessName || app.company || app.name) || 'the SME';
+export const companyOf = (app: any) => clean(app.companyName || app.businessName || app.company || app.name) || 'the SME';
 
 export const freezeSmeServices = onCall({ region: 'us-central1', cors: CALLABLE_CORS }, async request => {
   const caller = await staffCaller(request);

@@ -79,7 +79,7 @@ export const ParticipantFilters: React.FC<Props> = ({
                     aria-label='SME status'
                     value={filters.incubationStatus}
                     onChange={value => onChange({ incubationStatus: String(value) })}
-                    options={[{ label: 'All', value: 'all' }, ...statusChoices.map(status => ({ label: status, value: status }))]}
+                    options={[{ label: 'Current', value: 'Current' }, { label: 'All', value: 'all' }, ...statusChoices.map(status => ({ label: status, value: status }))]}
                 />
 
                 <Popover content={panel} trigger='click' placement='bottomLeft' title='Filters'>

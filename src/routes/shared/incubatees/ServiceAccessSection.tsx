@@ -7,6 +7,7 @@ import { db, functions } from '@/firebase'
 import { useDepartmentRoles } from '@/services/departmentRoles'
 import { expectedDepartmentsFor, normalizeEngagementSettings } from '@/lib/smeEngagement'
 import type { SmeRow } from './participantsData'
+import { ExitCaseSection } from './ExitCaseSection'
 
 /**
  * Department access for one SME: who froze its services and why, how it is
@@ -47,10 +48,11 @@ type Props = {
     viewerDepartmentId: string
     viewerIsRom: boolean
     viewerIsAdmin: boolean
+    viewerIsCoordinator: boolean
     onChanged: () => Promise<void> | void
 }
 
-export const ServiceAccessSection: React.FC<Props> = ({ row, viewerDepartmentId, viewerIsRom, viewerIsAdmin, onChanged }) => {
+export const ServiceAccessSection: React.FC<Props> = ({ row, viewerDepartmentId, viewerIsRom, viewerIsAdmin, viewerIsCoordinator, onChanged }) => {
     const { departments, nameOf } = useDepartmentRoles()
     const [freezes, setFreezes] = useState<Freeze[]>([])
     const [loading, setLoading] = useState(true)
@@ -271,6 +273,8 @@ export const ServiceAccessSection: React.FC<Props> = ({ row, viewerDepartmentId,
                     </Form.Item>
                 </Form>
             </Modal>
+
+            <ExitCaseSection row={row} viewerIsRom={viewerIsRom} viewerIsAdmin={viewerIsAdmin} viewerIsCoordinator={viewerIsCoordinator} onChanged={onChanged} />
 
             <EngagementSettingsModal
                 open={settingsOpen}
