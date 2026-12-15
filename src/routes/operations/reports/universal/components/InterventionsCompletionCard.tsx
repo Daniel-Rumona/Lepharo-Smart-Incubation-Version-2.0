@@ -1,4 +1,5 @@
 import React, { useMemo } from "react";
+import { useIsMobile } from "@/hooks/useIsMobile";
 import { Card, Col, Empty } from "antd";
 import Highcharts from "highcharts";
 import HighchartsReact from "highcharts-react-official";
@@ -28,6 +29,7 @@ interface InterventionsCompletionCardProps {
 const InterventionsCompletionCard: React.FC<
     InterventionsCompletionCardProps
 > = ({ allRows, dateRange }) => {
+    const isMobile = useIsMobile();
     const buckets = useMemo(() => {
         const [start, end] = dateRange;
 
@@ -193,10 +195,13 @@ const InterventionsCompletionCard: React.FC<
         chart: {
             type: "spline",
             backgroundColor: "transparent",
-            height: 390,
+            height: isMobile ? 300 : 390,
+            ...(isMobile ? { spacing: [8, 4, 8, 4] } : {}),
         },
+        // The card already says what this is; on phones the long chart title
+        // only pushed the chart down.
         title: {
-            text: `Interventions by Period (${dateRange[0].format(
+            text: isMobile ? undefined : `Interventions by Period (${dateRange[0].format(
                 "ddd DD MMM"
             )} - ${dateRange[1].format("ddd DD MMM")})`,
         },
@@ -204,13 +209,13 @@ const InterventionsCompletionCard: React.FC<
         xAxis: {
             categories: buckets.map((bucket) => bucket.label),
             labels: {
-                rotation: buckets.length > 8 ? -35 : 0,
+                rotation: buckets.length > (isMobile ? 4 : 8) ? -45 : 0,
             },
         },
         yAxis: {
             min: 0,
             allowDecimals: false,
-            title: { text: "Interventions" },
+            title: { text: isMobile ? undefined : "Interventions" },
         },
         tooltip: { shared: true },
         legend: {
@@ -255,7 +260,7 @@ const InterventionsCompletionCard: React.FC<
     };
 
     return (
-        <Col span={12} style={{ marginBottom: 24 }}>
+        <Col xs={24} xl={12} style={{ marginBottom: isMobile ? 0 : 24 }}>
             <motion.div
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}

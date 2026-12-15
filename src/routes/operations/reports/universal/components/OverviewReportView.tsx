@@ -1,4 +1,5 @@
 import React, { useMemo } from "react";
+import { useIsMobile } from "@/hooks/useIsMobile";
 import {
     Card,
     Col,
@@ -51,6 +52,7 @@ const OverviewReportView: React.FC<
     remainingTotal,
 }) => {
         const { token } = theme.useToken();
+    const isMobile = useIsMobile();
 
         /**
          * Overall health is currently based on how much
@@ -195,6 +197,7 @@ const OverviewReportView: React.FC<
             chart: {
                 backgroundColor:
                     "transparent",
+                ...(isMobile ? { height: 300, spacing: [8, 4, 8, 4] } : {}),
             },
 
             title: {
@@ -214,8 +217,9 @@ const OverviewReportView: React.FC<
             yAxis: [
                 {
                     min: 0,
+                    // Phones: axis titles took a third of the width and were cut off.
                     title: {
-                        text: "Completed interventions",
+                        text: isMobile ? undefined : "Completed interventions",
                     },
                     allowDecimals:
                         false,
@@ -223,7 +227,7 @@ const OverviewReportView: React.FC<
                 {
                     min: 0,
                     title: {
-                        text: "Days / Rating",
+                        text: isMobile ? undefined : "Days / Rating",
                     },
                     opposite: true,
                 },
@@ -297,9 +301,10 @@ const OverviewReportView: React.FC<
                     />
 
                     <Col
-                        span={12}
+                        xs={24}
+                        xl={12}
                         style={{
-                            marginBottom: 24,
+                            marginBottom: isMobile ? 0 : 24,
                         }}
                     >
                         <motion.div
@@ -340,12 +345,15 @@ const OverviewReportView: React.FC<
                                             align="middle"
                                         >
                                             <Col
-                                                flex="0 0 auto"
+                                                // Phones: the gauge gets its own row, centred, and the
+                                                // empty lower half of the half-dial is pulled up.
+                                                {...(isMobile ? { span: 24 } : { flex: "0 0 auto" })}
                                                 style={{
                                                     display:
                                                         "flex",
                                                     justifyContent:
                                                         "center",
+                                                    marginBottom: isMobile ? -44 : undefined,
                                                 }}
                                             >
                                                 <Progress
@@ -358,7 +366,7 @@ const OverviewReportView: React.FC<
                                                     }
                                                     gapPosition="bottom"
                                                     size={
-                                                        150
+                                                        isMobile ? 124 : 150
                                                     }
                                                     strokeWidth={
                                                         10
