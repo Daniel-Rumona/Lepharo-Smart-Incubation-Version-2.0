@@ -235,31 +235,87 @@ export default function TrainingReport({ training }: { training: Training }) {
         tooltip: { shared: true },
     };
 
-    // A training can run dozens of sessions. Beyond a handful, full titles and
-    // a number on every bar collide, so the axis shows dates, the numbers move
-    // into the tooltip and the plot scrolls sideways (opening on the latest).
+    // A training can run dozens of sessions. A handful are shown one bar each;
+    // beyond that they are added up by week (periods up to about six weeks) or
+    // by month (longer periods, e.g. year to date), so the chart fits instead
+    // of scrolling. Only a very long run of months still scrolls sideways.
     const crowded = sessions.length > (isMobile ? 4 : 8);
-    const sessionLabels = sessions.map((s) => (s.date ? dayjs(s.date).format("DD MMM") : s.title));
+    const grouping: "session" | "week" | "month" = !crowded
+        ? "session"
+        : range[1].diff(range[0], "day") <= 45
+          ? "week"
+          : "month";
+    const buckets = (() => {
+        const escape = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
+        if (grouping === "session")
+            return sessions.map((s) => ({
+                label: s.date ? dayjs(s.date).format("DD MMM") : s.title,
+                heading: escape(s.title),
+                detail: `${s.date ? dayjs(s.date).format("ddd DD MMM YYYY") : ""}${s.facilitator !== "—" ? ` · ${escape(s.facilitator)}` : ""}`,
+                invited: s.invited,
+                attended: s.attended,
+                rate: s.rate ?? 0,
+            }));
+        const unit = grouping === "week" ? "week" : "month";
+        // Weeks start on Monday.
+        const startOf = (d: Date) =>
+            unit === "week" ? dayjs(d).startOf("day").subtract((dayjs(d).day() + 6) % 7, "day") : dayjs(d).startOf("month");
+        const dated = sessions.filter((s) => s.date);
+        if (!dated.length) return [];
+        // Every week or month from the first session to the last, so a gap in
+        // delivery shows as a gap rather than disappearing.
+        const first = startOf(dated[0].date!);
+        const last = startOf(dated[dated.length - 1].date!);
+        const rows: Array<{ label: string; heading: string; detail: string; invited: number; attended: number; rate: number; count: number; start: Dayjs }> = [];
+        for (let cursor = first; !cursor.isAfter(last); cursor = cursor.add(1, unit)) {
+            rows.push({
+                start: cursor,
+                label: unit === "week" ? cursor.format("DD MMM") : cursor.format(range[0].year() === range[1].year() ? "MMM" : "MMM YY"),
+                heading: unit === "week" ? `Week of ${cursor.format("DD MMM YYYY")}` : cursor.format("MMMM YYYY"),
+                detail: "",
+                invited: 0,
+                attended: 0,
+                rate: 0,
+                count: 0,
+            });
+        }
+        dated.forEach((s) => {
+            const start = startOf(s.date!);
+            const row = rows.find((r) => r.start.isSame(start, "day"));
+            if (!row) return;
+            row.invited += s.invited;
+            row.attended += s.attended;
+            row.count += 1;
+        });
+        return rows.map((r) => ({
+            ...r,
+            rate: r.invited ? pct(r.attended, r.invited) : 0,
+            detail: r.count ? `${r.count} session${r.count === 1 ? "" : "s"} held` : "No sessions held",
+        }));
+    })();
+    const showNumbers = buckets.length <= (isMobile ? 4 : grouping === "session" ? 8 : 12);
+    // A year of months fits even on a phone; only longer runs scroll.
+    const scrolls = buckets.length > (isMobile ? 12 : 24);
     const labelled = <T extends Highcharts.SeriesOptionsType>(series: T, format?: string): T =>
-        ({ ...series, dataLabels: crowded ? { enabled: false } : visibleDataLabels(format) }) as T;
+        ({ ...series, dataLabels: showNumbers ? visibleDataLabels(format) : { enabled: false } }) as T;
     const attendanceChart: Highcharts.Options = {
         ...chartBase,
         chart: {
             ...chartBase.chart,
             // The fixed axis is painted over the scrolling plot, so it needs a
             // solid background or bars scrolled past show through it.
-            ...(crowded
+            ...(scrolls
                 ? {
                       backgroundColor: token.colorBgContainer,
-                      scrollablePlotArea: { minWidth: sessions.length * (isMobile ? 44 : 40) + 120, scrollPositionX: 1, opacity: 1 },
+                      scrollablePlotArea: { minWidth: buckets.length * (isMobile ? 44 : 40) + 120, scrollPositionX: 1, opacity: 1 },
                   }
                 : {}),
         },
         xAxis: {
-            categories: sessionLabels,
+            categories: buckets.map((b) => b.label),
             labels: {
-                rotation: crowded ? -45 : 0,
-                style: { textOverflow: "ellipsis", width: crowded ? 60 : isMobile ? 90 : 140 },
+                rotation: buckets.length > (isMobile ? 4 : 12) ? -45 : 0,
+                style: { textOverflow: "ellipsis", width: isMobile ? 70 : 120 },
             },
         },
         yAxis: [
@@ -272,22 +328,21 @@ export default function TrainingReport({ training }: { training: Training }) {
             formatter: function () {
                 const ctx = this as unknown as { points?: Array<{ point: { index: number } }>; point?: { index: number } };
                 const index = ctx.points?.[0]?.point.index ?? ctx.point?.index ?? 0;
-                const s = sessions[index];
-                if (!s) return false;
-                const escape = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
-                return `<div style="max-width:260px;white-space:normal"><b>${escape(s.title)}</b><br/>`
-                    + `<span style="opacity:.7">${s.date ? dayjs(s.date).format("ddd DD MMM YYYY") : ""}${s.facilitator !== "—" ? ` · ${escape(s.facilitator)}` : ""}</span><br/>`
-                    + `Invited: <b>${s.invited}</b> · Attended: <b>${s.attended}</b><br/>Attendance: <b>${s.rate ?? 0}%</b></div>`;
+                const b = buckets[index];
+                if (!b) return false;
+                return `<div style="max-width:260px;white-space:normal"><b>${b.heading}</b><br/>`
+                    + `<span style="opacity:.7">${b.detail}</span><br/>`
+                    + `Invited: <b>${b.invited}</b> · Attended: <b>${b.attended}</b><br/>Attendance: <b>${b.rate}%</b></div>`;
             },
         },
         plotOptions: {
-            column: { borderWidth: 0, pointPadding: 0.05, groupPadding: crowded ? 0.12 : 0.2 },
-            spline: { marker: { radius: crowded ? 3 : 4 } },
+            column: { borderWidth: 0, pointPadding: 0.05, groupPadding: buckets.length > 12 ? 0.12 : 0.2 },
+            spline: { marker: { radius: buckets.length > 12 ? 3 : 4 } },
         },
         series: [
-            labelled({ type: "column", name: "Invited", data: sessions.map((s) => s.invited), color: REPORT_COLORS.assigned }),
-            labelled({ type: "column", name: "Attended", data: sessions.map((s) => s.attended), color: REPORT_COLORS.completed }),
-            labelled({ type: "spline", name: "Attendance", data: sessions.map((s) => s.rate ?? 0), color: REPORT_COLORS.pending, yAxis: 1 }, "{y}%"),
+            labelled({ type: "column", name: "Invited", data: buckets.map((b) => b.invited), color: REPORT_COLORS.assigned }),
+            labelled({ type: "column", name: "Attended", data: buckets.map((b) => b.attended), color: REPORT_COLORS.completed }),
+            labelled({ type: "spline", name: "Attendance", data: buckets.map((b) => b.rate), color: REPORT_COLORS.pending, yAxis: 1 }, "{y}%"),
         ],
     };
 
@@ -452,14 +507,15 @@ export default function TrainingReport({ training }: { training: Training }) {
             {activeTab === "Overview" && (
                 <Row gutter={[16, 16]}>
                     <Col xs={24} xl={14}>
-                        <Card style={cardStyle} title="Attendance by session" extra={isMobile ? undefined : <Text type="secondary" style={{ fontSize: 12 }}>{periodLabel}</Text>}>
+                        <Card style={cardStyle} title={`Attendance by ${grouping}`} extra={isMobile ? undefined : <Text type="secondary" style={{ fontSize: 12 }}>{periodLabel}</Text>}>
                             {sessions.length ? (
                                 <>
                                 <HighchartsReact highcharts={Highcharts} options={attendanceChart} />
-                                {crowded ? (
+                                {grouping !== "session" || scrolls ? (
                                     <Text type="secondary" style={{ display: "block", fontSize: 12 }}>
-                                        {sessions.length} sessions, latest first in view: scroll the chart sideways for earlier ones,
-                                        and {isMobile ? "tap" : "hover over"} a bar for the session name and figures.
+                                        {grouping !== "session" ? `${sessions.length} sessions added up by ${grouping}. ` : ""}
+                                        {scrolls ? "Scroll the chart sideways for earlier ones. " : ""}
+                                        {isMobile ? "Tap" : "Hover over"} a bar for the figures; the Attendance tab lists every session.
                                     </Text>
                                 ) : null}
                                 </>
