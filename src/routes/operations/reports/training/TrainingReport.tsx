@@ -235,21 +235,59 @@ export default function TrainingReport({ training }: { training: Training }) {
         tooltip: { shared: true },
     };
 
+    // A training can run dozens of sessions. Beyond a handful, full titles and
+    // a number on every bar collide, so the axis shows dates, the numbers move
+    // into the tooltip and the plot scrolls sideways (opening on the latest).
+    const crowded = sessions.length > (isMobile ? 4 : 8);
+    const sessionLabels = sessions.map((s) => (s.date ? dayjs(s.date).format("DD MMM") : s.title));
+    const labelled = <T extends Highcharts.SeriesOptionsType>(series: T, format?: string): T =>
+        ({ ...series, dataLabels: crowded ? { enabled: false } : visibleDataLabels(format) }) as T;
     const attendanceChart: Highcharts.Options = {
         ...chartBase,
+        chart: {
+            ...chartBase.chart,
+            // The fixed axis is painted over the scrolling plot, so it needs a
+            // solid background or bars scrolled past show through it.
+            ...(crowded
+                ? {
+                      backgroundColor: token.colorBgContainer,
+                      scrollablePlotArea: { minWidth: sessions.length * (isMobile ? 44 : 40) + 120, scrollPositionX: 1, opacity: 1 },
+                  }
+                : {}),
+        },
         xAxis: {
-            categories: sessions.map((s) => `${s.date ? dayjs(s.date).format("DD MMM") : ""} ${s.title}`.trim()),
-            labels: { rotation: sessions.length > (isMobile ? 2 : 6) ? -45 : 0, style: { textOverflow: "ellipsis", width: isMobile ? 90 : 140 } },
+            categories: sessionLabels,
+            labels: {
+                rotation: crowded ? -45 : 0,
+                style: { textOverflow: "ellipsis", width: crowded ? 60 : isMobile ? 90 : 140 },
+            },
         },
         yAxis: [
             { min: 0, allowDecimals: false, title: { text: isMobile ? undefined : "People" } },
-            { min: 0, max: 100, opposite: true, title: { text: isMobile ? undefined : "Attendance %" } },
+            { min: 0, max: 100, tickPositions: isMobile ? [0, 50, 100] : [0, 25, 50, 75, 100], opposite: true, labels: { format: "{value}%" }, title: { text: isMobile ? undefined : "Attendance" } },
         ],
-        plotOptions: { column: { dataLabels: visibleDataLabels() }, spline: { dataLabels: visibleDataLabels("{y}%") } },
+        tooltip: {
+            shared: true,
+            useHTML: true,
+            formatter: function () {
+                const ctx = this as unknown as { points?: Array<{ point: { index: number } }>; point?: { index: number } };
+                const index = ctx.points?.[0]?.point.index ?? ctx.point?.index ?? 0;
+                const s = sessions[index];
+                if (!s) return false;
+                const escape = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
+                return `<div style="max-width:260px;white-space:normal"><b>${escape(s.title)}</b><br/>`
+                    + `<span style="opacity:.7">${s.date ? dayjs(s.date).format("ddd DD MMM YYYY") : ""}${s.facilitator !== "—" ? ` · ${escape(s.facilitator)}` : ""}</span><br/>`
+                    + `Invited: <b>${s.invited}</b> · Attended: <b>${s.attended}</b><br/>Attendance: <b>${s.rate ?? 0}%</b></div>`;
+            },
+        },
+        plotOptions: {
+            column: { borderWidth: 0, pointPadding: 0.05, groupPadding: crowded ? 0.12 : 0.2 },
+            spline: { marker: { radius: crowded ? 3 : 4 } },
+        },
         series: [
-            withLabels({ type: "column", name: "Invited", data: sessions.map((s) => s.invited), color: REPORT_COLORS.assigned }),
-            withLabels({ type: "column", name: "Attended", data: sessions.map((s) => s.attended), color: REPORT_COLORS.completed }),
-            withLabels({ type: "spline", name: "Attendance", data: sessions.map((s) => s.rate ?? 0), color: REPORT_COLORS.pending, yAxis: 1 }),
+            labelled({ type: "column", name: "Invited", data: sessions.map((s) => s.invited), color: REPORT_COLORS.assigned }),
+            labelled({ type: "column", name: "Attended", data: sessions.map((s) => s.attended), color: REPORT_COLORS.completed }),
+            labelled({ type: "spline", name: "Attendance", data: sessions.map((s) => s.rate ?? 0), color: REPORT_COLORS.pending, yAxis: 1 }, "{y}%"),
         ],
     };
 
@@ -416,7 +454,15 @@ export default function TrainingReport({ training }: { training: Training }) {
                     <Col xs={24} xl={14}>
                         <Card style={cardStyle} title="Attendance by session" extra={isMobile ? undefined : <Text type="secondary" style={{ fontSize: 12 }}>{periodLabel}</Text>}>
                             {sessions.length ? (
+                                <>
                                 <HighchartsReact highcharts={Highcharts} options={attendanceChart} />
+                                {crowded ? (
+                                    <Text type="secondary" style={{ display: "block", fontSize: 12 }}>
+                                        {sessions.length} sessions, latest first in view: scroll the chart sideways for earlier ones,
+                                        and {isMobile ? "tap" : "hover over"} a bar for the session name and figures.
+                                    </Text>
+                                ) : null}
+                                </>
                             ) : (
                                 <Empty description={view.upcoming.length ? "No sessions held in this period yet" : "No sessions in this period"} />
                             )}
