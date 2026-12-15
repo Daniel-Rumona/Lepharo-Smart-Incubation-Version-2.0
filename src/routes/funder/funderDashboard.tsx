@@ -5,19 +5,14 @@ import {
     Row,
     Table,
     Typography,
-    DatePicker,
-    Button,
     Empty,
     Spin,
     Tag,
-    message,
-    Space
+    message
 } from 'antd'
 import {
     FileDoneOutlined,
-    ReloadOutlined,
-    SafetyCertificateOutlined,
-    TeamOutlined
+    SafetyCertificateOutlined
 } from '@ant-design/icons'
 import Highcharts from 'highcharts'
 import HighchartsReact from 'highcharts-react-official'
@@ -37,16 +32,13 @@ import { computeSmeCompletedInterventionIds } from '@/services/assignmentLifecyc
 import { useFullIdentity } from '@/hooks/useFullIdentity'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
 import {
-    DashboardHeaderCard,
     MotionCard
 } from '@/components/dashboards/metrics/Header'
 import { PageSkeleton } from '@/components/shared/PageSkeleton'
 import WhatsWorkingCard from '@/components/dashboards/shared/WhatsWorkingCard'
-import dayjs, { Dayjs } from 'dayjs'
 import { Helmet } from 'react-helmet'
 
 import { MetricTile } from '@/components/dashboards/metrics/MetricTile'
-const { RangePicker } = DatePicker
 const { Text } = Typography
 
 // ---------- utils ----------
@@ -74,26 +66,6 @@ function normalizeBeeLevel(
     if (n >= 1 && n <= 4) return String(n) as any
     if (n >= 5) return '5+'
     return 'Unknown'
-}
-
-function toDayjsDate(v: any): Dayjs | null {
-    if (!v) return null
-    if (typeof v?.toDate === 'function') return dayjs(v.toDate())
-    if (typeof v?._seconds === 'number') return dayjs.unix(v._seconds)
-    if (typeof v === 'string' || v instanceof Date) {
-        const d = dayjs(v)
-        return d.isValid() ? d : null
-    }
-    return null
-}
-
-function getApplicationDate(a: any): Dayjs | null {
-    return (
-        toDayjsDate(a.submittedAt) ||
-        toDayjsDate(a.createdAt) ||
-        toDayjsDate(a.acceptedAt) ||
-        toDayjsDate(a.updatedAt)
-    )
 }
 
 // ---------- types ----------
@@ -135,11 +107,6 @@ const FunderDashboard: React.FC = () => {
     const { activeProgramId } = useActiveProgramId()
 
     const [loading, setLoading] = useState(true)
-    const [programName, setProgramName] = useState<string | null>(null)
-    const [dateRange, setDateRange] = useState<[Dayjs, Dayjs]>([
-        dayjs().startOf('year'),
-        dayjs().endOf('day')
-    ])
 
     const [apps, setApps] = useState<Application[]>([])
     const [participants, setParticipants] = useState<Record<string, Participant>>(
@@ -155,34 +122,6 @@ const FunderDashboard: React.FC = () => {
 
     const appsUnsubRef = useRef<Unsubscribe | null>(null)
     const aiUnsubRef = useRef<Unsubscribe | null>(null)
-    const progUnsubRef = useRef<Unsubscribe | null>(null)
-
-    // Program name
-    useEffect(() => {
-        if (progUnsubRef.current) {
-            progUnsubRef.current()
-            progUnsubRef.current = null
-        }
-        setProgramName(null)
-        if (!activeProgramId) return
-        const ref = doc(db, 'programs', activeProgramId)
-        progUnsubRef.current = onSnapshot(
-            ref,
-            snap => {
-                if (snap.exists()) {
-                    const d = snap.data() as any
-                    setProgramName(d?.name || d?.programName || activeProgramId)
-                } else setProgramName(activeProgramId)
-            },
-            () => setProgramName(activeProgramId)
-        )
-        return () => {
-            if (progUnsubRef.current) {
-                progUnsubRef.current()
-                progUnsubRef.current = null
-            }
-        }
-    }, [activeProgramId])
 
     // Applications & participants
     useEffect(() => {
@@ -326,20 +265,8 @@ const FunderDashboard: React.FC = () => {
             })().catch(() => { })
     }, [aiByParticipant, interventionDefsById])
 
-    const filteredApps = useMemo(() => {
-        const [start, end] = dateRange
-
-        return apps.filter(a => {
-            const d = getApplicationDate(a)
-            if (!d) return false
-
-            return (
-                d.isSame(start) ||
-                d.isSame(end) ||
-                (d.isAfter(start) && d.isBefore(end))
-            )
-        })
-    }, [apps, dateRange])
+    // No date filter: the funder view always covers all applications.
+    const filteredApps = apps
 
     const acceptedApps = useMemo(
         () => filteredApps.filter(a => norm(a.applicationStatus) === 'accepted'),
@@ -516,7 +443,8 @@ const FunderDashboard: React.FC = () => {
                     data: seriesData
                 }
             ],
-            credits: { enabled: false }
+            credits: { enabled: false },
+            exporting: { enabled: false }
         }
     }, [participants, apps])
 
@@ -558,7 +486,8 @@ const FunderDashboard: React.FC = () => {
                     data
                 }
             ],
-            credits: { enabled: false }
+            credits: { enabled: false },
+            exporting: { enabled: false }
         }
     }, [complianceCounts])
 
@@ -618,7 +547,8 @@ const FunderDashboard: React.FC = () => {
                     data: chartData
                 }
             ],
-            credits: { enabled: false }
+            credits: { enabled: false },
+            exporting: { enabled: false }
         }
     }, [filteredApps])
 
@@ -674,7 +604,8 @@ const FunderDashboard: React.FC = () => {
                     data
                 }
             ],
-            credits: { enabled: false }
+            credits: { enabled: false },
+            exporting: { enabled: false }
         }
     }, [acceptedApps, participants])
 
@@ -706,59 +637,15 @@ const FunderDashboard: React.FC = () => {
                 </Card>
             ) : (
                 <>
-                    <DashboardHeaderCard
-                        title='Funder Dashboard'
-                        subtitle={programName || 'Selected program'}
-                        extraRight={
-                            <Space wrap>
-                                <RangePicker
-                                    // showTime
-                                    value={dateRange}
-                                    onChange={value => {
-                                        if (!value || !value[0] || !value[1]) {
-                                            setDateRange([
-                                                dayjs().startOf('year'),
-                                                dayjs().endOf('day')
-                                            ])
-                                            return
-                                        }
-
-                                        setDateRange([value[0], value[1]])
-                                    }}
-                                />
-
-                                <Button
-                                    shape='round'
-                                    icon={<ReloadOutlined />}
-                                    onClick={() =>
-                                        setDateRange([
-                                            dayjs().startOf('year'),
-                                            dayjs().endOf('day')
-                                        ])
-                                    }
-                                >
-                                    YTD
-                                </Button>
-                            </Space>
-                        }
+                    <WhatsWorkingCard
+                        programId={activeProgramId}
+                        hideWhenEmpty
+                        style={{ marginBottom: 16 }}
                     />
-
-                    <div style={{ marginBottom: 16 }}>
-                        <WhatsWorkingCard programId={activeProgramId} />
-                    </div>
 
                     {/* Metrics */}
                     <Row gutter={[16, 16]}>
-                        <Col xs={24} sm={12} lg={6}>
-                            <MetricTile
-                                title='Total SMEs'
-                                value={Object.keys(participants).length}
-                                icon={<TeamOutlined style={{ fontSize: 22 }} />}
-                                tone='success'
-                            />
-                        </Col>
-
-                        <Col xs={24} sm={12} lg={6}>
+                        <Col xs={24} sm={8}>
                             <MetricTile
                                 title='Total Applied'
                                 value={filteredApps.length}
@@ -767,7 +654,7 @@ const FunderDashboard: React.FC = () => {
                             />
                         </Col>
 
-                        <Col xs={24} sm={12} lg={6}>
+                        <Col xs={24} sm={8}>
                             <MetricTile
                                 title='Total Accepted'
                                 value={
@@ -780,7 +667,7 @@ const FunderDashboard: React.FC = () => {
                             />
                         </Col>
 
-                        <Col xs={24} sm={12} lg={6}>
+                        <Col xs={24} sm={8}>
                             <MetricTile
                                 title='Total Declined'
                                 value={

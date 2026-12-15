@@ -9,8 +9,6 @@ import {
     message,
     Space,
     Segmented,
-    DatePicker,
-    Button,
     Select,
     Tag,
 } from "antd";
@@ -43,13 +41,18 @@ import {
 import { useFullIdentity } from "@/hooks/useFullIdentity";
 import { useActiveProgramId } from "@/lib/useActiveProgramId";
 import { PageSkeleton } from '@/components/shared/PageSkeleton'
-import { DashboardHeaderCard } from "@/components/dashboards/metrics/Header";
+import { useDashboardDateRange } from "@/lib/useDashboardDateRange";
 import {
     REPORT_CHART_COLORS,
     REPORT_CHART_PALETTE,
 } from "@/components/reports/reportChartTheme";
 import { buildReachMonthlyDrilldownOptions } from "@/components/reports/reachDrilldownOptions";
 import { chunk } from "@/types/types";
+import {
+    dedupeAssignments,
+    getReportGroupKey,
+    rollupReportAssignments,
+} from "@/utils/reportGroupAssignments";
 
 
 type Application = {
@@ -76,6 +79,15 @@ type AssignedIntervention = {
     updatedAt?: any;
     completedAt?: any;
     acceptedAt?: any;
+    groupAssignmentId?: string | null;
+    groupId?: string | null;
+    groupKey?: string | null;
+};
+
+/** One delivery: a group session counts once however many SMEs attended it. */
+const deliveryKeyOf = (ai: AssignedIntervention) => {
+    const group = getReportGroupKey(ai);
+    return group ? `group:${group}` : `single:${ai.id}`;
 };
 
 type ParticipantDoc = {
@@ -91,7 +103,6 @@ type ParticipantDoc = {
     hub?: string;
 };
 
-type RangeMode = "ytd" | "thisMonth" | "lastMonth" | "custom";
 type ViewMode = "interventions" | "demographics" | "reach";
 
 // helpers
@@ -221,7 +232,6 @@ const ChartCard: React.FC<{
     </Card>
 );
 
-const { RangePicker } = DatePicker;
 
 const FunderAnalytics: React.FC = () => {
     const { user, loading: identityLoading } = useFullIdentity();
@@ -245,10 +255,8 @@ const FunderAnalytics: React.FC = () => {
     const [allAppsLoading, setAllAppsLoading] = useState(false);
 
     // filters
-    const [rangeMode, setRangeMode] = useState<RangeMode>("ytd");
-    const [customRange, setCustomRange] = useState<[Dayjs, Dayjs] | null>(null);
-    const [statusFilter, setStatusFilter] = useState<string[]>([]);
-    const [deptFilter, setDeptFilter] = useState<string[]>([]);
+    const [statusFilter] = useState<string[]>([]);
+    const [deptFilter] = useState<string[]>([]);
     const [viewMode, setViewMode] = useState<ViewMode>("interventions");
     const [reachDepartment, setReachDepartment] = useState<string>("all");
     const [reachIntervention, setReachIntervention] = useState<string>("all");
@@ -256,32 +264,31 @@ const FunderAnalytics: React.FC = () => {
         "onboarded" | "applicants"
     >("onboarded");
 
-    const effectiveRange = useMemo(() => {
-        if (rangeMode === "thisMonth") {
-            return [dayjs().startOf("month"), dayjs().endOf("month")] as [
-                Dayjs,
-                Dayjs
-            ];
-        }
-        if (rangeMode === "lastMonth") {
-            return [
-                dayjs().subtract(1, "month").startOf("month"),
-                dayjs().subtract(1, "month").endOf("month"),
-            ] as [Dayjs, Dayjs];
-        }
-        if (rangeMode === "custom" && customRange) return customRange;
-        return [dayjs().startOf("year"), dayjs().endOf("year")] as [Dayjs, Dayjs];
-    }, [rangeMode, customRange]);
+    // Reporting window from the topbar date filter. "All time" (null) runs from the
+    // earliest dated record to today so the monthly series still has bounds.
+    const { range: dashboardRange, label: dashboardRangeLabel } = useDashboardDateRange();
 
-    const handleResetFilters = () => {
-        setRangeMode("ytd");
-        setCustomRange(null);
-        setStatusFilter([]);
-        setDeptFilter([]);
-        setReachDepartment("all");
-        setReachIntervention("all");
-        setDemographicsMode("onboarded");
-    };
+    const effectiveRange = useMemo((): [Dayjs, Dayjs] => {
+        if (dashboardRange) return dashboardRange;
+        let earliest: Date | null = null;
+        const consider = (d: Date | null) => {
+            if (d && (!earliest || d < earliest)) earliest = d;
+        };
+        apps.forEach((a) => consider(toDate(a.submittedAt)));
+        allApps.forEach((a) => consider(toDate(a.submittedAt)));
+        assigned.forEach((ai) =>
+            consider(
+                toDate(ai.completedAt) ||
+                    toDate(ai.acceptedAt) ||
+                    toDate(ai.updatedAt) ||
+                    toDate(ai.createdAt)
+            )
+        );
+        return [
+            earliest ? dayjs(earliest).startOf("month") : dayjs().startOf("year"),
+            dayjs().endOf("day"),
+        ];
+    }, [dashboardRange, apps, allApps, assigned]);
 
     // months list for demographics
     const months = useMemo(() => {
@@ -492,7 +499,8 @@ const FunderAnalytics: React.FC = () => {
         const startD = start.startOf("day").toDate();
         const endD = end.endOf("day").toDate();
 
-        return assigned.filter((ai) => {
+        // Duplicate records (same SME, intervention and cycle saved twice) count once.
+        return dedupeAssignments(assigned).filter((ai) => {
             const d =
                 toDate(ai.completedAt) ||
                 toDate(ai.acceptedAt) ||
@@ -593,7 +601,7 @@ const FunderAnalytics: React.FC = () => {
             );
         }).length;
         return {
-            totalTouches: reachRows.length,
+            totalTouches: new Set(reachRows.map((item) => deliveryKeyOf(item.row))).size,
             uniqueSmes: reachParticipants.size,
             female3040,
         };
@@ -601,7 +609,7 @@ const FunderAnalytics: React.FC = () => {
 
     // ───── Reach charts — same chart set/types as Demographics, scoped to the reach filters ─────
     const reachMonthly = useMemo(() => {
-        const touchesMap: Record<string, number> = {};
+        const touchesMap: Record<string, Set<string>> = {};
         const smesMap: Record<string, Set<string>> = {};
 
         reachRows.forEach((item) => {
@@ -612,7 +620,8 @@ const FunderAnalytics: React.FC = () => {
                 toDate(item.row.createdAt);
             if (!d) return;
             const k = fmtMonth(d);
-            touchesMap[k] = (touchesMap[k] || 0) + 1;
+            if (!touchesMap[k]) touchesMap[k] = new Set();
+            touchesMap[k].add(deliveryKeyOf(item.row));
             if (item.row.participantId) {
                 if (!smesMap[k]) smesMap[k] = new Set();
                 smesMap[k].add(item.row.participantId);
@@ -626,7 +635,7 @@ const FunderAnalytics: React.FC = () => {
         return {
             keys: cats,
             categories: cats.map(monthLabel),
-            touches: cats.map((k) => touchesMap[k] || 0),
+            touches: cats.map((k) => touchesMap[k]?.size || 0),
             smes: cats.map((k) => smesMap[k]?.size || 0),
         };
     }, [reachRows, months]);
@@ -651,6 +660,7 @@ const FunderAnalytics: React.FC = () => {
                             "Untitled"
                         ),
                         participantId: item.row.participantId,
+                        deliveryKey: deliveryKeyOf(item.row),
                     },
                 ]
                 : [];
@@ -1051,22 +1061,46 @@ const FunderAnalytics: React.FC = () => {
                     ? STATUS_COLORS.inProgress
                     : STATUS_COLORS.pending;
 
-        const isCompleted = (x: AssignedIntervention) =>
-            normalizeInterventionStatus(x.assignmentStatus) === "completed";
+        // A group intervention is one intervention, not one per SME in it. Roll
+        // members up first: a group is completed only once every member is, and
+        // in progress while any member has started.
+        const units = rollupReportAssignments(assignedFiltered, (ai) => {
+            const st = normalizeInterventionStatus(ai.assignmentStatus);
+            if (st === "completed") return "completed";
+            if (st === "in_progress") return "in-progress";
+            if (st === "pending") return "assigned";
+            return norm(ai.assignmentStatus) === "declined" ? "declined" : "unknown";
+        }).map((unit) => ({
+            ...unit,
+            status:
+                unit.status === "completed"
+                    ? ("completed" as const)
+                    : unit.status === "in-progress"
+                        ? ("in_progress" as const)
+                        : unit.status === "assigned"
+                            ? ("pending" as const)
+                            : null,
+        }));
+
+        const latest = (dates: (Date | null)[]) =>
+            dates.reduce<Date | null>((best, d) => (d && (!best || d > best) ? d : best), null);
 
         const monthly = Array(12).fill(0) as number[];
-        const completed = assignedFiltered.filter((ai) => isCompleted(ai));
-        completed.forEach((ai) => {
-            const d =
-                toDate(ai.completedAt) || toDate(ai.updatedAt) || toDate(ai.createdAt);
-            if (d) monthly[m(d)] += 1;
-        });
+        units
+            .filter((unit) => unit.status === "completed")
+            .forEach((unit) => {
+                const d = latest(
+                    unit.members.map(
+                        (ai) => toDate(ai.completedAt) || toDate(ai.updatedAt) || toDate(ai.createdAt)
+                    )
+                );
+                if (d) monthly[m(d)] += 1;
+            });
 
         const statusCount = new Map<string, number>();
-        assignedFiltered.forEach((ai) => {
-            const st = normalizeInterventionStatus(ai.assignmentStatus);
-            if (!st) return;
-            statusCount.set(st, (statusCount.get(st) || 0) + 1);
+        units.forEach((unit) => {
+            if (!unit.status) return;
+            statusCount.set(unit.status, (statusCount.get(unit.status) || 0) + 1);
         });
 
         const statusDonut = Array.from(statusCount.entries())
@@ -1090,8 +1124,7 @@ const FunderAnalytics: React.FC = () => {
             }
         > = {};
 
-        assignedFiltered.forEach((ai) => {
-            const normalizedStatus = normalizeInterventionStatus(ai.assignmentStatus);
+        units.forEach(({ record: ai, status: normalizedStatus }) => {
             if (!normalizedStatus) return;
 
             const dept = nameOf(ai.departmentId, "Other");
@@ -1187,28 +1220,8 @@ const FunderAnalytics: React.FC = () => {
             return acc;
         }, {} as Record<string, { categories: string[]; pending: number[]; inProgress: number[]; completed: number[] }>);
 
-        const [start, end] = effectiveRange;
-        const startD = start.startOf("day").toDate();
-        const endD = end.endOf("day").toDate();
-        const inRange = (dt: Date | null) => !!dt && dt >= startD && dt <= endD;
-
-        const acceptedCnt = assignedFiltered.filter((ai) => {
-            const st = normalizeInterventionStatus(ai.assignmentStatus);
-            if (st !== "in_progress") return false;
-            const d =
-                toDate(ai.acceptedAt) || toDate(ai.updatedAt) || toDate(ai.createdAt);
-            return inRange(d);
-        }).length;
-
-        const completedCnt = assignedFiltered.filter((ai) => {
-            const st = normalizeInterventionStatus(ai.assignmentStatus);
-            return (
-                st === "completed" &&
-                inRange(
-                    toDate(ai.completedAt) || toDate(ai.updatedAt) || toDate(ai.createdAt)
-                )
-            );
-        }).length;
+        const acceptedCnt = units.filter((unit) => unit.status === "in_progress").length;
+        const completedCnt = units.filter((unit) => unit.status === "completed").length;
 
         const funnelRaw: Array<[string, number]> = [
             ["In Progress", acceptedCnt],
@@ -1224,7 +1237,7 @@ const FunderAnalytics: React.FC = () => {
             deptDrilldownMap,
             funnelData,
         };
-    }, [assignedFiltered, effectiveRange, nameOf]);
+    }, [assignedFiltered, nameOf]);
 
     // ───── Demographics derivations ─────
     const appsSubmittedVsAccepted = useMemo(() => {
@@ -1396,10 +1409,7 @@ const FunderAnalytics: React.FC = () => {
     const localityHasData = Object.values(localityCounts).some((v) => v > 0);
 
     // ───── Chart options ─────
-    const rangeLabel = useMemo(() => {
-        const [s, e] = effectiveRange;
-        return `${s.format("YYYY-MM-DD")} → ${e.format("YYYY-MM-DD")}`;
-    }, [effectiveRange]);
+    const rangeLabel = dashboardRangeLabel;
 
     const demoLabel =
         demographicsMode === "applicants" ? "Applicants" : "Onboarded SMEs";
@@ -1541,6 +1551,7 @@ const FunderAnalytics: React.FC = () => {
             title: { text: "Interventions" },
             stackLabels: {
                 enabled: true,
+                style: { fontWeight: "600", color: "#374151", textOutline: "none" },
             },
         },
         legend: { enabled: true },
@@ -1551,9 +1562,14 @@ const FunderAnalytics: React.FC = () => {
                 borderRadius: 3,
                 dataLabels: {
                     enabled: true,
+                    style: { fontWeight: "600", color: "#ffffff", textOutline: "none" },
                     formatter: function () {
-                        // @ts-ignore
-                        return this.y > 0 ? this.y : null;
+                        const point = this as any;
+                        if (!(point.y > 0)) return null;
+                        // Thin segments can't hold a number without colliding with the
+                        // next one; the stack total and tooltip still carry the value.
+                        const height = point.point?.shapeArgs?.height ?? 0;
+                        return height >= 16 ? point.y : null;
                     },
                 },
             },
@@ -1830,38 +1846,16 @@ const FunderAnalytics: React.FC = () => {
                 <title>Funder Analytics</title>
             </Helmet>
 
-            <DashboardHeaderCard
-                title="Funder Analytics"
-                extraRight={
-                    <Space wrap size="middle" style={{ marginTop: 12, width: "100%" }}>
-                        <Segmented<ViewMode>
-                            value={viewMode}
-                            onChange={(val) => setViewMode(val as ViewMode)}
-                            options={[
-                                { label: "Interventions", value: "interventions" },
-                                { label: "Demographics", value: "demographics" },
-                                { label: "Reach", value: "reach" },
-                            ]}
-                        />
-                        <Segmented<RangeMode>
-                            value={rangeMode}
-                            onChange={(val) => setRangeMode(val as RangeMode)}
-                            options={[
-                                { label: "YTD", value: "ytd" },
-                                { label: "This Month", value: "thisMonth" },
-                                { label: "Last Month", value: "lastMonth" },
-                                { label: "Custom", value: "custom" },
-                            ]}
-                        />
-                        <RangePicker
-                            disabled={rangeMode !== "custom"}
-                            value={rangeMode === "custom" ? (customRange as any) : undefined}
-                            onChange={(vals) => setCustomRange(vals as [Dayjs, Dayjs] | null)}
-                            allowClear
-                        />
-                        <Button onClick={handleResetFilters}>Reset</Button>
-                    </Space>
-                }
+            <Segmented<ViewMode>
+                block
+                value={viewMode}
+                onChange={(val) => setViewMode(val as ViewMode)}
+                options={[
+                    { label: "Interventions", value: "interventions" },
+                    { label: "Demographics", value: "demographics" },
+                    { label: "Reach", value: "reach" },
+                ]}
+                style={{ marginBottom: 16 }}
             />
 
             {loading ? (

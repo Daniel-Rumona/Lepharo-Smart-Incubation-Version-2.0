@@ -3155,7 +3155,7 @@ export const CustomLayout: React.FC = () => {
       Routes that read the reporting period directly rather than through a
       department dashboard.
     */
-    const ROUTES_WITH_PERIOD_FILTER = ["/projectadmin", "/operations", "/projectadmin/reports", "/system_admin", "/system_admin/usage", "/system_admin/email", "/finance", "/participants", "/metrics/incidents"];
+    const ROUTES_WITH_PERIOD_FILTER = ["/projectadmin", "/operations", "/projectadmin/reports", "/system_admin", "/system_admin/usage", "/system_admin/email", "/finance", "/participants", "/metrics/incidents", "/funder/analytics"];
 
     /*
       Extend one of these lists as each page is migrated. A page that consumes
