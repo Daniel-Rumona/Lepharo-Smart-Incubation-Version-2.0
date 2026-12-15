@@ -3423,7 +3423,12 @@ export const CustomLayout: React.FC = () => {
         return <DashboardLoader overlay label="Preparing your workspace" />;
     }
 
-    const ProgramControl = () => {
+    // Called as a function, not mounted as <ProgramControl />: a component
+    // defined inside render is a new type on every render, so the Select was
+    // remounted whenever the layout re-rendered. On iPhone, focusing its search
+    // opened the keyboard, the window resize re-rendered the layout, and the
+    // remount closed the dropdown before a programme could be picked.
+    const renderProgramControl = () => {
         if (hardLock && !visiblePrograms.length) {
             return (
                 <div className="workspace-program-control workspace-program-control-error">
@@ -3499,7 +3504,9 @@ export const CustomLayout: React.FC = () => {
                 <Select
                     aria-label="Select programme"
                     allowClear={false}
-                    showSearch
+                    // No typing on phones: the list is short, and a search
+                    // box only brings up the keyboard over it.
+                    showSearch={!isMobile}
                     size="middle"
                     variant="borderless"
                     loading={loadingPrograms}
@@ -3703,7 +3710,7 @@ export const CustomLayout: React.FC = () => {
                                     </button>
 
                                     <div className="workspace-incubatee-mobile-program">
-                                        <ProgramControl />
+                                        {renderProgramControl()}
                                     </div>
 
                                     <div className="workspace-incubatee-mobile-right">
@@ -3737,7 +3744,7 @@ export const CustomLayout: React.FC = () => {
                                     )}
 
                                     <div className="workspace-topbar-actions">
-                                        {role !== "system_admin" && <ProgramControl />}
+                                        {role !== "system_admin" && renderProgramControl()}
                                         {renderAssistantAction()}
                                         {showDashboardFilter && (
                                             <DashboardFilterControl compact />
