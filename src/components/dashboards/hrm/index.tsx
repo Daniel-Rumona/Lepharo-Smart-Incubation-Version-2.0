@@ -118,38 +118,49 @@ const HRDashboard: React.FC = () => {
     const fetchAll = async () => {
         setLoading(true)
 
-        // Employees (users)
-        const usersSnap = await getDocs(
+        // The reads do not depend on each other, so all start at once instead of
+        // one after another. Each result is still awaited and applied in the old
+        // order, so a failed read stops the later updates exactly as before.
+        const usersRead = getDocs(
             query(
                 collection(db, 'users'),
                 where('role', 'not-in', ['incubatee', 'Incubatee', 'funder'])
             )
         )
+        const leaveRead = getDocs(collection(db, 'leaveRequests'))
+        const departmentsRead = getDocs(collection(db, 'departments'))
+        const centersRead = getDocs(collection(db, 'branches'))
+        // A read that fails after an earlier one already stopped this run was
+        // never awaited before; keep it from surfacing as an unhandled rejection.
+        for (const read of [leaveRead, departmentsRead, centersRead]) {
+            read.catch(() => undefined)
+        }
+
+        // Employees (users)
+        const usersSnap = await usersRead
         setEmployees(usersSnap.docs.map(d => ({ id: d.id, ...(d.data() as any) })))
 
         // Leave requests
-        const leaveSnap = await getDocs(collection(db, 'leaveRequests'))
+        const leaveSnap = await leaveRead
         setLeaveRequests(
             leaveSnap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))
         )
 
         // Organization counts: centers are stored as branches.
         const [departmentsSnap, centersSnap] = await Promise.all([
-            getDocs(collection(db, 'departments')),
-            getDocs(collection(db, 'branches'))
+            departmentsRead,
+            centersRead
         ])
         setDepartmentCount(departmentsSnap.size)
         setCenterCount(centersSnap.size)
 
-        // Events
-        const evSnap = await getDocs(collection(db, 'events'))
-        setEvents(
-            evSnap.docs.map(d => {
-                const data = d.data() as any
-                const t = dayjs(`${data.date}T${data.startTime || '00:00'}`)
-                return { id: d.id, ...data, time: t }
-            })
-        )
+        // Events are not read: nothing on this dashboard shows them (the events
+        // calendar and create-event modals below have no button that opens them,
+        // and upcomingNext7 is not rendered), yet reading them downloaded the whole
+        // events collection on every visit. If the calendar is wired to a button,
+        // load events when it opens:
+        //   getDocs(collection(db, 'events')) -> map to { id, ...data,
+        //   time: dayjs(`${data.date}T${data.startTime || '00:00'}`) } -> setEvents
 
         setLoading(false)
     }

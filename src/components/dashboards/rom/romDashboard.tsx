@@ -25,15 +25,18 @@ import {
   WarningOutlined,
   FileDoneOutlined,
   FundProjectionScreenOutlined,
+  LoadingOutlined,
 } from "@ant-design/icons";
 import {
   collection,
-  getDocs,
+  DocumentData,
   query,
   QueryConstraint,
+  QueryDocumentSnapshot,
   where,
 } from "firebase/firestore";
 import { db } from "@/firebase";
+import { CacheMissError, readDocs, type ReadSource } from "@/lib/cachedThenFresh";
 import dayjs, { Dayjs } from "dayjs";
 import { useNavigate } from "react-router-dom";
 import { useFullIdentity } from "@/hooks/useFullIdentity";
@@ -50,6 +53,54 @@ import { useColorMode } from "@/contexts/ThemeContext";
 
 const { Text } = Typography;
 const { RangePicker } = DatePicker;
+
+// Every field applicationProgramId() reads a programme from, in its order.
+const APPLICATION_PROGRAM_FIELDS = ["programId", "programID", "program.id", "program"];
+
+/**
+ * The application docs the dashboard counts for one programme, without reading
+ * every programme's applications. Per field applicationProgramId() falls back
+ * to, it fetches values that start with the id (the id itself, or the id with
+ * trailing whitespace) and values that start with ASCII whitespace (leading
+ * whitespace), so the trimmed match the caller applies afterwards sees the same
+ * documents a full read would give it. With no programme, or if a narrowed read
+ * is refused, it reads the whole collection as before.
+ *
+ * `source` picks the device cache or the server (src/lib/cachedThenFresh.ts).
+ */
+async function loadApplicationDocs(programId: string | undefined, source: ReadSource) {
+  const applicationsRef = collection(db, "applications");
+  const readAll = async () => (await readDocs(applicationsRef, source)).docs;
+  if (!programId) return readAll();
+
+  // [from, before): from <= value < before.
+  const ranges: Array<[string, string]> = [
+    [programId, `${programId}\uffff`],
+    ["\t", "!"],
+  ];
+  try {
+    const snaps = await Promise.all(
+      APPLICATION_PROGRAM_FIELDS.flatMap((field) =>
+        ranges.map(([from, before]) =>
+          readDocs(
+            query(applicationsRef, where(field, ">=", from), where(field, "<", before)),
+            source
+          )
+        )
+      )
+    );
+    const byId = new Map<string, QueryDocumentSnapshot<DocumentData>>();
+    snaps.forEach((snap) => snap.docs.forEach((d) => byId.set(d.id, d)));
+    return Array.from(byId.values());
+  } catch (error) {
+    // Say so: a refused narrowed read (rules or index) would otherwise only show
+    // up as the dashboard being slow again. A cache miss is expected; not logged.
+    if (source === "server") {
+      console.warn("[ROM dashboard] Narrowed applications read failed; reading all applications instead.", error);
+    }
+    return readAll();
+  }
+}
 
 /**
  * Field label for the follow-up filter bar.
@@ -684,6 +735,8 @@ const ROMDashboard: React.FC = () => {
     AssignedInterventionRow[]
   >([]);
   const [loading, setLoading] = useState(true);
+  // True while saved (cached) figures are on screen and the server read is running.
+  const [refreshing, setRefreshing] = useState(false);
   const [holdUpModalOpen, setHoldUpModalOpen] = useState(false);
   const [assignedDateRange, setAssignedDateRange] = useState<
     [Dayjs | null, Dayjs | null] | null
@@ -699,13 +752,14 @@ const ROMDashboard: React.FC = () => {
   const { user } = useFullIdentity();
   const { nameOf } = useDepartmentRoles();
   const { activeProgramId, isAllPrograms } = useActiveProgramId();
+  // This dashboard shows the register's rows, not its SME communication panels.
   const {
     loading: riskLoading,
     rows: riskRows,
     departments,
     isDepartmentScopedView,
     scopedDepartment,
-  } = useSMERiskRegisterData(activeProgramId);
+  } = useSMERiskRegisterData(activeProgramId, { includeCommunications: false });
   const loadTokenRef = useRef(0);
 
   const resetDashboardData = () => {
@@ -714,33 +768,42 @@ const ROMDashboard: React.FC = () => {
     setAssignedInterventions([]);
   };
 
+  /**
+   * One pass of the dashboard's load, from the device cache or the server
+   * (src/lib/cachedThenFresh.ts). Same queries, same processing. Puts its data
+   * on screen only if this load is still the current one and `beforeApply`
+   * (called synchronously, right before) agrees. Throws when the read fails, or
+   * when the cache has nothing usable. Read-only: no writes or notifications.
+   */
   const fetchData = async (
     programId: string | undefined,
-    loadToken: number
-  ) => {
-    setLoading(true);
-    resetDashboardData();
+    loadToken: number,
+    source: ReadSource,
+    beforeApply: () => boolean
+  ): Promise<void> => {
+    const scopedQuery = (collectionName: string) => {
+      const constraints: QueryConstraint[] = [];
 
-    try {
-      const scopedQuery = (collectionName: string) => {
-        const constraints: QueryConstraint[] = [];
+      if (programId) {
+        constraints.push(where("programId", "==", programId));
+      }
 
-        if (programId) {
-          constraints.push(where("programId", "==", programId));
-        }
+      return query(collection(db, collectionName), ...constraints);
+    };
 
-        return query(collection(db, collectionName), ...constraints);
-      };
+    const [appDocs, movSnap, interventionsSnap] = await Promise.all([
+      loadApplicationDocs(programId, source),
+      readDocs(scopedQuery("consolidatedMOVs"), source),
+      // Nothing cached for the programme's interventions: wait for the server.
+      readDocs(scopedQuery("assignedInterventions"), source, { emptyIsMiss: true }),
+    ]);
 
-      const [appsSnap, movSnap, interventionsSnap] = await Promise.all([
-        getDocs(collection(db, "applications")),
-        getDocs(scopedQuery("consolidatedMOVs")),
-        getDocs(scopedQuery("assignedInterventions")),
-      ]);
+    // Same for applications: an empty cached answer is not an answer.
+    if (source === "cache" && appDocs.length === 0) throw new CacheMissError("applications");
+    if (loadTokenRef.current !== loadToken || !beforeApply()) return;
 
-      if (loadTokenRef.current !== loadToken) return;
-
-      const apps = appsSnap.docs.map((d) => {
+    {
+      const apps = appDocs.map((d) => {
         const data = d.data() as any;
         return {
           id: d.id,
@@ -763,18 +826,51 @@ const ROMDashboard: React.FC = () => {
           ...(d.data() as Omit<AssignedInterventionRow, "id">),
         }))
       );
-    } catch (error) {
-      console.error("Failed to load ROM dashboard data:", error);
-    } finally {
-      if (loadTokenRef.current === loadToken) {
-        setLoading(false);
-      }
     }
   };
 
   useEffect(() => {
+    // Show saved data first, then refresh. Both passes start together; the
+    // cache pass renders only if it beats the server, which always replaces it.
     const loadToken = ++loadTokenRef.current;
-    fetchData(activeProgramId, loadToken);
+    const isCurrent = () => loadTokenRef.current === loadToken;
+    let serverSettled = false;
+    let shownFromCache = false;
+
+    setLoading(true);
+    setRefreshing(false);
+    resetDashboardData();
+
+    // The flags below are set in the same tick the data is applied, so a cache
+    // pass can never land on top of the server's answer.
+    fetchData(activeProgramId, loadToken, "cache", () => {
+      if (serverSettled) return false;
+      shownFromCache = true;
+      setLoading(false);
+      setRefreshing(true);
+      return true;
+    }).catch(() => {
+      // Nothing usable on the device: wait for the server, as before.
+    });
+
+    fetchData(activeProgramId, loadToken, "server", () => {
+      serverSettled = true;
+      return true;
+    })
+      .catch((error) => {
+        serverSettled = true;
+        if (!isCurrent()) return;
+        console.error("Failed to load ROM dashboard data:", error);
+        // Cached figures can be incomplete; with no server answer to confirm
+        // them, fall back to what a failed load showed before: nothing.
+        if (shownFromCache) resetDashboardData();
+      })
+      .finally(() => {
+        if (isCurrent()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      });
   }, [activeProgramId, isAllPrograms]);
 
   const acceptedApplications = useMemo(
@@ -1092,6 +1188,9 @@ const ROMDashboard: React.FC = () => {
       )
     : 0;
   const metricsLoading = loading || riskLoading;
+  // Accepted SMEs and Active Interventions use none of the risk register's
+  // data, so they need not wait for it once this page's own figures are in.
+  const ownMetricsLoading = loading;
   const appointmentDepartmentScopeIds = useMemo(
     () =>
       departments
@@ -1249,7 +1348,7 @@ const ROMDashboard: React.FC = () => {
             title="Accepted SMEs"
             value={totalParticipants}
             subtitle="Matches Applications and SME Overview"
-            loading={metricsLoading}
+            loading={ownMetricsLoading}
           />
         </Col>
 
@@ -1270,7 +1369,7 @@ const ROMDashboard: React.FC = () => {
               </Space>
             }
             subtitle="All Departments | My Department"
-            loading={metricsLoading}
+            loading={ownMetricsLoading}
           />
         </Col>
 
@@ -1307,7 +1406,17 @@ const ROMDashboard: React.FC = () => {
 
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
         <Col xs={24} xl={12}>
-          <MotionCard title="Monitoring Operations">
+          <MotionCard
+            title="Monitoring Operations"
+            extra={
+              refreshing ? (
+                <Text type="secondary" style={{ fontSize: 12 }} role="status">
+                  <LoadingOutlined style={{ marginRight: 6 }} />
+                  Updating…
+                </Text>
+              ) : null
+            }
+          >
             <Row gutter={[32, 20]}>
               <Col xs={24} lg={12}>
                 <Space direction="vertical" size={12} style={{ width: "100%" }}>

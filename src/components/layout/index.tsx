@@ -97,6 +97,7 @@ import {
     AlertOutlined,
 } from "@ant-design/icons";
 import { useFullIdentity } from "@/hooks/useFullIdentity";
+import { preloadHomePageChunk } from "@/lib/routePreload";
 import { DepartmentRoleKey, useDepartmentRoles } from "@/services/departmentRoles";
 import { safeLocal } from "@/utils/safeStorage";
 import { RouteFallback } from "@/components/layout/RouteFallback";
@@ -507,6 +508,18 @@ export const CustomLayout: React.FC = () => {
     const [programsLoaded, setProgramsLoaded] = useState(false);
     const [activeProgramId, setActiveProgramId] =
         useState<ActiveProgramId>("all");
+    // True once step 3 below has chosen the programme. Pages are held behind the
+    // workspace loader until then: they used to mount on "all", run their
+    // biggest unfiltered queries, and run them all again a moment later when
+    // the real programme arrived.
+    const [programScopeReady, setProgramScopeReady] = useState(false);
+
+    // While the workspace is being prepared (role, programmes, programme scope),
+    // start downloading the landing page's code so it can render as soon as the
+    // loader goes, instead of only then asking for its chunk.
+    useEffect(() => {
+        preloadHomePageChunk(location.pathname);
+    }, [location.pathname]);
 
     const SESSION_STORAGE_KEY = "activeSessionId";
 
@@ -686,14 +699,33 @@ export const CustomLayout: React.FC = () => {
         ensureLockedProgramLoaded();
     }, [hardLock, scopedProgramIds, programById]);
 
+    // The fields below come from the users document IdentityContext already
+    // loaded (it spreads the whole document into `user`); reading it again here
+    // put one more round trip in front of the workspace. Re-run only when one of
+    // the fields used here changes.
+    const layoutProfileKey = [
+        user?.id,
+        user?.email,
+        user?.participantId,
+        (user as any)?.rawRole,
+        JSON.stringify((user as any)?.assignedBranch ?? (user as any)?.branchId ?? null),
+        (user as any)?.departmentId,
+        JSON.stringify((user as any)?.assignedPrograms ?? (user as any)?.assignedProgramId ?? null),
+        (user as any)?.trainingId,
+        (user as any)?.trainingRole,
+    ].join("|");
+
     useEffect(() => {
         const run = async () => {
             if (!user?.id) return;
-            const snap = await getDoc(doc(db, "users", String(user.id)));
-            if (!snap.exists()) return;
-            const data = snap.data() as any;
+            const data = user as any;
+            // A View As session stored before rawRole existed only has the
+            // underscored role; spaces and underscores both normalise away.
+            const storedRole = data.rawRole ?? String(data.role || "").replace(/_/g, " ");
+            // No users document: identity falls back to "guest"; the layout never had a role then.
+            if (!storedRole || (data.rawRole === undefined && data.role === "guest")) return;
 
-            const cleanRole = data.role?.toLowerCase()?.replace(/\s+/g, "") as
+            const cleanRole = String(storedRole).toLowerCase().replace(/\s+/g, "") as
                 | UserRole
                 | undefined;
 
@@ -801,7 +833,8 @@ export const CustomLayout: React.FC = () => {
         };
 
         run().finally(() => setProfileLoaded(true));
-    }, [user?.id, user?.email, user?.participantId]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [layoutProfileKey]);
 
     // ─────────────────────────────────────────────────────
     // 2) Load programs
@@ -894,6 +927,9 @@ export const CustomLayout: React.FC = () => {
             next = visiblePrograms[0].id;
         } else if (hardLock) {
             if (!visiblePrograms.length) {
+                // The locked programme may still be loading (ensureLockedProgramLoaded);
+                // don't hold the workspace for it.
+                setProgramScopeReady(true);
                 return;
             }
             const only = scopedProgramIds[0];
@@ -915,7 +951,12 @@ export const CustomLayout: React.FC = () => {
             else next = "all";
         }
 
+        // Pages read this when they first render, which happens before the
+        // broadcast effect below runs (child effects run before parent effects),
+        // so set it now: they start on the right programme instead of "all".
+        if (typeof window !== "undefined") (window as any).__ACTIVE_PROGRAM_ID__ = next;
         setActiveProgramId((prev) => (prev === next ? prev : next));
+        setProgramScopeReady(true);
     }, [
         programsLoaded,
         profileLoaded,
@@ -937,6 +978,9 @@ export const CustomLayout: React.FC = () => {
     const lastBroadcastRef = useRef<ActiveProgramId | undefined>(undefined);
 
     useEffect(() => {
+        // Wait for step 3: in its first render this effect still sees the initial
+        // "all" and used to broadcast it before the real programme.
+        if (!programScopeReady) return;
         if (!programsLoaded || !profileLoaded || departmentRolesLoading) return;
         if (activeProgramId === lastBroadcastRef.current) return;
 
@@ -972,6 +1016,7 @@ export const CustomLayout: React.FC = () => {
         }
     }, [
         activeProgramId,
+        programScopeReady,
         programsLoaded,
         profileLoaded,
         departmentRolesLoading,
@@ -2358,24 +2403,24 @@ export const CustomLayout: React.FC = () => {
             .trim()
             .toLowerCase();
         if (email) {
-            for (const collectionName of [
-                "coordinators",
-                "consultants",
-                "operationsStaff",
-            ]) {
-                try {
-                    const snap = await getDocs(
+            // Independent lookups: ask all three at once, not one after another.
+            // Best-effort - a failed lookup just skips that source for the badge count.
+            const results = await Promise.allSettled(
+                ["coordinators", "consultants", "operationsStaff"].map((collectionName) =>
+                    getDocs(
                         query(
                             collection(db, collectionName),
                             where("email", "==", email),
                             limit(1)
                         )
-                    );
-                    if (!snap.empty) ids.add(snap.docs[0].id);
-                } catch {
-                    // Best-effort - a missed identity just skips that source for the badge count.
+                    )
+                )
+            );
+            results.forEach((result) => {
+                if (result.status === "fulfilled" && !result.value.empty) {
+                    ids.add(result.value.docs[0].id);
                 }
-            }
+            });
         }
 
         return Array.from(ids);
@@ -2432,21 +2477,24 @@ export const CustomLayout: React.FC = () => {
                     ...emails.map((email) => where("assigneeEmail", "==", email)),
                 ];
 
-                for (const constraint of probes) {
-                    try {
-                        const snap = await getDocs(
+                // All probes at once; any hit means "yes".
+                const results = await Promise.allSettled(
+                    probes.map((constraint) =>
+                        getDocs(
                             query(
                                 collection(db, "assignedInterventions"),
                                 constraint,
                                 limit(1)
                             )
-                        );
-                        if (!snap.empty) {
-                            if (!cancelled) setHasOwnAssignments(true);
-                            return;
-                        }
-                    } catch {
+                        )
+                    )
+                );
+                for (const result of results) {
+                    if (result.status === "rejected") {
                         lookupFailed = true;
+                    } else if (!result.value.empty) {
+                        if (!cancelled) setHasOwnAssignments(true);
+                        return;
                     }
                 }
 
@@ -3416,7 +3464,8 @@ export const CustomLayout: React.FC = () => {
 
     // Incubatees also wait for the acceptance check, so an applicant never
     // sees the workspace flash before the redirect.
-    const layoutReady = !!role && programsLoaded && (role !== "incubatee" || profileLoaded);
+    const layoutReady =
+        !!role && programsLoaded && programScopeReady && (role !== "incubatee" || profileLoaded);
     if (!layoutReady) {
         // The overlay paints its own theme-aware full-screen ground; a wrapper
         // here used to hard-code white and flash on dark mode.

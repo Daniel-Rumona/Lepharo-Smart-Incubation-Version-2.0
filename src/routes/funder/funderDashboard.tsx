@@ -112,16 +112,8 @@ const FunderDashboard: React.FC = () => {
     const [participants, setParticipants] = useState<Record<string, Participant>>(
         {}
     )
-    const [aiByParticipant, setAiByParticipant] = useState<
-        Record<string, AssignedIntervention[]>
-    >({})
-    // hasSubInterventions/subInterventions for the SME-level completion
-    // rollup - a completed assignment only finishes the whole intervention
-    // once every active sub-intervention has its own completed assignment.
-    const [interventionDefsById, setInterventionDefsById] = useState<Record<string, any>>({})
 
     const appsUnsubRef = useRef<Unsubscribe | null>(null)
-    const aiUnsubRef = useRef<Unsubscribe | null>(null)
 
     // Applications & participants
     useEffect(() => {
@@ -202,68 +194,11 @@ const FunderDashboard: React.FC = () => {
         }
     }, [identityLoading, activeProgramId])
 
-    // assignedInterventions (for completed fallback)
-    useEffect(() => {
-        if (!activeProgramId) return
-        if (aiUnsubRef.current) {
-            aiUnsubRef.current()
-            aiUnsubRef.current = null
-        }
-
-        const qAI = query(
-            collection(db, 'assignedInterventions'),
-            where('programId', '==', activeProgramId)
-        )
-
-        aiUnsubRef.current = onSnapshot(
-            qAI,
-            snap => {
-                const list: AssignedIntervention[] = snap.docs.map(d => ({
-                    id: d.id,
-                    ...(d.data() as any)
-                }))
-                const grouped: Record<string, AssignedIntervention[]> = {}
-                for (const it of list) {
-                    const pid = it.participantId || 'unknown'
-                    if (!grouped[pid]) grouped[pid] = []
-                    grouped[pid].push(it)
-                }
-                setAiByParticipant(grouped)
-            },
-            () => setAiByParticipant({})
-        )
-
-        return () => {
-            if (aiUnsubRef.current) {
-                aiUnsubRef.current()
-                aiUnsubRef.current = null
-            }
-        }
-    }, [activeProgramId])
-
-    // Definitions needed for the completion rollup - only fetches ids not
-    // already cached.
-    useEffect(() => {
-        const ids = Array.from(
-            new Set(
-                Object.values(aiByParticipant)
-                    .flat()
-                    .map(it => String((it as any)?.interventionId || ''))
-                    .filter(Boolean)
-            )
-        ).filter(id => !interventionDefsById[id])
-        if (!ids.length) return
-
-            ; (async () => {
-                const out: Record<string, any> = {}
-                for (let i = 0; i < ids.length; i += 10) {
-                    const chunk = ids.slice(i, i + 10)
-                    const snap = await getDocs(query(collection(db, 'interventions'), where(documentId(), 'in', chunk)))
-                    snap.docs.forEach(d => { out[d.id] = { id: d.id, ...(d.data() as any) } })
-                }
-                setInterventionDefsById(prev => ({ ...prev, ...out }))
-            })().catch(() => { })
-    }, [aiByParticipant, interventionDefsById])
+    // A live listener on the programme's assignedInterventions and a lookup of their
+    // intervention definitions used to run here, feeding an "interventions required :
+    // completed" figure that nothing on this dashboard displays. Both were removed
+    // (they downloaded every assignment of the programme and kept listening). To show
+    // that figure, restore them from git history (computeSmeCompletedInterventionIds).
 
     // No date filter: the funder view always covers all applications.
     const filteredApps = apps
@@ -276,21 +211,6 @@ const FunderDashboard: React.FC = () => {
     // ---------- Metrics ----------
     const totalSMEs = acceptedApps.length
 
-    // Interventions required : completed
-    const interventionsSummary = useMemo(() => {
-        let required = 0
-        for (const a of acceptedApps) {
-            required += countFromUnknown(a.interventions?.required)
-        }
-        // A completed assignment only means the whole intervention is done
-        // when it has no sub-interventions - otherwise every active
-        // sub-intervention needs its own completed assignment first.
-        const completed = Object.values(aiByParticipant).reduce(
-            (acc, list) => acc + computeSmeCompletedInterventionIds(list, interventionDefsById).size,
-            0
-        )
-        return { required, completed }
-    }, [acceptedApps, aiByParticipant, interventionDefsById])
 
     // BBBEE distribution & mode (most common actual level)
     const { beeMode, beeDist } = useMemo(() => {

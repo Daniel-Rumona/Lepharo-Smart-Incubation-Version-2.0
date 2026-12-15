@@ -750,6 +750,21 @@ export const getAppointmentMetrics = (appointment?: AppointmentRecord | null) =>
     }
 }
 
+/** Appointments assigned to any of these ids or this email, read in parallel (an `in` query takes 30 values). */
+async function getAppointmentsForAssignee(ids: string[], email?: string | null) {
+    const emails = Array.from(new Set(compact([lower(email), String(email || '').trim()])))
+    const queries = [
+        ...Array.from({ length: Math.ceil(ids.length / 30) }, (_, index) =>
+            query(collection(db, 'appointments'), where('assigneeId', 'in', ids.slice(index * 30, index * 30 + 30)))
+        ),
+        ...(emails.length ? [query(collection(db, 'appointments'), where('assigneeEmail', 'in', emails))] : []),
+    ]
+    const snapshots = await Promise.all(queries.map((item) => getDocs(item)))
+    const byId = new Map<string, { id: string; data: any }>()
+    snapshots.forEach((snap) => snap.docs.forEach((item) => byId.set(item.id, { id: item.id, data: item.data() })))
+    return Array.from(byId.values())
+}
+
 export async function fetchAppointments(filters: AppointmentQuery): Promise<AppointmentRecord[]> {
     const requestedAssigneeIds = compact([
         ...(filters.assigneeIds || []),
@@ -768,10 +783,19 @@ export async function fetchAppointments(filters: AppointmentQuery): Promise<Appo
     const constraints: QueryConstraint[] = []
     if (filters.departmentId) constraints.push(where('departmentId', '==', filters.departmentId))
     if (filters.programId) constraints.push(where('programId', '==', filters.programId))
-    const snap = await getDocs(query(collection(db, 'appointments'), ...constraints))
-    const canonicalViews = await hydrateAppointmentViews(
-        snap.docs.map((item) => ({ id: item.id, data: item.data() as any }))
-    )
+    // One person's appointments are asked for on every page (the coverage check)
+    // and in the calendar. Fetching the whole programme -- or with no programme,
+    // the whole collection -- and every linked session before keeping that
+    // person's rows made each page wait on hundreds of reads. Appointments carry
+    // their own assigneeId/assigneeEmail, which is what the view uses, so ask the
+    // server for exactly those; the filters below still apply unchanged.
+    const rawAppointments =
+        requestedAssigneeIds.length || filters.assigneeEmail
+            ? await getAppointmentsForAssignee(requestedAssigneeIds, filters.assigneeEmail)
+            : (await getDocs(query(collection(db, 'appointments'), ...constraints))).docs.map(
+                  (item) => ({ id: item.id, data: item.data() as any })
+              )
+    const canonicalViews = await hydrateAppointmentViews(rawAppointments)
     return canonicalViews
         .map((item) => normalizeAppointmentRecord(item.id, item))
         .filter(

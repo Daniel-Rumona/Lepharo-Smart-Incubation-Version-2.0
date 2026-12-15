@@ -18,26 +18,38 @@ export const LOGIN_CHECK_FAILED_MESSAGE =
 
 export type LoginAccess = 'allowed' | 'denied' | 'unknown'
 
-// One answer per login per tab, so page navigation does not call the server again.
+// An "allowed" answer is remembered per login for a while, across tabs and app
+// restarts. It used to last one tab only, so every new tab or reopened PWA held
+// the whole app behind this call (and the function's cold start) before
+// anything rendered. Someone removed from the testers list is signed out at the
+// next check after the answer expires; "denied" is never remembered.
 const cacheKey = (uid: string) => `lph.loginAccess.${uid}`
+const ALLOWED_FOR_MS = 12 * 60 * 60 * 1000
+
+const rememberedAllowed = (uid: string) => {
+    try {
+        const at = Number(localStorage.getItem(cacheKey(uid)) || 0)
+        return at > 0 && Date.now() - at < ALLOWED_FOR_MS
+    } catch {
+        return false // Storage blocked: ask the server.
+    }
+}
+
+const rememberAllowed = (uid: string) => {
+    try {
+        localStorage.setItem(cacheKey(uid), String(Date.now()))
+    } catch {
+        // Asked again next time.
+    }
+}
 
 export async function checkLoginAccess(user: Pick<User, 'uid' | 'email'>): Promise<LoginAccess> {
     if ((user.email || '').trim().toLowerCase().endsWith(STAFF_EMAIL_DOMAIN)) return 'allowed'
-    try {
-        if (sessionStorage.getItem(cacheKey(user.uid)) === 'allowed') return 'allowed'
-    } catch {
-        // Storage blocked: ask the server.
-    }
+    if (rememberedAllowed(user.uid)) return 'allowed'
     try {
         const { data } = await httpsCallable<unknown, { allowed?: boolean }>(functions, 'checkLoginAccess')()
         const access: LoginAccess = data?.allowed ? 'allowed' : 'denied'
-        if (access === 'allowed') {
-            try {
-                sessionStorage.setItem(cacheKey(user.uid), 'allowed')
-            } catch {
-                // Asked again next time.
-            }
-        }
+        if (access === 'allowed') rememberAllowed(user.uid)
         return access
     } catch (error) {
         console.warn('Could not check sign-in access', error)

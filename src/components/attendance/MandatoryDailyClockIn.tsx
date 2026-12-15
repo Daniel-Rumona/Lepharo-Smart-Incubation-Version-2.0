@@ -157,9 +157,15 @@ const MandatoryDailyClockIn = () => {
         }
 
         setCheckingEntry(true)
+        // Only today's row is used below (entry.date === today), so ask the
+        // server for that day alone instead of every timesheet the user ever had.
+        // Clock-ins store `date` as a 'YYYY-MM-DD' string, and an equality filter
+        // keeps exactly the rows the strict comparison below would keep.
+        // Served by the timesheets (userId, date) index in firestore.indexes.json.
         const timesheetQuery = query(
             collection(db, 'timesheets'),
-            where('userId', '==', user.uid)
+            where('userId', '==', user.uid),
+            where('date', '==', today)
         )
 
         return onSnapshot(

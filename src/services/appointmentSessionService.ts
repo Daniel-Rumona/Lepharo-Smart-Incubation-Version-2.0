@@ -132,14 +132,15 @@ export async function hydrateAppointmentViews(
   ))
   if (!sessionIds.length) return []
 
+  // The batches are independent: read them together, not one round trip after another.
   const sessions = new Map<string, AppointmentSession>()
-  for (const group of chunks(sessionIds, 30)) {
-    const snapshot = await getDocs(query(
-      collection(db, 'appointmentSessions'),
-      where(documentId(), 'in', group)
-    ))
+  const snapshots = await Promise.all(chunks(sessionIds, 30).map(group => getDocs(query(
+    collection(db, 'appointmentSessions'),
+    where(documentId(), 'in', group)
+  ))))
+  snapshots.forEach(snapshot =>
     snapshot.docs.forEach(item => sessions.set(item.id, item.data() as AppointmentSession))
-  }
+  )
 
   const views = canonicalAppointments.flatMap(item => {
     const session = sessions.get(item.data.appointmentSessionId.trim())

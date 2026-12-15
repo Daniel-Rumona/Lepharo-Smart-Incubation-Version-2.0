@@ -1,24 +1,26 @@
 // src/routes/dashboard/DashboardSwitcher.tsx
-import React from 'react'
+import React, { Suspense, lazy } from 'react'
 import { Result } from 'antd'
 import { AnimatePresence, motion } from 'framer-motion'
 import { DashboardLoader } from '@/components/layout/DashboardLoader'
 import { useFullIdentity } from '@/hooks/useFullIdentity'
 import { DepartmentRoleKey, useDepartmentRoles } from '@/services/departmentRoles'
 
-import LegalDashboard from '@/components/dashboards/legal/legalDashboard'
-import OperationsDashboard from './OperationsDashboard'
-import TrainingDashboard from '@/components/dashboards/training'
-import ROMDashboard from '@/components/dashboards/rom/romDashboard'
-import WellnessDashboard from '@/components/dashboards/wellness'
-import MarketingDashboard from '@/components/dashboards/marketing'
-import FinanceDashboard from '@/components/dashboards/finance'
-import InhouseFinanceDashboard from './inhouse/FinanceDashboard'
-import MarketLinkagesDashboard from '@/components/dashboards/linkage'
-import HSEDashboard from '@/components/dashboards/hse'
-import PDSDashboard from '@/components/dashboards/pds'
-import HRDashboard from '@/components/dashboards/hrm'
-import StakeholderEngagementDashboard from '@/components/dashboards/stakeholder'
+// Each department sees one dashboard, so each is its own chunk: importing them
+// statically made every operations user download all twelve before seeing one.
+const LegalDashboard = lazy(() => import('@/components/dashboards/legal/legalDashboard'))
+const OperationsDashboard = lazy(() => import('./OperationsDashboard'))
+const TrainingDashboard = lazy(() => import('@/components/dashboards/training'))
+const ROMDashboard = lazy(() => import('@/components/dashboards/rom/romDashboard'))
+const WellnessDashboard = lazy(() => import('@/components/dashboards/wellness'))
+const MarketingDashboard = lazy(() => import('@/components/dashboards/marketing'))
+const FinanceDashboard = lazy(() => import('@/components/dashboards/finance'))
+const InhouseFinanceDashboard = lazy(() => import('./inhouse/FinanceDashboard'))
+const MarketLinkagesDashboard = lazy(() => import('@/components/dashboards/linkage'))
+const HSEDashboard = lazy(() => import('@/components/dashboards/hse'))
+const PDSDashboard = lazy(() => import('@/components/dashboards/pds'))
+const HRDashboard = lazy(() => import('@/components/dashboards/hrm'))
+const StakeholderEngagementDashboard = lazy(() => import('@/components/dashboards/stakeholder'))
 
 const DASHBOARD_BY_ROLE: Partial<Record<DepartmentRoleKey, React.ComponentType>> = {
     legal: LegalDashboard,
@@ -45,7 +47,11 @@ export const DashboardSwitcher: React.FC = () => {
 
     const renderDashboard = () => {
         const Dashboard = (role && DASHBOARD_BY_ROLE[role]) || OperationsDashboard
-        return <Dashboard />
+        return (
+            <Suspense fallback={<DashboardLoader />}>
+                <Dashboard />
+            </Suspense>
+        )
     }
 
     return (
