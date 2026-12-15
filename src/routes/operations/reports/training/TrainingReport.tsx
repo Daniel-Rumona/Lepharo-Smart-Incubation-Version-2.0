@@ -1,0 +1,546 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { Alert, Button, Card, Col, Empty, Progress, Row, Segmented, Space, Table, Tag, Typography, theme } from "antd";
+import type { ColumnsType } from "antd/es/table";
+import {
+    AlertOutlined,
+    AppstoreOutlined,
+    BookOutlined,
+    CheckCircleOutlined,
+    DownloadOutlined,
+    SafetyCertificateOutlined,
+    ScheduleOutlined,
+    TeamOutlined,
+    TrophyOutlined,
+} from "@ant-design/icons";
+import Highcharts from "highcharts";
+import HighchartsReact from "highcharts-react-official";
+import dayjs, { type Dayjs } from "dayjs";
+import { collection, getDocs, query, where } from "firebase/firestore";
+
+import { db } from "@/firebase";
+import { DashboardLoader } from "@/components/layout/DashboardLoader";
+import { DashboardFilterBar } from "@/components/dashboards/metrics/Header";
+import { MetricTile, type MetricTone } from "@/components/dashboards/metrics/MetricTile";
+import MobileCardList, { type MobileCardContent } from "@/components/shared/MobileCardList";
+import { useIsMobile } from "@/hooks/useIsMobile";
+import { useDashboardDateRange } from "@/lib/useDashboardDateRange";
+import type { Training } from "@/components/trainings/trainingStorage";
+import type { TrainingCertificate } from "@/components/trainings/certification";
+import { planSessionLabel } from "@/components/trainings/trainingPlan";
+import {
+    buildTrainingView,
+    pct,
+    useTrainingProgram,
+    type SmeRow,
+    type TrainingView,
+} from "@/components/dashboards/training/useTrainingProgram";
+import { cardStyle, REPORT_COLORS, visibleDataLabels, withLabels } from "../universal/reportingUtils";
+import "../universal/reporting-mobile.css";
+
+const { Text } = Typography;
+
+type ReportTab = "Overview" | "Attendance" | "Courses" | "Follow-ups";
+
+type SessionStat = {
+    key: string;
+    title: string;
+    date: Date | null;
+    facilitator: string;
+    invited: number;
+    attended: number;
+    rate: number | null;
+};
+
+const attendanceColor = (rate: number | null) =>
+    rate === null ? "default" : rate >= 75 ? "green" : rate >= 50 ? "gold" : "red";
+
+const rateTag = (rate: number | null) => (
+    <Tag color={attendanceColor(rate)} style={{ marginInlineEnd: 0 }}>
+        {rate === null ? "No sessions" : `${rate}%`}
+    </Tag>
+);
+
+const sessionStats = (view: TrainingView): SessionStat[] =>
+    view.held
+        .map((s) => {
+            const invited = s.invites.length;
+            const attended = s.invites.filter((i) => i.attendance?.status === "attended").length;
+            return {
+                key: s.plan.id,
+                title: planSessionLabel(s.plan),
+                date: s.start,
+                facilitator: s.plan.deliveredBy || s.plan.facilitatorName || "—",
+                invited,
+                attended,
+                rate: invited ? pct(attended, invited) : null,
+            };
+        })
+        .sort((a, b) => (a.date?.getTime() || 0) - (b.date?.getTime() || 0));
+
+const csvCell = (value: unknown) => {
+    const text = value === null || value === undefined ? "" : String(value);
+    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+};
+
+function downloadCsv(training: Training, range: [Dayjs, Dayjs], rows: SmeRow[], hasCourses: boolean) {
+    const header = [
+        "SME",
+        "Company",
+        "Email",
+        "Sessions attended",
+        "Sessions invited to",
+        "People attended",
+        "People invited",
+        "Attendance %",
+        ...(hasCourses ? ["Course completion %", "Assessment average %"] : []),
+        "Follow-ups",
+    ];
+    const lines = rows.map((r) =>
+        [
+            r.sme.name,
+            r.sme.companyName,
+            r.sme.email,
+            r.attended,
+            r.held,
+            r.peopleAttended,
+            r.peopleInvited,
+            r.held ? pct(r.attended, r.held) : "",
+            ...(hasCourses ? [r.coursePercent ?? "", r.averageScore ?? ""] : []),
+            r.flags.join("; "),
+        ].map(csvCell).join(",")
+    );
+    const csv = "﻿" + [header.join(","), ...lines].join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${training.name} report ${range[0].format("YYYY-MM-DD")} to ${range[1].format("YYYY-MM-DD")}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+}
+
+/**
+ * The reports page when a training is the active programme. The programme
+ * report counts interventions, which a training doesn't have, so it showed
+ * zeros; this reports enrolment, delivery, attendance, course progress and
+ * certificates for the training in the reporting period instead.
+ */
+export default function TrainingReport({ training }: { training: Training }) {
+    const { token } = theme.useToken();
+    const isMobile = useIsMobile();
+    const { data, loading, error, reload } = useTrainingProgram(training);
+    const [tab, setTab] = useState<ReportTab>("Overview");
+
+    const { range: dashboardRange } = useDashboardDateRange();
+    const range = useMemo<[Dayjs, Dayjs]>(
+        () => dashboardRange ?? [dayjs(training.durationStart || "2000-01-01").startOf("day"), dayjs().endOf("day")],
+        [dashboardRange, training.durationStart]
+    );
+
+    // Certificates are Training Academy records; a department that can see the
+    // training but not them just gets no certificate tile.
+    const [certificates, setCertificates] = useState<TrainingCertificate[] | null>(null);
+    useEffect(() => {
+        let cancelled = false;
+        getDocs(query(collection(db, "trainingCertificates"), where("trainingId", "==", training.id)))
+            .then((snap) => {
+                if (!cancelled)
+                    setCertificates(snap.docs.map((d) => ({ ...(d.data() as Omit<TrainingCertificate, "id">), id: d.id })));
+            })
+            .catch(() => !cancelled && setCertificates(null));
+        return () => {
+            cancelled = true;
+        };
+    }, [training.id]);
+
+    const view = useMemo(
+        () => (data ? buildTrainingView(data, training, [range[0].toDate(), range[1].toDate()]) : null),
+        [data, training, range]
+    );
+    const sessions = useMemo(() => (view ? sessionStats(view) : []), [view]);
+
+    if (loading) return <DashboardLoader label="Preparing the training report" />;
+    if (error || !view)
+        return (
+            <Alert
+                type="error"
+                showIcon
+                style={{ margin: 24 }}
+                message={error || "Could not load this training."}
+                description="Training enrolments are visible to Training Academy staff and programme staff. If you should see this training, ask an administrator to check your access."
+                action={<Button onClick={reload}>Retry</Button>}
+            />
+        );
+
+    const hasCourses = view.courses.length > 0;
+    const unscheduled = view.live.filter((s) => !s.booked).length;
+    const scheduled = view.live.length - unscheduled;
+    const issued = certificates?.filter((c) => c.status === "issued" && c.issuedAt && !dayjs(c.issuedAt).isBefore(range[0]) && !dayjs(c.issuedAt).isAfter(range[1]));
+    const awaitingSignature = certificates?.filter((c) => c.status === "pending_signature").length || 0;
+
+    const metrics: Array<{ title: string; mobileTitle: string; value: React.ReactNode; icon: React.ReactNode; tone: MetricTone }> = [
+        { title: "Enrolled SMEs", mobileTitle: "Enrolled", value: view.enrolled.length, icon: <TeamOutlined />, tone: "accent" },
+        {
+            title: "Attendance",
+            mobileTitle: "Attendance",
+            value: view.attendanceRate === null ? "—" : `${view.attendanceRate}%`,
+            icon: <CheckCircleOutlined />,
+            tone: "success",
+        },
+        {
+            title: "Sessions Held",
+            mobileTitle: "Sessions held",
+            value: `${view.held.length} / ${scheduled}`,
+            icon: <ScheduleOutlined />,
+            tone: "info",
+        },
+    ];
+    if (hasCourses)
+        metrics.push(
+            {
+                title: "Course Completion",
+                mobileTitle: "Courses",
+                value: view.courseAverage === null ? "—" : `${view.courseAverage}%`,
+                icon: <BookOutlined />,
+                tone: "warning",
+            },
+            {
+                title: "Assessment Average",
+                mobileTitle: "Assessments",
+                value: view.averageScore === null ? "—" : `${view.averageScore}%`,
+                icon: <TrophyOutlined />,
+                tone: "neutral",
+            }
+        );
+    if (issued)
+        metrics.push({
+            title: "Certificates Issued",
+            mobileTitle: "Certificates",
+            value: issued.length,
+            icon: <SafetyCertificateOutlined />,
+            tone: "success",
+        });
+
+    const tabs: Array<{ label: string; value: ReportTab; icon: React.ReactNode }> = [
+        { label: "Overview", value: "Overview", icon: <AppstoreOutlined /> },
+        { label: "Attendance", value: "Attendance", icon: <CheckCircleOutlined /> },
+        ...(hasCourses ? [{ label: "Courses", value: "Courses" as ReportTab, icon: <BookOutlined /> }] : []),
+        { label: "Follow-ups", value: "Follow-ups", icon: <AlertOutlined /> },
+    ];
+    const activeTab: ReportTab = tabs.some((t) => t.value === tab) ? tab : "Overview";
+
+    const chartBase: Highcharts.Options = {
+        chart: { backgroundColor: "transparent", height: isMobile ? 300 : 360, ...(isMobile ? { spacing: [8, 4, 8, 4] } : {}) },
+        title: { text: undefined },
+        credits: { enabled: false },
+        tooltip: { shared: true },
+    };
+
+    const attendanceChart: Highcharts.Options = {
+        ...chartBase,
+        xAxis: {
+            categories: sessions.map((s) => `${s.date ? dayjs(s.date).format("DD MMM") : ""} ${s.title}`.trim()),
+            labels: { rotation: sessions.length > (isMobile ? 2 : 6) ? -45 : 0, style: { textOverflow: "ellipsis", width: isMobile ? 90 : 140 } },
+        },
+        yAxis: [
+            { min: 0, allowDecimals: false, title: { text: isMobile ? undefined : "People" } },
+            { min: 0, max: 100, opposite: true, title: { text: isMobile ? undefined : "Attendance %" } },
+        ],
+        plotOptions: { column: { dataLabels: visibleDataLabels() }, spline: { dataLabels: visibleDataLabels("{y}%") } },
+        series: [
+            withLabels({ type: "column", name: "Invited", data: sessions.map((s) => s.invited), color: REPORT_COLORS.assigned }),
+            withLabels({ type: "column", name: "Attended", data: sessions.map((s) => s.attended), color: REPORT_COLORS.completed }),
+            withLabels({ type: "spline", name: "Attendance", data: sessions.map((s) => s.rate ?? 0), color: REPORT_COLORS.pending, yAxis: 1 }),
+        ],
+    };
+
+    const courseChart: Highcharts.Options = {
+        ...chartBase,
+        chart: { ...chartBase.chart, type: "bar", height: isMobile ? Math.max(220, view.courses.length * 56 + 90) : 360 },
+        xAxis: { categories: view.courses.map((c) => c.title), ...(isMobile ? { labels: { style: { width: 110, textOverflow: "ellipsis" } } } : {}) },
+        yAxis: { min: 0, max: 100, title: { text: isMobile ? undefined : "Average completion %" } },
+        plotOptions: { bar: { dataLabels: visibleDataLabels("{y}%") } },
+        series: [withLabels({ type: "bar", name: "Average completion", data: view.courses.map((c) => c.average), color: REPORT_COLORS.completed })],
+    };
+
+    const bar = (label: string, count: number, total: number, color: string) => (
+        <div key={label} style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <Text style={{ width: isMobile ? 104 : 120, flexShrink: 0, fontSize: 13 }}>{label}</Text>
+            <Progress percent={pct(count, total)} showInfo={false} strokeColor={color} trailColor={token.colorFillSecondary} size="small" style={{ flex: 1, margin: 0 }} />
+            <Text strong style={{ width: 34, textAlign: "right", flexShrink: 0, fontSize: 13 }}>
+                {count}
+            </Text>
+        </div>
+    );
+
+    const periodLabel = `${range[0].format("DD MMM")} – ${range[1].format("DD MMM YYYY")}`;
+    const smeAttendanceRate = (r: SmeRow) => (r.held ? pct(r.attended, r.held) : null);
+
+    const smeColumns: ColumnsType<SmeRow> = [
+        {
+            title: "SME",
+            key: "sme",
+            render: (_, r) => (
+                <div>
+                    <Text strong>{r.sme.name}</Text>
+                    {r.sme.companyName && r.sme.companyName !== r.sme.name ? (
+                        <div>
+                            <Text type="secondary" style={{ fontSize: 12 }}>
+                                {r.sme.companyName}
+                            </Text>
+                        </div>
+                    ) : null}
+                </div>
+            ),
+            sorter: (a, b) => a.sme.name.localeCompare(b.sme.name),
+        },
+        { title: "Sessions", key: "sessions", align: "right", render: (_, r) => `${r.attended} / ${r.held}` },
+        { title: "People", key: "people", align: "right", render: (_, r) => `${r.peopleAttended} / ${r.peopleInvited}` },
+        {
+            title: "Attendance",
+            key: "rate",
+            align: "right",
+            render: (_, r) => rateTag(smeAttendanceRate(r)),
+            sorter: (a, b) => (smeAttendanceRate(a) ?? -1) - (smeAttendanceRate(b) ?? -1),
+        },
+    ];
+
+    const sessionColumns: ColumnsType<SessionStat> = [
+        { title: "Session", dataIndex: "title" },
+        { title: "Date", key: "date", render: (_, s) => (s.date ? dayjs(s.date).format("DD MMM YYYY") : "—") },
+        { title: "Facilitator", dataIndex: "facilitator" },
+        { title: "Invited", dataIndex: "invited", align: "right" },
+        { title: "Attended", dataIndex: "attended", align: "right" },
+        { title: "Rate", key: "rate", align: "right", render: (_, s) => rateTag(s.rate) },
+    ];
+
+    const courseColumns: ColumnsType<SmeRow> = [
+        smeColumns[0],
+        {
+            title: "Course completion",
+            key: "course",
+            render: (_, r) =>
+                r.coursePercent === null ? <Text type="secondary">No login</Text> : <Progress percent={r.coursePercent} size="small" style={{ margin: 0, minWidth: 120 }} />,
+            sorter: (a, b) => (a.coursePercent ?? -1) - (b.coursePercent ?? -1),
+        },
+        {
+            title: "Assessment average",
+            key: "score",
+            align: "right",
+            render: (_, r) => (r.averageScore === null ? "—" : `${r.averageScore}%`),
+            sorter: (a, b) => (a.averageScore ?? -1) - (b.averageScore ?? -1),
+        },
+    ];
+
+    const rowsCard = <T extends object>(
+        title: string,
+        rows: T[],
+        getKey: (row: T) => string,
+        columns: ColumnsType<T>,
+        renderCard: (row: T) => MobileCardContent,
+        emptyText: string
+    ) => (
+        <Card style={cardStyle} title={title}>
+            {isMobile ? (
+                <MobileCardList data={rows} getKey={getKey} pageSize={6} emptyText={emptyText} renderCard={renderCard} />
+            ) : (
+                <Table<T>
+                    rowKey={getKey}
+                    size="small"
+                    dataSource={rows}
+                    columns={columns}
+                    pagination={{ pageSize: 8, hideOnSinglePage: true }}
+                    locale={{ emptyText }}
+                />
+            )}
+        </Card>
+    );
+
+    const smeCard = (r: SmeRow) => ({
+        title: r.sme.name,
+        subtitle: r.sme.companyName && r.sme.companyName !== r.sme.name ? r.sme.companyName : r.sme.email,
+        badge: rateTag(smeAttendanceRate(r)),
+        fields: [
+            { label: "Sessions attended", value: `${r.attended} / ${r.held}` },
+            { label: "People attended", value: `${r.peopleAttended} / ${r.peopleInvited}` },
+            ...(hasCourses
+                ? [
+                      { label: "Course completion", value: r.coursePercent === null ? "No login" : `${r.coursePercent}%` },
+                      { label: "Assessment average", value: r.averageScore === null ? "—" : `${r.averageScore}%` },
+                  ]
+                : []),
+        ],
+    });
+
+    return (
+        <div className={isMobile ? "reporting-dashboard reporting-dashboard-mobile" : "reporting-dashboard"} style={{ padding: isMobile ? "8px 12px" : "10px 24px" }}>
+            <Row gutter={isMobile ? [10, 10] : [16, 16]} style={{ marginBottom: 16, marginTop: isMobile ? 8 : 16 }}>
+                {metrics.map((m, index, all) => (
+                    <Col key={m.title} {...(isMobile ? { span: index === all.length - 1 && all.length % 2 ? 24 : 12 } : { flex: "1 1 190px" })}>
+                        <MetricTile title={m.title} mobileTitle={m.mobileTitle} compact={isMobile} value={m.value} icon={m.icon} tone={m.tone} />
+                    </Col>
+                ))}
+            </Row>
+
+            <DashboardFilterBar marginBottom={16}>
+                <Row gutter={[12, 12]} align="middle" style={{ width: "100%", margin: 0 }}>
+                    <Col {...(isMobile ? { span: 24 } : { flex: "2 1 460px" })} style={{ minWidth: 0 }}>
+                        <Segmented
+                            block
+                            className="reporting-view-segmented"
+                            value={activeTab}
+                            onChange={(value) => setTab(value as ReportTab)}
+                            options={tabs.map((t) => ({
+                                value: t.value,
+                                label: isMobile ? (
+                                    <span className="reporting-view-option">
+                                        {t.icon}
+                                        <span>{t.label}</span>
+                                    </span>
+                                ) : (
+                                    t.label
+                                ),
+                                icon: isMobile ? undefined : t.icon,
+                            }))}
+                        />
+                    </Col>
+                    <Col {...(isMobile ? { span: 24 } : { flex: "0 0 auto" })}>
+                        <Button icon={<DownloadOutlined />} block={isMobile} onClick={() => downloadCsv(training, range, view.rows, hasCourses)} disabled={!view.rows.length}>
+                            Export report
+                        </Button>
+                    </Col>
+                </Row>
+            </DashboardFilterBar>
+
+            {activeTab === "Overview" && (
+                <Row gutter={[16, 16]}>
+                    <Col xs={24} xl={14}>
+                        <Card style={cardStyle} title="Attendance by session" extra={isMobile ? undefined : <Text type="secondary" style={{ fontSize: 12 }}>{periodLabel}</Text>}>
+                            {sessions.length ? (
+                                <HighchartsReact highcharts={Highcharts} options={attendanceChart} />
+                            ) : (
+                                <Empty description={view.upcoming.length ? "No sessions held in this period yet" : "No sessions in this period"} />
+                            )}
+                        </Card>
+                    </Col>
+                    <Col xs={24} xl={10}>
+                        <Space direction="vertical" size={16} style={{ width: "100%" }}>
+                            <Card style={cardStyle} title="Delivery against plan">
+                                <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                                    {bar("Held", view.held.length, view.live.length, REPORT_COLORS.completed)}
+                                    {bar("Upcoming", view.upcoming.length, view.live.length, REPORT_COLORS.assigned)}
+                                    {bar("Not held yet", Math.max(scheduled - view.held.length - view.upcoming.length, 0), view.live.length, REPORT_COLORS.overdue)}
+                                    {bar("Not scheduled", unscheduled, view.live.length, REPORT_COLORS.pending)}
+                                </div>
+                                <Text type="secondary" style={{ display: "block", marginTop: 12, fontSize: 12 }}>
+                                    {view.plan.length} session{view.plan.length === 1 ? "" : "s"} planned for this training · {dayjs(training.durationStart).format("DD MMM YYYY")} – {dayjs(training.durationEnd).format("DD MMM YYYY")}
+                                </Text>
+                            </Card>
+                            <Card style={cardStyle} title="Enrolment">
+                                <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                                    {bar("Enrolled", view.enrolled.length, view.enrolled.length + view.discontinued, REPORT_COLORS.completed)}
+                                    {bar("Portal login", view.withLogin.length, view.enrolled.length, REPORT_COLORS.assigned)}
+                                    {bar("Discontinued", view.discontinued, view.enrolled.length + view.discontinued, REPORT_COLORS.overdue)}
+                                    {issued ? bar("Certified", issued.length, view.enrolled.length, REPORT_COLORS.pending) : null}
+                                </div>
+                                {awaitingSignature ? (
+                                    <Text type="secondary" style={{ display: "block", marginTop: 12, fontSize: 12 }}>
+                                        {awaitingSignature} certificate{awaitingSignature === 1 ? "" : "s"} awaiting signature
+                                    </Text>
+                                ) : null}
+                            </Card>
+                        </Space>
+                    </Col>
+                </Row>
+            )}
+
+            {activeTab === "Attendance" && (
+                <Row gutter={[16, 16]}>
+                    <Col xs={24} xl={12}>
+                        {rowsCard("Attendance by SME", view.rows, (r) => r.sme.id, smeColumns, smeCard, "No enrolled SMEs")}
+                    </Col>
+                    <Col xs={24} xl={12}>
+                        {rowsCard(
+                            "Sessions held",
+                            sessions,
+                            (s) => s.key,
+                            sessionColumns,
+                            (s) => ({
+                                title: s.title,
+                                subtitle: [s.date ? dayjs(s.date).format("DD MMM YYYY") : null, s.facilitator !== "—" ? s.facilitator : null].filter(Boolean).join(" · "),
+                                badge: rateTag(s.rate),
+                                fields: [
+                                    { label: "Invited", value: s.invited },
+                                    { label: "Attended", value: s.attended },
+                                ],
+                            }),
+                            "No sessions held in this period"
+                        )}
+                    </Col>
+                </Row>
+            )}
+
+            {activeTab === "Courses" && hasCourses && (
+                <Row gutter={[16, 16]}>
+                    <Col xs={24} xl={12}>
+                        <Card style={cardStyle} title="Average completion by course">
+                            <HighchartsReact highcharts={Highcharts} options={courseChart} />
+                            <Text type="secondary" style={{ display: "block", fontSize: 12 }}>
+                                {view.passRate === null ? "No assessments taken yet." : `${view.passRate}% of assessment attempts passed.`}
+                            </Text>
+                        </Card>
+                    </Col>
+                    <Col xs={24} xl={12}>
+                        {rowsCard("Course progress by SME", view.rows, (r) => r.sme.id, courseColumns, (r) => ({
+                            title: r.sme.name,
+                            subtitle: r.sme.companyName && r.sme.companyName !== r.sme.name ? r.sme.companyName : undefined,
+                            badge: <Tag style={{ marginInlineEnd: 0 }}>{r.coursePercent === null ? "No login" : `${r.coursePercent}%`}</Tag>,
+                            fields: [
+                                { label: "Course completion", value: r.coursePercent === null ? "No login" : `${r.coursePercent}%` },
+                                { label: "Assessment average", value: r.averageScore === null ? "—" : `${r.averageScore}%` },
+                            ],
+                        }), "No enrolled SMEs")}
+                    </Col>
+                </Row>
+            )}
+
+            {activeTab === "Follow-ups" &&
+                rowsCard(
+                    `SMEs needing follow-up (${view.attention.length})`,
+                    view.attention,
+                    (r) => r.sme.id,
+                    [
+                        smeColumns[0],
+                        {
+                            title: "Why",
+                            key: "flags",
+                            render: (_, r) => (
+                                <Space size={[4, 4]} wrap>
+                                    {r.flags.map((f) => (
+                                        <Tag key={f} color="orange">
+                                            {f}
+                                        </Tag>
+                                    ))}
+                                </Space>
+                            ),
+                        },
+                        smeColumns[3],
+                    ],
+                    (r) => ({
+                        title: r.sme.name,
+                        subtitle: r.sme.companyName && r.sme.companyName !== r.sme.name ? r.sme.companyName : r.sme.email,
+                        badge: rateTag(smeAttendanceRate(r)),
+                        note: (
+                            <Space size={[4, 4]} wrap>
+                                {r.flags.map((f) => (
+                                    <Tag key={f} color="orange">
+                                        {f}
+                                    </Tag>
+                                ))}
+                            </Space>
+                        ),
+                    }),
+                    "No SMEs need follow-up"
+                )}
+        </div>
+    );
+}
