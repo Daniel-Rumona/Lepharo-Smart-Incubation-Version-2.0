@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Alert, Button, Card, Col, Empty, Progress, Row, Segmented, Space, Table, Tag, Typography, theme } from "antd";
+import { Alert, Button, Card, Col, Dropdown, Empty, Progress, Row, Segmented, Space, Table, Tag, Typography, message, theme } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import {
     AlertOutlined,
@@ -7,6 +7,9 @@ import {
     BookOutlined,
     CheckCircleOutlined,
     DownloadOutlined,
+    FilePdfOutlined,
+    FilePptOutlined,
+    FileWordOutlined,
     SafetyCertificateOutlined,
     ScheduleOutlined,
     TeamOutlined,
@@ -24,6 +27,9 @@ import { MetricTile, type MetricTone } from "@/components/dashboards/metrics/Met
 import MobileCardList, { type MobileCardContent } from "@/components/shared/MobileCardList";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useDashboardDateRange } from "@/lib/useDashboardDateRange";
+import { useFullIdentity } from "@/hooks/useFullIdentity";
+import { reportFileName } from "@/utils/reportFileName";
+import type { DepartmentReportFormat } from "@/lib/departmentReports/exports";
 import type { Training } from "@/components/trainings/trainingStorage";
 import type { TrainingCertificate } from "@/components/trainings/certification";
 import { planSessionLabel } from "@/components/trainings/trainingPlan";
@@ -77,47 +83,6 @@ const sessionStats = (view: TrainingView): SessionStat[] =>
         })
         .sort((a, b) => (a.date?.getTime() || 0) - (b.date?.getTime() || 0));
 
-const csvCell = (value: unknown) => {
-    const text = value === null || value === undefined ? "" : String(value);
-    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-};
-
-function downloadCsv(training: Training, range: [Dayjs, Dayjs], rows: SmeRow[], hasCourses: boolean) {
-    const header = [
-        "SME",
-        "Company",
-        "Email",
-        "Sessions attended",
-        "Sessions invited to",
-        "People attended",
-        "People invited",
-        "Attendance %",
-        ...(hasCourses ? ["Course completion %", "Assessment average %"] : []),
-        "Follow-ups",
-    ];
-    const lines = rows.map((r) =>
-        [
-            r.sme.name,
-            r.sme.companyName,
-            r.sme.email,
-            r.attended,
-            r.held,
-            r.peopleAttended,
-            r.peopleInvited,
-            r.held ? pct(r.attended, r.held) : "",
-            ...(hasCourses ? [r.coursePercent ?? "", r.averageScore ?? ""] : []),
-            r.flags.join("; "),
-        ].map(csvCell).join(",")
-    );
-    const csv = "﻿" + [header.join(","), ...lines].join("\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${training.name} report ${range[0].format("YYYY-MM-DD")} to ${range[1].format("YYYY-MM-DD")}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-}
-
 /**
  * The reports page when a training is the active programme. The programme
  * report counts interventions, which a training doesn't have, so it showed
@@ -128,6 +93,8 @@ export default function TrainingReport({ training }: { training: Training }) {
     const { token } = theme.useToken();
     const isMobile = useIsMobile();
     const { data, loading, error, reload } = useTrainingProgram(training);
+    const { user } = useFullIdentity();
+    const [exporting, setExporting] = useState<DepartmentReportFormat | null>(null);
     const [tab, setTab] = useState<ReportTab>("Overview");
 
     const { range: dashboardRange } = useDashboardDateRange();
@@ -157,6 +124,36 @@ export default function TrainingReport({ training }: { training: Training }) {
         [data, training, range]
     );
     const sessions = useMemo(() => (view ? sessionStats(view) : []), [view]);
+
+    // PDF, PowerPoint or Word, from the same figures as this page.
+    const exportReport = async (format: DepartmentReportFormat) => {
+        if (!data) return;
+        setExporting(format);
+        const hide = message.loading("Building the training report…", 0);
+        try {
+            const [{ buildTrainingReport }, { exportDepartmentReport }] = await Promise.all([
+                import("@/lib/departmentReports/buildTrainingReport"),
+                import("@/lib/departmentReports/exports"),
+            ]);
+            const report = buildTrainingReport({
+                training,
+                data,
+                certificates,
+                range,
+                preparedBy: (user as any)?.name || (user as any)?.email || "—",
+                departmentName: (user as any)?.departmentName || undefined,
+            });
+            // e.g. "AI Skills Training Report - November 2026"
+            await exportDepartmentReport(report, format, reportFileName({ programme: training.name, report: "Training Report", start: range[0], end: range[1] }));
+            message.success("Training report exported.");
+        } catch (err) {
+            console.error(err);
+            message.error("Could not export the training report.");
+        } finally {
+            hide();
+            setExporting(null);
+        }
+    };
 
     if (loading) return <DashboardLoader label="Preparing the training report" />;
     if (error || !view)
@@ -442,9 +439,22 @@ export default function TrainingReport({ training }: { training: Training }) {
                         />
                     </Col>
                     <Col {...(isMobile ? { span: 24 } : { flex: "0 0 auto" })}>
-                        <Button icon={<DownloadOutlined />} block={isMobile} onClick={() => downloadCsv(training, range, view.rows, hasCourses)} disabled={!view.rows.length}>
-                            Export report
-                        </Button>
+                        <Dropdown
+                            trigger={["click"]}
+                            disabled={!!exporting}
+                            menu={{
+                                onClick: ({ key }) => exportReport(key as DepartmentReportFormat),
+                                items: [
+                                    { key: "pdf", icon: <FilePdfOutlined />, label: "PDF" },
+                                    { key: "pptx", icon: <FilePptOutlined />, label: "PowerPoint" },
+                                    { key: "docx", icon: <FileWordOutlined />, label: "Word" },
+                                ],
+                            }}
+                        >
+                            <Button icon={<DownloadOutlined />} block={isMobile} loading={!!exporting}>
+                                Export report
+                            </Button>
+                        </Dropdown>
                     </Col>
                 </Row>
             </DashboardFilterBar>

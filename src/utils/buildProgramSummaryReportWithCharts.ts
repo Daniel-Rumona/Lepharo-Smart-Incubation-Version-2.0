@@ -371,6 +371,16 @@ export async function buildConsolidatedMeProgramReport(
     .map(([department, count]) => ({ department, count }))
     .sort((a, b) => b.count - a.count)
 
+  // MOVs the departments captured (a MOV document on the intervention), which
+  // the MOV tracker sets against those they sent to M&E in a pack.
+  const capturedCounts = new Map<string, number>()
+  assignedInPeriod.forEach(ai => {
+    if (!norm(ai.movDocumentId)) return
+    const dept = deptNameFromId(ai.departmentId)
+    capturedCounts.set(dept, (capturedCounts.get(dept) || 0) + 1)
+  })
+  const movsCapturedByDepartment = Array.from(capturedCounts.entries()).map(([department, count]) => ({ department, count }))
+
   // -----------------------------
   // Consolidated MOV packs touching this period.
   // Every pack that exists was, by construction, submitted (its approvals array
@@ -728,6 +738,7 @@ const interventionsThisMonth = await buildMonthlyInterventionTrackerRows({
 
     movStats,
     interventionsByDepartment,
+    movsCapturedByDepartment,
     programsBreakdown,
 
     interventionsThisMonth,

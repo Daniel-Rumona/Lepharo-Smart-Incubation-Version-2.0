@@ -5,7 +5,7 @@ import type Highcharts from 'highcharts'
 import dayjs from 'dayjs'
 import { AlignmentType, Document as DDocument, HeadingLevel, Packer, Paragraph, TextRun } from 'docx'
 import { saveAs } from 'file-saver'
-import { createLepharoDeck, createLepharoPdf, LEPHARO_CHART_SERIES, type DeckChart } from '@/lib/reportTemplates'
+import { createLepharoDeck, createLepharoPdf, seriesColors, type DeckChart } from '@/lib/reportTemplates'
 import { BRAND, brandBase, categoryAxis, valueAxis, valueLabels } from '@/utils/consolidatedReportCharts'
 import {
     buildFooter,
@@ -23,16 +23,19 @@ import type { DepartmentReport, ReportChart, ReportSection, ReportTile } from '.
 
 export type DepartmentReportFormat = 'pdf' | 'pptx' | 'docx'
 
-const TITLE = 'Department Report'
-const REPORT_TYPE = 'Departmental reporting'
+// Cover wording; a training report (or any other) passes its own through labels.
+const titleOf = (r: DepartmentReport) => r.labels?.title || 'Department Report'
+const reportTypeOf = (r: DepartmentReport) => r.labels?.reportType || 'Departmental reporting'
 
-const subtitleOf = (r: DepartmentReport) => [r.meta.departmentName, r.meta.programmeName || 'All programmes'].join(' · ')
+const subtitleOf = (r: DepartmentReport) =>
+    r.labels?.subtitle || [r.meta.departmentName, r.meta.programmeName || 'All programmes'].join(' · ')
 
 /** The report's sections in order, numbered. Section 5 only when the department has one. */
 const outline = (r: DepartmentReport) => {
+    if (r.parts) return r.parts
     const parts: Array<{ title: string; sections: ReportSection[] }> = [
-        { title: r.delivery.title, sections: [r.delivery] },
-        { title: r.evidence.title, sections: [r.evidence] },
+        ...(r.delivery ? [{ title: r.delivery.title, sections: [r.delivery] }] : []),
+        ...(r.evidence ? [{ title: r.evidence.title, sections: [r.evidence] }] : []),
         ...(r.activity.length ? [{ title: r.activityTitle || 'Department activity', sections: r.activity }] : [])
     ]
     return parts
@@ -58,7 +61,9 @@ const withoutEmptySeries = (c: ReportChart): ReportChart => {
 
 const chartOptions = (chart: ReportChart): { options: Highcharts.Options; height: number } => {
     const c = withoutEmptySeries(chart)
-    const colors = LEPHARO_CHART_SERIES.map(x => `#${x}`)
+    // Status names (Completed, Open, Attended…) get status colours; slices by label, bars by series.
+    const round = c.type === 'pie' || c.type === 'doughnut'
+    const colors = seriesColors(round ? c.labels : c.series.map(s => s.name)).map(x => `#${x}`)
     // No label on empty values (a 0 on every bar's empty segment is noise).
     const fmt = {
         formatter(this: any) {
@@ -147,9 +152,9 @@ const toDeckChart = (c: ReportChart): DeckChart => ({
 
 async function exportPdf(r: DepartmentReport, filenameBase: string) {
     const pdf = await createLepharoPdf({
-        title: TITLE,
+        title: titleOf(r),
         subtitle: subtitleOf(r),
-        reportType: REPORT_TYPE,
+        reportType: reportTypeOf(r),
         period: r.meta.periodLabel,
         preparedBy: r.meta.preparedBy,
         preparedFor: r.meta.departmentName,
@@ -171,13 +176,15 @@ async function exportPdf(r: DepartmentReport, filenameBase: string) {
     if (r.summary.length > 1) pdf.bullets(r.summary.slice(1))
     tiles(r.headline)
 
-    h('KPIs')
-    if (r.kpis.rows.length)
-        pdf.table({
-            head: ['KPI', 'Period', 'Target', 'Actual', '%', 'Status'],
-            body: r.kpis.rows.map(k => [k.label, k.period, k.target, k.actual, k.percent, k.status])
-        })
-    pdf.paragraph(r.kpis.note, { muted: true })
+    if (r.kpis) {
+        h('KPIs')
+        if (r.kpis.rows.length)
+            pdf.table({
+                head: ['KPI', 'Period', 'Target', 'Actual', '%', 'Status'],
+                body: r.kpis.rows.map(k => [k.label, k.period, k.target, k.actual, k.percent, k.status])
+            })
+        pdf.paragraph(r.kpis.note, { muted: true })
+    }
 
     const renderSection = async (s: ReportSection, sub: boolean) => {
         if (sub) pdf.subheading(s.title)
@@ -222,10 +229,8 @@ async function exportPdf(r: DepartmentReport, filenameBase: string) {
     if (r.nextSteps.length) pdf.bullets(r.nextSteps)
     else pdf.paragraph('No follow-up actions came out of the period.', { muted: true })
 
-    pdf.ensureSpace(70)
-    h('Sign-off')
-    pdf.paragraph('I confirm that the information in this report is a true reflection of the department’s performance for the period indicated.')
-    pdf.signOff(signers(r))
+    // No sign-off page in the PDF: it's generated, so nobody signs it. The Word
+    // version keeps the sign-off table for a copy that does get signed.
     pdf.save(filenameBase)
 }
 
@@ -235,9 +240,9 @@ const DECK_TABLE_ROWS = 10
 
 async function exportPptx(r: DepartmentReport, filenameBase: string) {
     const d = await createLepharoDeck({
-        title: TITLE,
+        title: titleOf(r),
         subtitle: subtitleOf(r),
-        reportType: REPORT_TYPE,
+        reportType: reportTypeOf(r),
         period: r.meta.periodLabel,
         presenter: r.meta.preparedBy,
         classification: 'Confidential',
@@ -246,7 +251,10 @@ async function exportPptx(r: DepartmentReport, filenameBase: string) {
     d.titleSlide()
     let part = 0
     const divider = (title: string, blurb?: string) => d.sectionSlide(String(++part).padStart(2, '0'), title, blurb)
-    const table = (title: string, head: string[], rows: (string | number)[][], kicker: string) => {
+    const table = (title: string, head: string[], allRows: (string | number)[][], kicker: string, limit?: number) => {
+        // Long per-SME lists keep only the first rows on slides; PDF and Word carry the full list.
+        const rows = limit && allRows.length > limit ? allRows.slice(0, limit) : allRows
+        if (rows.length < allRows.length) title = `${title} (first ${rows.length} of ${allRows.length})`
         for (let i = 0; i < rows.length; i += DECK_TABLE_ROWS) {
             const pages = Math.ceil(rows.length / DECK_TABLE_ROWS)
             d.tableSlide(pages > 1 ? `${title} (${i / DECK_TABLE_ROWS + 1} of ${pages})` : title, head, rows.slice(i, i + DECK_TABLE_ROWS), { kicker })
@@ -256,9 +264,11 @@ async function exportPptx(r: DepartmentReport, filenameBase: string) {
     if (r.headline.length) d.kpiSlide('The period at a glance', r.headline, { kicker: 'Summary' })
     d.bulletSlide('Summary', r.summary, { kicker: 'Summary' })
 
-    divider('KPIs', r.kpis.note)
-    if (r.kpis.rows.length)
-        table('KPI performance', ['KPI', 'Period', 'Target', 'Actual', '%', 'Status'], r.kpis.rows.map(k => [k.label, k.period, k.target, k.actual, k.percent, k.status]), 'KPIs')
+    if (r.kpis) {
+        divider('KPIs', r.kpis.note)
+        if (r.kpis.rows.length)
+            table('KPI performance', ['KPI', 'Period', 'Target', 'Actual', '%', 'Status'], r.kpis.rows.map(k => [k.label, k.period, k.target, k.actual, k.percent, k.status]), 'KPIs')
+    }
 
     for (const p of outline(r)) {
         divider(p.title, p.sections.length === 1 ? p.sections[0].intro : undefined)
@@ -270,7 +280,7 @@ async function exportPptx(r: DepartmentReport, filenameBase: string) {
             }
             if (s.tiles?.length) d.kpiSlide(s.title, s.tiles, { kicker, commentary: p.sections.length > 1 ? s.intro : undefined })
             ;(s.charts || []).forEach(c => d.chartSlide(c.title, toDeckChart(c), { kicker, notes: c.caption ? [c.caption] : undefined }))
-            ;(s.tables || []).forEach(t => table(t.title || s.title, t.head, t.body, kicker))
+            ;(s.tables || []).forEach(t => table(t.title || s.title, t.head, t.body, kicker, t.deckRows))
             if (s.notes?.length) d.bulletSlide(`${s.title}: notes`, s.notes, { kicker })
         }
     }
@@ -295,15 +305,15 @@ async function exportDocx(r: DepartmentReport, filenameBase: string) {
 
     // Cover
     children.push(
-        new Paragraph({ text: TITLE.toUpperCase(), heading: HeadingLevel.TITLE, alignment: AlignmentType.CENTER }),
+        new Paragraph({ text: titleOf(r).toUpperCase(), heading: HeadingLevel.TITLE, alignment: AlignmentType.CENTER }),
         spacer(10),
-        new Paragraph({ text: r.meta.departmentName.toUpperCase(), heading: HeadingLevel.HEADING_1, alignment: AlignmentType.CENTER }),
+        new Paragraph({ text: (r.meta.programmeName && r.parts ? r.meta.programmeName : r.meta.departmentName).toUpperCase(), heading: HeadingLevel.HEADING_1, alignment: AlignmentType.CENTER }),
         spacer(10),
         gridTable(
             ['Detail', ''],
             [
                 ['Department', r.meta.departmentName],
-                ['Programme', r.meta.programmeName || 'All programmes'],
+                [r.parts ? 'Training' : 'Programme', r.meta.programmeName || 'All programmes'],
                 ['Reporting period', r.meta.periodLabel],
                 ['Prepared by', r.meta.preparedBy],
                 ['Date', dayjs(r.meta.generatedAt).format('D MMMM YYYY')]
@@ -315,10 +325,12 @@ async function exportDocx(r: DepartmentReport, filenameBase: string) {
     children.push(h('Summary'), ...r.summary.slice(0, 1).map(para), ...bulletList(r.summary.slice(1)), spacer(4))
     if (r.headline.length) children.push(tileTable(r.headline), spacer(6))
 
-    children.push(h('KPIs'))
-    if (r.kpis.rows.length)
-        children.push(gridTable(['KPI', 'Period', 'Target', 'Actual', '%', 'Status'], r.kpis.rows.map(k => [k.label, k.period, k.target, k.actual, k.percent, k.status])), spacer(4))
-    children.push(para(r.kpis.note))
+    if (r.kpis) {
+        children.push(h('KPIs'))
+        if (r.kpis.rows.length)
+            children.push(gridTable(['KPI', 'Period', 'Target', 'Actual', '%', 'Status'], r.kpis.rows.map(k => [k.label, k.period, k.target, k.actual, k.percent, k.status])), spacer(4))
+        children.push(para(r.kpis.note))
+    }
 
     const section = async (s: ReportSection, sub: boolean) => {
         if (sub) children.push(heading(s.title, 2))
@@ -374,7 +386,7 @@ async function exportDocx(r: DepartmentReport, filenameBase: string) {
                 properties: {},
                 headers: {
                     default: buildHeader(logo, {
-                        companyName: TITLE,
+                        companyName: titleOf(r),
                         departmentName: r.meta.departmentName,
                         periodLabel: r.meta.periodLabel,
                         name: r.meta.programmeName || 'All programmes'

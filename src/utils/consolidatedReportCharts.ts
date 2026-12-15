@@ -1,6 +1,7 @@
 import Highcharts from "highcharts"
 import type { ReportChartImage } from "@/utils/monthlyReportDocx"
 import { renderHighchartsToPngDataUrl } from "@/utils/reportChartRenderer"
+import { STATUS_COLORS } from "@/lib/reportTemplates/lepharoBrand"
 
 type DeptPoint = {
   dept: string
@@ -45,6 +46,14 @@ export const BRAND = {
   slate: "#54595F",
   line: "#EAEAEA",
   font: "Arial, Helvetica, sans-serif",
+}
+
+// Status colours (green done, amber under way, blue assigned) shared with the report templates.
+export const STATUS = {
+  done: `#${STATUS_COLORS.done}`,
+  active: `#${STATUS_COLORS.active}`,
+  assigned: `#${STATUS_COLORS.assigned}`,
+  problem: `#${STATUS_COLORS.problem}`,
 }
 
 export const brandBase: Highcharts.Options = {
@@ -127,8 +136,8 @@ export async function buildMeProgramDeptCharts(
         type: "pie",
         name: "Interventions",
         data: [
-          { name: "Completed", y: overall.completed || 0, color: BRAND.maroon },
-          { name: "Outstanding", y: overall.pending || 0, color: BRAND.remaining },
+          { name: "Completed", y: overall.completed || 0, color: STATUS.done },
+          { name: "Outstanding", y: overall.pending || 0, color: STATUS.active },
         ],
       },
     ],
@@ -159,9 +168,9 @@ export async function buildMeProgramDeptCharts(
       },
     },
     series: [
-      { type: "bar", name: "Assigned", color: BRAND.muted, data: workloadRows.map(p => p.assigned || 0) },
-      { type: "bar", name: "In Progress", color: BRAND.accent, data: workloadRows.map(p => p.inProgress || 0) },
-      { type: "bar", name: "Completed", color: BRAND.maroon, data: workloadRows.map(p => p.completedPeriod || 0) },
+      { type: "bar", name: "Assigned", color: STATUS.assigned, data: workloadRows.map(p => p.assigned || 0) },
+      { type: "bar", name: "In Progress", color: STATUS.active, data: workloadRows.map(p => p.inProgress || 0) },
+      { type: "bar", name: "Completed", color: STATUS.done, data: workloadRows.map(p => p.completedPeriod || 0) },
     ],
   }
   const workloadHeight = Math.max(300, Math.min(620, 110 + workloadRows.length * 44))

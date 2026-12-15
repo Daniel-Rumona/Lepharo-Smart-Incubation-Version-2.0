@@ -57,38 +57,53 @@ export type MovTrackerData = {
     issues: MovIssueRow[]
 }
 
-export type MovGapRow = { department: string; recorded: number; sent: number; approved: number }
+export type MovGapRow = { department: string; recorded: number; captured: number; sent: number; approved: number }
 
 /**
- * Interventions each department recorded in the period against the MOVs it
- * sent to M&E for review: the report's main MOV table and the sentence that
- * says plainly where evidence is missing. `recorded` maps department name →
- * interventions in the period (MonthlyReportData.interventionsByDepartment).
+ * Interventions each department recorded in the period, the MOVs it captured
+ * (a MOV document on the intervention) and the MOVs it sent to M&E for review
+ * in a pack: the report's main MOV table and the sentence that says plainly
+ * where evidence is missing. `recorded` and `captured` map department name →
+ * count (MonthlyReportData.interventionsByDepartment / movsCapturedByDepartment).
  */
-export const movGap = (t: MovTrackerData, recorded: Array<{ department: string; count: number }> = []) => {
+export const movGap = (
+    t: MovTrackerData,
+    recorded: Array<{ department: string; count: number }> = [],
+    captured: Array<{ department: string; count: number }> = []
+) => {
     const recordedBy = new Map(recorded.map(r => [r.department, r.count]))
+    const capturedBy = new Map(captured.map(r => [r.department, r.count]))
     const departments = Array.from(new Set([...recorded.map(r => r.department), ...t.departments]))
     const rows: MovGapRow[] = departments
         .map(department => ({
             department,
             recorded: recordedBy.get(department) || 0,
+            captured: capturedBy.get(department) || 0,
             sent: t.byDepartment[department]?.received || 0,
             approved: t.byDepartment[department]?.approved || 0
         }))
-        .filter(r => r.recorded || r.sent)
+        .filter(r => r.recorded || r.sent || r.captured)
         .sort((a, b) => b.recorded - b.sent - (a.recorded - a.sent) || b.recorded - a.recorded)
     const totals = rows.reduce(
-        (acc, r) => ({ recorded: acc.recorded + r.recorded, sent: acc.sent + r.sent, approved: acc.approved + r.approved }),
-        { recorded: 0, sent: 0, approved: 0 }
+        (acc, r) => ({
+            recorded: acc.recorded + r.recorded,
+            captured: acc.captured + r.captured,
+            sent: acc.sent + r.sent,
+            approved: acc.approved + r.approved
+        }),
+        { recorded: 0, captured: 0, sent: 0, approved: 0 }
     )
     const nf = (n: number) => n.toLocaleString('en-ZA')
     const share = totals.recorded ? Math.round((totals.sent / totals.recorded) * 100) : 0
     const silent = rows.filter(r => r.recorded > 0 && r.sent === 0)
     const short = rows.filter(r => r.sent > 0 && r.sent < r.recorded)
+    const capturedNote = captured.length
+        ? ` ${nf(totals.captured)} of them have a MOV captured${totals.captured > totals.sent ? `, so ${nf(totals.captured - totals.sent)} captured MOVs are still to be sent` : ''}.`
+        : ''
     const statement = !totals.recorded
         ? ''
         : [
-              `Departments recorded ${nf(totals.recorded)} interventions in ${t.periodLabel} but sent ${nf(totals.sent)} MOVs (${share}%) to M&E for review.`,
+              `Departments recorded ${nf(totals.recorded)} interventions in ${t.periodLabel} but sent ${nf(totals.sent)} MOVs (${share}%) to M&E for review.${capturedNote}`,
               silent.length
                   ? `${silent.map(r => `${r.department} (${nf(r.recorded)} recorded)`).join(', ')} sent none.`
                   : '',
