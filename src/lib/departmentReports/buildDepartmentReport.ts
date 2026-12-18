@@ -235,10 +235,23 @@ async function buildSplitReport(args: {
             .map(b => `${b.unit.short}: ${b.kpis.counts.achieved} of ${plural(b.kpis.rows.length, 'KPI')} achieved, ${b.kpis.counts.behind} behind.`)
     ]
 
-    const unitPart = (b: (typeof built)[number], extra: ReportSection[] = []) => ({
-        title: b.unit.name,
-        sections: [kpiSection(b.kpis), b.delivery.section, b.evidence.section, ...extra]
-    })
+    // A unit's KPI, delivery and MOV sections only show when they have something
+    // in them (Training Academy has no interventions of its own, only trainings).
+    // A unit with nothing at all still keeps its part, with one line saying so.
+    const unitPart = (b: (typeof built)[number], extra: ReportSection[] = []) => {
+        const sections = [
+            ...(b.kpis.rows.length ? [kpiSection(b.kpis)] : []),
+            ...(b.delivery.section.empty ? [] : [b.delivery.section]),
+            ...(b.evidence.section.empty ? [] : [b.evidence.section]),
+            ...extra
+        ]
+        return {
+            title: b.unit.name,
+            sections: sections.length
+                ? sections
+                : [{ key: 'nothing', title: b.unit.name, empty: `${b.unit.name} had no KPIs, interventions or MOVs in this period.` }]
+        }
+    }
 
     return {
         meta: {
