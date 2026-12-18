@@ -55,6 +55,16 @@ registerRoute(
 // Runtime caches
 // ───────────────────────────────────────────────────────────
 
+// When the network fetch fails and nothing is cached (the page cancelled the
+// request while reloading for a new build, or the connection dropped), a
+// Workbox strategy throws "no-response" inside the worker, which the browser
+// logs as an uncaught error. Hand the page an ordinary network error instead:
+// it is what the page would get with no worker at all, and the page already
+// retries or reloads when a chunk fails to load (src/main.tsx).
+const networkErrorOnFailure = {
+    handlerDidError: async () => Response.error(),
+};
+
 // Route chunks. Only the shell is precached; each screen's code arrives on first
 // visit and is kept so that screen works offline afterwards. Filenames are
 // content-hashed and therefore immutable, so cache-first needs no revalidation
@@ -70,6 +80,7 @@ registerRoute(
     new CacheFirst({
         cacheName: 'route-chunks',
         plugins: [
+            networkErrorOnFailure,
             new CacheableResponsePlugin({ statuses: [0, 200] }),
             // Never store a non-script answer under a chunk URL. When a chunk
             // from an older deploy is gone, the host can answer with the HTML
@@ -100,6 +111,7 @@ registerRoute(
     new CacheFirst({
         cacheName: "reference-data",
         plugins: [
+            networkErrorOnFailure,
             new CacheableResponsePlugin({ statuses: [0, 200] }),
             new ExpirationPlugin({ maxEntries: 40, maxAgeSeconds: 60 * 60 * 24 * 90 }),
         ],
@@ -113,6 +125,7 @@ registerRoute(
     new CacheFirst({
         cacheName: "document-templates",
         plugins: [
+            networkErrorOnFailure,
             new CacheableResponsePlugin({ statuses: [0, 200] }),
             new ExpirationPlugin({ maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 30 }),
         ],
@@ -126,6 +139,7 @@ registerRoute(
     new CacheFirst({
         cacheName: "images",
         plugins: [
+            networkErrorOnFailure,
             new CacheableResponsePlugin({ statuses: [0, 200] }),
             new ExpirationPlugin({
                 maxEntries: 120,
@@ -140,7 +154,7 @@ registerRoute(
 // rotates font builds; the font files themselves are immutable.
 registerRoute(
     ({ url }) => url.origin === "https://fonts.googleapis.com",
-    new StaleWhileRevalidate({ cacheName: "google-fonts-stylesheets" }),
+    new StaleWhileRevalidate({ cacheName: "google-fonts-stylesheets", plugins: [networkErrorOnFailure] }),
 );
 
 registerRoute(
@@ -148,6 +162,7 @@ registerRoute(
     new CacheFirst({
         cacheName: "google-fonts-files",
         plugins: [
+            networkErrorOnFailure,
             new CacheableResponsePlugin({ statuses: [0, 200] }),
             new ExpirationPlugin({ maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 365 }),
         ],
