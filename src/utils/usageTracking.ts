@@ -106,6 +106,48 @@ export function noteVisibility(isVisible: boolean) {
     if (isVisible) lastInputAt = Date.now()
 }
 
+// ---- load time --------------------------------------------------------------------
+// readyMs: how long after entering a page nothing was loading any more (no app
+// loader, skeleton or spinner) -- the wait people actually feel. Recorded once per
+// visit in its own small write, so the usage figures above are never affected if
+// it is refused. appStartMs, on the first page of a tab only: from opening the app.
+
+/** Anything that means "still loading": the workspace/page loader, skeletons, spinners. */
+const LOADING_SELECTOR = ".dl-root, .ant-skeleton, .ant-spin-spinning"
+const READY_CHECK_MS = 250
+/** Must stay clear this long to count as ready (pages often load in waves). */
+const READY_STABLE_MS = 750
+const READY_GIVE_UP_MS = 120_000
+let firstPageOfTab = true
+
+function watchUntilReady(visit: Visit) {
+    if (typeof window === "undefined") return
+    const isFirstPage = firstPageOfTab
+    firstPageOfTab = false
+    let clearSince: number | null = null
+    const timer = window.setInterval(() => {
+        const now = Date.now()
+        if (current !== visit || now - visit.enteredAt > READY_GIVE_UP_MS) {
+            window.clearInterval(timer)
+            return
+        }
+        if (document.querySelector(LOADING_SELECTOR)) {
+            clearSince = null
+            return
+        }
+        if (clearSince === null) clearSince = now
+        if (now - clearSince < READY_STABLE_MS) return
+        window.clearInterval(timer)
+        const readyAt = clearSince
+        updateDoc(doc(db, PAGE_VISITS, visit.id), {
+            readyMs: readyAt - visit.enteredAt,
+            ...(isFirstPage && typeof performance !== "undefined"
+                ? { appStartMs: Math.round(readyAt - performance.timeOrigin) }
+                : {}),
+        }).catch(() => { })
+    }, READY_CHECK_MS)
+}
+
 export function startVisit(user: UsageUser, pathname: string) {
     endVisit()
     const now = Date.now()
@@ -142,6 +184,7 @@ export function startVisit(user: UsageUser, pathname: string) {
         actions: [],
         ended: false,
     }).catch(() => { })
+    watchUntilReady(current)
 }
 
 export function flushVisit(ended = false) {

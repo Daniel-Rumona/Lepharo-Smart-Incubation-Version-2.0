@@ -36,6 +36,8 @@ export type ReportTable = {
     /** Last row is a total (bold). */
     totalRow?: boolean
     note?: string
+    /** Slides show only this many rows (long per-SME lists); PDF and Word show all. */
+    deckRows?: number
 }
 
 export type ReportSection = {
@@ -60,6 +62,8 @@ export type KpiReportRow = {
 }
 
 export type DepartmentReport = {
+    /** Cover wording when this isn't a department report (e.g. a training report). */
+    labels?: { title?: string; reportType?: string; subtitle?: string }
     meta: {
         departmentId: string
         departmentName: string
@@ -76,11 +80,13 @@ export type DepartmentReport = {
     /** Section 1: headline figures and a few plain sentences. */
     headline: ReportTile[]
     summary: string[]
-    /** Section 2. */
-    kpis: { rows: KpiReportRow[]; note: string }
+    /** Section 2 (left out when absent). */
+    kpis?: { rows: KpiReportRow[]; note: string }
     /** Sections 3 and 4. */
-    delivery: ReportSection
-    evidence: ReportSection
+    delivery?: ReportSection
+    evidence?: ReportSection
+    /** Numbered parts in place of delivery / evidence / activity, for reports with their own structure. */
+    parts?: Array<{ title: string; sections: ReportSection[] }>
     /** Section 5: the department's own work (empty for departments without a module). */
     activity: ReportSection[]
     activityTitle: string

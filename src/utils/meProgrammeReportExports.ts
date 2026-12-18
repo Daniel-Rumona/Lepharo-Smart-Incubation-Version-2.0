@@ -6,6 +6,7 @@
 import dayjs from 'dayjs'
 import { createLepharoPdf } from '@/lib/reportTemplates/lepharoPdf'
 import { createLepharoDeck } from '@/lib/reportTemplates/lepharoPptx'
+import { STATUS_COLORS } from '@/lib/reportTemplates/lepharoBrand'
 import type { DeckKpi, LepharoDeck } from '@/lib/reportTemplates/lepharoPptx'
 import type { LepharoPdfReport, PdfKpi } from '@/lib/reportTemplates/lepharoPdf'
 import { movCentreNote, movEmptyNote, movGap, type MovCounts, type MovTrackerData } from '@/utils/movEngagementTracker'
@@ -72,12 +73,12 @@ const headline = (data: MonthlyReportData) => {
     const t = data.movTracker
     if (t) {
         // Evidence sent for review against the work recorded: the gap M&E needs to see.
-        const gap = movGap(t, data.interventionsByDepartment)
+        const gap = movGap(t, data.interventionsByDepartment, data.movsCapturedByDepartment)
         tiles.push({
             label: 'MOVs sent to M&E',
             value: num(t.totals.received),
             note: gap.totals.recorded
-                ? `${gap.share}% of ${num(gap.totals.recorded)} recorded · ${num(t.totals.approved)} approved`
+                ? `${gap.share}% of ${num(gap.totals.recorded)} recorded`
                 : `${num(t.totals.approved)} approved`
         })
     }
@@ -94,15 +95,6 @@ const headline = (data: MonthlyReportData) => {
 // movStats would give a second, different MOV figure, so it gives way.
 const withOneMovFigure = (data: MonthlyReportData): MonthlyReportData =>
     data.movTracker ? { ...data, movStats: undefined } : data
-
-const signOffEntries =(data: MonthlyReportData) => {
-    const s = data.signOff || {}
-    return [
-        { label: 'Declared by', name: s.declarerName, role: s.declarerRole || `HOD — ${data.meta.departmentName}`, date: s.declarerDate },
-        { label: 'Reviewed by', name: s.reviewerName, role: s.reviewerRole || 'Programme Manager / ROM', date: s.reviewerDate },
-        { label: 'Approved by', name: s.approverName, role: s.approverRole || 'Director / CEO', date: s.approverDate }
-    ]
-}
 
 const trackerRow = (r: InterventionRow) => [
     r.smmeName || '',
@@ -249,8 +241,8 @@ export async function exportMeProgrammeReportPdf(
     // sign-off when asked for.
     const appendices = (opts.includeSmeLists
         ? [
-            { title: 'intervention tracker', rows: data.interventionsThisMonth || [] },
-            { title: 'list of engagements without MOV', rows: data.engagementsWithoutMOV || [] }
+            { title: 'intervention tracker', rows: data.interventionsThisMonth || [], stageLabel: 'Stage' },
+            { title: 'list of engagements without MOV', rows: data.engagementsWithoutMOV || [], stageLabel: 'Status' }
         ]
         : [])
         .filter(a => a.rows.length)
@@ -298,7 +290,7 @@ export async function exportMeProgrammeReportPdf(
         if (refs.length) r.paragraph(`The full ${refs.join('; the ')}.`, { muted: true })
     }
 
-    if (data.movTracker) await pdfMovTracker(r, h, data.movTracker, data.interventionsByDepartment)
+    if (data.movTracker) await pdfMovTracker(r, h, data.movTracker, data.interventionsByDepartment, data.movsCapturedByDepartment)
 
     if (data.systemUsage) {
         h(`${data.systemUsage.systemName} usage`)
@@ -339,20 +331,14 @@ export async function exportMeProgrammeReportPdf(
         { title: 'Conclusion', tone: 'info' }
     )
 
-    // Keep the declaration and signature lines on one page.
-    r.ensureSpace(85)
-    h('Sign-off')
-    const declarer = data.signOff?.declarerName
-    r.paragraph(
-        `${declarer ? `I, ${declarer}, acknowledge` : 'I hereby acknowledge'} that the information provided herein is a true reflection of the performance for the period indicated.`
-    )
-    r.signOff(signOffEntries(data))
+    // No sign-off page in the PDF: it's generated, so nobody signs it. The Word
+    // version keeps the sign-off table for a copy that does get signed.
 
     appendices.forEach(a => {
         r.pageBreak()
         r.heading(`Appendix ${a.letter}. ${a.title.charAt(0).toUpperCase()}${a.title.slice(1)}`)
         r.table({
-            head: ['SMME', 'Stage', 'Intervention', 'MOV', 'Date'],
+            head: ['SMME', a.stageLabel, 'Intervention', 'MOV', 'Date'],
             body: a.rows.map(trackerRow),
             options: {
                 styles: { fontSize: 8 },
@@ -373,6 +359,21 @@ export async function exportMeProgrammeReportPdf(
  * PowerPoint
  * ------------------------------------------------------------- */
 const TRACKER_SLIDE_ROWS = 12
+const ENGAGEMENT_SAMPLE_ROWS = 8
+
+/**
+ * A spread of rows from a long list, the same each time for the same list (so
+ * re-exporting a report doesn't change it): an even stride from a start point
+ * picked by the list's length, then sorted by SME.
+ */
+const sampleRows = <T extends { smmeName?: string }>(rows: T[], n: number): T[] => {
+    if (rows.length <= n) return rows
+    const stride = rows.length / n
+    const offset = (rows.length * 7) % Math.max(1, Math.floor(stride))
+    return Array.from({ length: n }, (_, i) => rows[Math.min(rows.length - 1, Math.floor(offset + i * stride))]).sort((a, b) =>
+        String(a.smmeName || '').localeCompare(String(b.smmeName || ''))
+    )
+}
 
 export async function exportMeProgrammeReportPptx(
     data: MonthlyReportData,
@@ -478,18 +479,40 @@ export async function exportMeProgrammeReportPptx(
             )
         }
         if (opts.includeSmeLists && data.engagementsWithoutMOV?.length) {
-            const rows = data.engagementsWithoutMOV.slice(0, TRACKER_SLIDE_ROWS)
-            const more = data.engagementsWithoutMOV.length - rows.length
+            // The full list runs to many slides: summarise it, then show a sample.
+            const all = data.engagementsWithoutMOV
+            const deptOf = (x: InterventionRow) => x.intervention.split(' — ')[0] || 'No department'
+            const titleOf = (x: InterventionRow) => x.intervention.split(' — ').slice(1).join(' — ') || x.intervention
+            const byDept = new Map<string, number>()
+            const byStatus = new Map<string, number>()
+            all.forEach(x => {
+                byDept.set(deptOf(x), (byDept.get(deptOf(x)) || 0) + 1)
+                const st = x.stage || 'Not recorded'
+                byStatus.set(st, (byStatus.get(st) || 0) + 1)
+            })
+            const topDept = [...byDept.entries()].sort((a, b) => b[1] - a[1])[0]
+            const topStatus = [...byStatus.entries()].sort((a, b) => b[1] - a[1])[0]
+            d.kpiSlide(
+                'Engagements without MOV',
+                [
+                    { label: 'Engagements', value: num(all.length), note: 'No MOV and not confirmed complete' },
+                    { label: 'SMEs affected', value: num(new Set(all.map(x => x.smmeName)).size) },
+                    { label: 'Departments', value: num(byDept.size), note: topDept ? `Most: ${topDept[0]} (${num(topDept[1])})` : undefined },
+                    { label: 'Most common status', value: topStatus ? num(topStatus[1]) : '—', note: topStatus?.[0] }
+                ],
+                { kicker: 'Follow-up' }
+            )
+            const sample = sampleRows(all, ENGAGEMENT_SAMPLE_ROWS)
             d.tableSlide(
-                more > 0 ? `Engagements without MOV (first ${rows.length} of ${num(data.engagementsWithoutMOV.length)})` : 'Engagements without MOV',
-                ['SMME', 'Stage', 'Intervention', 'Date'],
-                rows.map(x => [x.smmeName || '', x.stage || '—', x.intervention, fmtDate(x.date)]),
-                { kicker: 'Follow-up', colW: [3.2, 2.2, 4.9, 1.83] }
+                all.length > sample.length ? `Engagements without MOV: a sample of ${sample.length} of ${num(all.length)}` : 'Engagements without MOV',
+                ['SME', 'Department', 'Intervention', 'Status', 'Date'],
+                sample.map(x => [x.smmeName || '', deptOf(x), titleOf(x), x.stage || '—', fmtDate(x.date)]),
+                { kicker: 'Follow-up', colW: [2.6, 2.3, 3.3, 2.5, 1.43] }
             )
         }
     }
 
-    if (data.movTracker) deckMovTracker(d, section, data.movTracker, data.interventionsByDepartment)
+    if (data.movTracker) deckMovTracker(d, section, data.movTracker, data.interventionsByDepartment, data.movsCapturedByDepartment)
 
     if (data.kpis?.length)
         d.tableSlide(
@@ -557,6 +580,13 @@ const trackerTiles = (t: MovTrackerData, gap: ReturnType<typeof movGap>): PdfKpi
     const tiles: PdfKpi[] = []
     if (gap.totals.recorded)
         tiles.push({ label: 'Interventions recorded', value: num(gap.totals.recorded), note: 'In the period' })
+    // Captured: a MOV document on the intervention. Sent: in a pack to M&E.
+    if (gap.totals.recorded)
+        tiles.push({
+            label: 'MOVs captured',
+            value: num(gap.totals.captured),
+            note: `${pct(gap.totals.captured, gap.totals.recorded)}% of interventions recorded`
+        })
     tiles.push(
         {
             label: 'MOVs sent to M&E',
@@ -575,13 +605,14 @@ const trackerTiles = (t: MovTrackerData, gap: ReturnType<typeof movGap>): PdfKpi
     return tiles
 }
 
-const GAP_HEAD = ['Department', 'Interventions recorded', 'MOVs sent', 'Approved', 'Accuracy', 'Not sent']
+const GAP_HEAD = ['Department', 'Recorded', 'MOVs captured', 'Sent to M&E', 'Approved', 'Accuracy', 'Not sent']
 
-/** The one MOV table: recorded vs sent vs approved, by department. */
+/** The one MOV table: recorded, captured, sent and approved, by department. */
 const gapRows = (gap: ReturnType<typeof movGap>) => [
     ...gap.rows.map(r => [
         r.department,
         num(r.recorded),
+        num(r.captured),
         num(r.sent),
         num(r.approved),
         accuracy({ received: r.sent, approved: r.approved }),
@@ -590,6 +621,7 @@ const gapRows = (gap: ReturnType<typeof movGap>) => [
     [
         'Total',
         num(gap.totals.recorded),
+        num(gap.totals.captured),
         num(gap.totals.sent),
         num(gap.totals.approved),
         accuracy({ received: gap.totals.sent, approved: gap.totals.approved }),
@@ -638,14 +670,22 @@ const gapChart = (gap: ReturnType<typeof movGap>) => {
         labels: rows.map(r => r.department),
         series: [
             { name: 'Interventions recorded', values: rows.map(r => r.recorded) },
+            { name: 'MOVs captured', values: rows.map(r => r.captured) },
             { name: 'MOVs sent to M&E', values: rows.map(r => r.sent) }
         ]
     }
 }
+const GAP_CHART_TITLE = 'Interventions recorded, MOVs captured and sent'
 
-async function pdfMovTracker(r: LepharoPdfReport, h: (title: string) => void, t: MovTrackerData, recorded: MonthlyReportData['interventionsByDepartment']) {
+async function pdfMovTracker(
+    r: LepharoPdfReport,
+    h: (title: string) => void,
+    t: MovTrackerData,
+    recorded: MonthlyReportData['interventionsByDepartment'],
+    captured: MonthlyReportData['movsCapturedByDepartment']
+) {
     const regionWord = t.regionLabel.toLowerCase()
-    const gap = movGap(t, recorded)
+    const gap = movGap(t, recorded, captured)
     r.pageBreak()
     h('MOV engagement tracker')
     r.paragraph(
@@ -667,7 +707,7 @@ async function pdfMovTracker(r: LepharoPdfReport, h: (title: string) => void, t:
     } catch {
         charts = null
     }
-    if (charts?.recordedVsSent) r.image(charts.recordedVsSent.png, { title: 'Interventions recorded vs MOVs sent', maxHeight: 100 })
+    if (charts?.recordedVsSent) r.image(charts.recordedVsSent.png, { title: GAP_CHART_TITLE, maxHeight: 110 })
 
     const rows = gapRows(gap)
     r.table({
@@ -675,8 +715,8 @@ async function pdfMovTracker(r: LepharoPdfReport, h: (title: string) => void, t:
         head: GAP_HEAD,
         body: rows,
         options: {
-            styles: { halign: 'right', fontSize: 8.5 },
-            columnStyles: { 0: { halign: 'left', cellWidth: 56 } },
+            styles: { halign: 'right', fontSize: 8 },
+            columnStyles: { 0: { halign: 'left', cellWidth: 50 } },
             ...boldLastRow(rows.length)
         }
     })
@@ -769,10 +809,11 @@ function deckMovTracker(
     d: LepharoDeck,
     section: (title: string, blurb?: string) => unknown,
     t: MovTrackerData,
-    recorded: MonthlyReportData['interventionsByDepartment']
+    recorded: MonthlyReportData['interventionsByDepartment'],
+    captured: MonthlyReportData['movsCapturedByDepartment']
 ) {
     const regionWord = t.regionLabel.toLowerCase()
-    const gap = movGap(t, recorded)
+    const gap = movGap(t, recorded, captured)
     section('MOV engagement tracker', `Interventions recorded against the MOVs departments sent to M&E for review in ${t.periodLabel}.`)
     const empty = movEmptyNote(t)
     if (empty && !gap.rows.length) {
@@ -784,19 +825,19 @@ function deckMovTracker(
     if (gap.rows.length) {
         const chart = gapChart(gap)
         d.chartSlide(
-            'Interventions recorded vs MOVs sent',
+            GAP_CHART_TITLE,
             { type: 'bar', labels: chart.labels, series: chart.series },
             {
                 kicker: 'MOV tracker',
                 notes: [
-                    `${num(gap.totals.recorded)} interventions recorded; ${num(gap.totals.sent)} MOVs sent (${gap.share}%).`,
+                    `${num(gap.totals.recorded)} interventions recorded; ${num(gap.totals.captured)} MOVs captured; ${num(gap.totals.sent)} sent to M&E (${gap.share}%).`,
                     ...gap.silent.slice(0, 3).map(r => `${r.department}: ${num(r.recorded)} recorded, none sent.`)
                 ]
             }
         )
         d.tableSlide('MOVs by department', GAP_HEAD, gapRows(gap), {
             kicker: 'MOV tracker',
-            colW: [4.13, 1.8, 1.5, 1.5, 1.5, 1.7]
+            colW: [3.83, 1.3, 1.5, 1.5, 1.3, 1.3, 1.4]
         })
     }
 
@@ -842,7 +883,9 @@ function deckMovTracker(
                 series: [
                     { name: c.label, values: t.departments.map(x => c.byDepartment[x]?.approved || 0) },
                     { name: t.periodLabel, values: t.departments.map(x => t.byDepartment[x]?.approved || 0) }
-                ]
+                ],
+                // Approved MOVs: the earlier period in grey, this one in green.
+                colors: [STATUS_COLORS.neutral, STATUS_COLORS.done]
             },
             {
                 kicker: 'Comparison',

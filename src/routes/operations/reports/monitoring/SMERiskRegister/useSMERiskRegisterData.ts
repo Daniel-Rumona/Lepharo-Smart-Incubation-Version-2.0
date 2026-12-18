@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { App } from 'antd'
-import { collection, getDocs, query, where } from 'firebase/firestore'
+import {
+    collection,
+    getDocs,
+    query,
+    where,
+    type DocumentData,
+    type Query,
+    type QueryDocumentSnapshot,
+} from 'firebase/firestore'
 
 import { db } from '@/firebase'
 import { useFullIdentity } from '@/hooks/useFullIdentity'
@@ -26,7 +34,134 @@ import {
 } from './riskEngine'
 import type { AnyDoc, BounceStatus, OperationalChallenge, ReminderEmailLog, SMERow } from './types'
 
-export function useSMERiskRegisterData(programIdProp?: string) {
+type Docs = QueryDocumentSnapshot<DocumentData>[]
+
+// Keep in sync with the SME reminder types tagged in functions/src (emailDevPlan.ts,
+// workflowEmailFunctions.ts, emailCampaigns.ts, complianceExpiry.ts).
+const REMINDER_EMAIL_TYPES = [
+    'DEV_PLAN_SME_REMINDER',
+    'INTERVENTION_REMINDER',
+    'COMPLIANCE_REMINDER',
+    'COMPLIANCE_EXPIRY_REMINDER',
+]
+
+// Firestore orders document ids by UTF-8 bytes, which is code point order.
+function compareDocIds(a: string, b: string): number {
+    const left = Array.from(a)
+    const right = Array.from(b)
+    for (let i = 0; i < left.length && i < right.length; i++) {
+        const diff = left[i].codePointAt(0)! - right[i].codePointAt(0)!
+        if (diff !== 0) return diff
+    }
+    return left.length - right.length
+}
+
+/**
+ * The values a stored participantId can hold and still String()-match one of
+ * these ids, as the communication lookups compare them: the id itself, and the
+ * number for an id that is a plain number.
+ */
+function participantIdValues(ids: string[]): Array<string | number> {
+    const values = new Set<string | number>()
+    ids.forEach((id) => {
+        values.add(id)
+        const asNumber = Number(id)
+        if (id.trim() !== '' && String(asNumber) === id) values.add(asNumber)
+    })
+    return Array.from(values)
+}
+
+/**
+ * Runs one query per chunk of values in parallel and returns the matching docs
+ * once each, in document id order: the order one query over the whole
+ * collection returns them in.
+ */
+async function readChunked(
+    values: Array<string | number>,
+    chunkSize: number,
+    queryFor: (chunk: Array<string | number>) => Query<DocumentData>
+): Promise<Docs> {
+    const chunks: Array<Array<string | number>> = []
+    for (let i = 0; i < values.length; i += chunkSize) chunks.push(values.slice(i, i + chunkSize))
+    const snaps = await Promise.all(chunks.map((chunk) => getDocs(queryFor(chunk))))
+    const byId = new Map<string, QueryDocumentSnapshot<DocumentData>>()
+    snaps.forEach((snap) => snap.docs.forEach((d) => byId.set(d.id, d)))
+    return Array.from(byId.values()).sort((a, b) => compareDocIds(a.id, b.id))
+}
+
+/** Finds the participant a row is built with, as the rows below look it up. */
+function participantFinder(participants: AnyDoc[]) {
+    const byParticipantId = new Map<string, AnyDoc>()
+    const byApplicationId = new Map<string, AnyDoc>()
+    participants.forEach((participant) => {
+        const participantId = getParticipantId(participant)
+        const applicationId = getApplicationId(participant)
+        if (participantId) byParticipantId.set(participantId, participant)
+        if (applicationId) byApplicationId.set(applicationId, participant)
+    })
+    return (application: AnyDoc): AnyDoc | undefined =>
+        byParticipantId.get(getParticipantId(application)) ||
+        byApplicationId.get(getApplicationId(application) || '')
+}
+
+/**
+ * The sessions each row's "last accessed" date is worked out from
+ * (riskEngine.getSystemAccessInfo), without reading every userSessions doc
+ * when that gives the same answer.
+ *
+ * users/{uid}.lastSeenAt is the latest activity of that login's sessions, kept
+ * by functions/src/lastSeen.ts and filled for older sessions by
+ * scripts/backfill-last-login.cjs (null there: no sessions). An SME linked to
+ * its login (participants.uid or applications.uid) is matched on that uid
+ * alone, so one stand-in session per linked login, carrying the stored date,
+ * gives the same date as all of that login's sessions.
+ *
+ * Any other row (not linked, so matched by email too, which only the full
+ * collection can reproduce; or its login's users doc has no lastSeenAt yet,
+ * as before the backfill) reads the whole collection, as before, for every
+ * row. Returns null when that is needed.
+ */
+function storedSessionsFor(applications: AnyDoc[], participants: AnyDoc[], smeUsers: AnyDoc[] | null): AnyDoc[] | null {
+    if (!smeUsers) return null
+    const usersById = new Map(smeUsers.map((smeUser) => [String(smeUser.id), smeUser]))
+    const findParticipant = participantFinder(participants)
+    const standIns = new Map<string, AnyDoc>()
+    for (const application of applications) {
+        if (normalizeLower(application.applicationStatus) !== 'accepted') continue
+        const participant = findParticipant(application) ?? {}
+        const linkedUid = normalizeText(firstNonEmpty(participant.uid, application.uid))
+        const login = linkedUid ? usersById.get(linkedUid) : undefined
+        if (!login || !Object.prototype.hasOwnProperty.call(login, 'lastSeenAt')) return null
+        const seenAt = toDate(login.lastSeenAt)
+        if (seenAt) standIns.set(linkedUid, { id: `stored:${linkedUid}`, uid: linkedUid, lastSeenAt: seenAt })
+    }
+    return Array.from(standIns.values())
+}
+
+/**
+ * A narrowed read that is refused (rules or a missing index) falls back to the
+ * full read so the register still loads -- and says so, because otherwise the
+ * only symptom would be the page getting slow again.
+ */
+function fallBackTo(what: string, readAll: () => Promise<Docs>) {
+    return (error: unknown) => {
+        console.warn(`[Risk register] Narrowed ${what} read failed; reading all instead.`, error)
+        return readAll()
+    }
+}
+
+type RiskRegisterOptions = {
+    /**
+     * Operational challenges, reminder emails and bounces, used only by the
+     * register's SME panels (getSMEChallenges, getCommunicationAttempts,
+     * getReminderEmails, getBounceStatus). A screen that shows only the rows can
+     * skip them. Default true.
+     */
+    includeCommunications?: boolean
+}
+
+export function useSMERiskRegisterData(programIdProp?: string, options: RiskRegisterOptions = {}) {
+    const includeCommunications = options.includeCommunications !== false
     const { message } = App.useApp()
     const { user } = useFullIdentity()
     const { hasRole } = useDepartmentRoles()
@@ -125,19 +260,36 @@ export function useSMERiskRegisterData(programIdProp?: string) {
 
         const challengesRef = collection(db, 'operationalChallenges')
 
-        // Keep in sync with the SME reminder types tagged in functions/src (emailDevPlan.ts,
-        // workflowEmailFunctions.ts, emailCampaigns.ts, complianceExpiry.ts).
-        const reminderEmailsQuery = query(
-            collection(db, 'emailLogs'),
-            where('type', 'in', [
-                'DEV_PLAN_SME_REMINDER',
-                'INTERVENTION_REMINDER',
-                'COMPLIANCE_REMINDER',
-                'COMPLIANCE_EXPIRY_REMINDER',
-            ])
-        )
+        const emailLogsRef = collection(db, 'emailLogs')
+        const reminderEmailsQuery = query(emailLogsRef, where('type', 'in', REMINDER_EMAIL_TYPES))
 
         const emailSuppressionsRef = collection(db, 'emailSuppressions')
+
+        // The communication records the SME panels look up, by participant id. With a
+        // programme selected, only those of the programme's accepted SMEs (the only ids
+        // the panels ask for) are fetched; if such a read is refused, the whole
+        // collection is read as before. Without a programme, every record is read.
+        const readAllChallenges = () => getDocs(challengesRef).then((snap) => snap.docs)
+        const readAllReminderEmails = () => getDocs(reminderEmailsQuery).then((snap) => snap.docs)
+        const readAllEmailSuppressions = () => getDocs(emailSuppressionsRef).then((snap) => snap.docs)
+        const loadCommunications = (participantIds?: string[]): Promise<[Docs, Docs, Docs]> => {
+            if (!includeCommunications) return Promise.resolve([[], [], []])
+            if (!participantIds)
+                return Promise.all([readAllChallenges(), readAllReminderEmails(), readAllEmailSuppressions()])
+            const values = participantIdValues(participantIds)
+            return Promise.all([
+                readChunked(values, 30, (chunk) =>
+                    query(challengesRef, where('smeIds', 'array-contains-any', chunk))
+                ).catch(fallBackTo('operationalChallenges', readAllChallenges)),
+                // 4 types x 7 ids keeps each query within Firestore's 30 disjunctions.
+                readChunked(values, 7, (chunk) =>
+                    query(emailLogsRef, where('type', 'in', REMINDER_EMAIL_TYPES), where('participantId', 'in', chunk))
+                ).catch(fallBackTo('reminder emailLogs', readAllReminderEmails)),
+                readChunked(values, 30, (chunk) =>
+                    query(emailSuppressionsRef, where('participantId', 'in', chunk))
+                ).catch(fallBackTo('emailSuppressions', readAllEmailSuppressions)),
+            ])
+        }
 
         const load = async () => {
             try {
@@ -147,10 +299,7 @@ export function useSMERiskRegisterData(programIdProp?: string) {
                     diagnosticPlansSnap,
                     assignmentsSnap,
                     departmentsSnap,
-                    sessionsSnap,
-                    challengesSnap,
-                    reminderEmailsSnap,
-                    emailSuppressionsSnap,
+                    allCommunications,
                     closuresSnap,
                     snapshotsSnap,
                     smeUsersSnap,
@@ -160,10 +309,7 @@ export function useSMERiskRegisterData(programIdProp?: string) {
                     getDocs(diagnosticPlansQuery),
                     getDocs(assignmentsQuery),
                     getDocs(departmentsQuery),
-                    getDocs(sessionsRef),
-                    getDocs(challengesRef),
-                    getDocs(reminderEmailsQuery),
-                    getDocs(emailSuppressionsRef),
+                    resolvedProgramId ? Promise.resolve(null) : loadCommunications(),
                     // Optional: the register must still load if this collection is not readable yet.
                     getDocs(
                         resolvedProgramId
@@ -177,13 +323,34 @@ export function useSMERiskRegisterData(programIdProp?: string) {
                             ? query(collection(db, 'smeRiskSnapshots'), where('programId', '==', resolvedProgramId))
                             : collection(db, 'smeRiskSnapshots')
                     ).catch(() => null),
-                    // SME logins, for the profile photo each SME sets (users/{uid}.photoURL).
+                    // SME logins, for the profile photo each SME sets (users/{uid}.photoURL)
+                    // and the last activity the server keeps on them (lastSeenAt).
                     getDocs(query(collection(db, 'users'), where('role', '==', 'incubatee'))).catch(() => null),
                 ])
 
+                // Every login session ever is read only when some row cannot use the
+                // stored last activity (see storedSessionsFor).
+                const storedSessions = storedSessionsFor(
+                    applicationsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+                    participantsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+                    smeUsersSnap ? smeUsersSnap.docs.map((d) => ({ ...d.data(), id: d.id })) : null
+                )
+                const sessionsRead: Promise<AnyDoc[]> = storedSessions
+                    ? Promise.resolve(storedSessions)
+                    : getDocs(sessionsRef).then((snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() })))
+
+                // The participant ids the rows are built with (see `rows` below).
+                const acceptedParticipantIds = Array.from(
+                    new Set(
+                        applicationsSnap.docs
+                            .map((d) => ({ id: d.id, ...d.data() }) as AnyDoc)
+                            .filter((app) => normalizeLower(app.applicationStatus) === 'accepted')
+                            .map((app) => String(getParticipantId(app)))
+                    )
+                )
                 // A role that cannot read programmes or uploads still gets the register,
                 // with the legacy document reading for those SMEs.
-                const [programsSnap, uploadsByApplication] = await Promise.all([
+                const [programsSnap, uploadsByApplication, communications, sessionDocs] = await Promise.all([
                     getDocs(collection(db, 'programs')).catch(() => null),
                     Promise.all(
                         applicationsSnap.docs
@@ -195,7 +362,10 @@ export function useSMERiskRegisterData(programIdProp?: string) {
                                 return [d.id, uploads] as const
                             })
                     ),
+                    allCommunications ?? loadCommunications(acceptedParticipantIds),
+                    sessionsRead,
                 ])
+                const [challengeDocs, reminderEmailDocs, emailSuppressionDocs] = communications
 
                 if (cancelled) return
 
@@ -213,14 +383,14 @@ export function useSMERiskRegisterData(programIdProp?: string) {
                 setDepartments(departmentsSnap.docs.map((d) => ({ id: d.id, ...d.data() })))
                 setRiskSnapshots(new Map((snapshotsSnap?.docs ?? []).map((d) => [d.id, d.data() as AnyDoc])))
                 setSmeUsers((smeUsersSnap?.docs ?? []).map((d) => ({ id: d.id, ...d.data() })))
-                setSessions(sessionsSnap.docs.map((d) => ({ id: d.id, ...d.data() })))
+                setSessions(sessionDocs)
                 setOperationalChallenges(
-                    challengesSnap.docs.map(
+                    challengeDocs.map(
                         (d) => ({ id: d.id, ...d.data() } as OperationalChallenge)
                     )
                 )
                 setReminderEmails(
-                    reminderEmailsSnap.docs.map((d) => {
+                    reminderEmailDocs.map((d) => {
                         const data = d.data() as AnyDoc
                         return {
                             id: d.id,
@@ -230,7 +400,7 @@ export function useSMERiskRegisterData(programIdProp?: string) {
                     })
                 )
                 setEmailSuppressions(
-                    emailSuppressionsSnap.docs.map((d) => {
+                    emailSuppressionDocs.map((d) => {
                         const data = d.data() as AnyDoc
                         return {
                             ...data,
@@ -251,11 +421,10 @@ export function useSMERiskRegisterData(programIdProp?: string) {
         return () => {
             cancelled = true
         }
-    }, [resolvedProgramId])
+    }, [resolvedProgramId, includeCommunications])
 
     const rows = useMemo<SMERow[]>(() => {
-        const participantByParticipantId = new Map<string, AnyDoc>()
-        const participantByApplicationId = new Map<string, AnyDoc>()
+        const findParticipant = participantFinder(participants)
         const diagnosticPlanByParticipantId = new Map<string, AnyDoc>()
         const assignmentsByParticipant = new Map<string, AnyDoc[]>()
 
@@ -264,13 +433,6 @@ export function useSMERiskRegisterData(programIdProp?: string) {
 
         departments.forEach((dep) => {
             departmentsById[String(dep.id)] = dep
-        })
-
-        participants.forEach((participant) => {
-            const participantId = getParticipantId(participant)
-            const applicationId = getApplicationId(participant)
-            if (participantId) participantByParticipantId.set(participantId, participant)
-            if (applicationId) participantByApplicationId.set(applicationId, participant)
         })
 
         diagnosticPlans.forEach((dp) => {
@@ -319,9 +481,7 @@ export function useSMERiskRegisterData(programIdProp?: string) {
             .filter((app) => normalizeLower(app.applicationStatus) === 'accepted')
             .map((application) => {
                 const participantId = getParticipantId(application)
-                const linkedParticipant =
-                    participantByParticipantId.get(participantId) ||
-                    participantByApplicationId.get(getApplicationId(application) || '')
+                const linkedParticipant = findParticipant(application)
 
                 const email = getEmail(application) ?? getEmail(linkedParticipant)
                 if (isInternalQuantilytixEmail(email) && !canViewControlReportData(user?.email))

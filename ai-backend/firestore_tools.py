@@ -517,6 +517,21 @@ def get_programs(max_results: int = 100):
     return list_collection("programs", max_results)
 
 
+def get_programme_summary(program_id: str = ""):
+    """
+    The saved programme summary (functions/src/programmeSummary.ts): one document
+    with the programme's SME, intervention, MOV pack, compliance and business
+    counts, rebuilt hourly through the working day. With no programme (or "all"),
+    the summary across every programme. Answers "how many" questions with one
+    read instead of downloading whole collections. None until one has been built.
+    """
+    summary_id = str(program_id or "").strip()
+    if not summary_id or summary_id == "all":
+        summary_id = "all"
+    doc = db.collection("programmeSummaries").document(summary_id).get()
+    return clean_doc(doc) if doc.exists else None
+
+
 def get_inquiries_by_email(email: str, max_results: int = 50):
     # Adjust collection name if your actual collection differs.
     return query_collection("inquiries", "email", email, max_results)

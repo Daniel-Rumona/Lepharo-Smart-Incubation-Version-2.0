@@ -31,6 +31,15 @@ import {
   import { nextWorkingMorning } from '@/lib/followUpBuckets'
 
   export const inquiryService = {
+    /**
+     * Cheapest proof that inquiries can be read: one document. getInquiries
+     * applies its limit after downloading the whole collection (for sorting), so
+     * it is no use as a connectivity check.
+     */
+    async pingInquiries(): Promise<number> {
+      return (await getDocs(query(collection(db, 'inquiries'), limit(1)))).size
+    },
+
     // Create a new inquiry
     async createInquiry(
       inquiryData: InquiryFormData,
