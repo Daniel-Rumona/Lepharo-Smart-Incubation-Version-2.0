@@ -138,3 +138,21 @@ body {
 .ant-modal-body::-webkit-scrollbar {
     display: none;
 }
+
+/* iOS zooms the page in when a text field under 16px gets focus (an antd
+   Select's search box, Input, DatePicker...) and leaves it zoomed after the
+   dropdown closes. On touch screens every field types at 16px, so iOS has no
+   reason to zoom. The sign-in screens already do this (MobileAuthShell.css).
+   Desktop sizes are untouched. Zooming with two fingers still works. */
+@media (hover: none) and (pointer: coarse) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+    textarea,
+    select,
+    .ant-select-selection-search-input,
+    .ant-input,
+    .ant-input-number-input,
+    .ant-picker-input > input,
+    .ant-mentions > textarea {
+        font-size: 16px !important;
+    }
+}
