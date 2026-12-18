@@ -10,7 +10,7 @@ import { loadDepartmentRoles } from '@/services/departmentRoles'
 import { loadReportFunders } from '@/utils/reportFunders'
 import { reportPeriodName } from '@/utils/reportFileName'
 import { buildDelivery, buildEvidence, buildKpis, departmentFamily } from './common'
-import { norm, plural, type DepartmentModule, type ModuleResult, type DepartmentReport, type ReportContext, type ReportTile } from './model'
+import { norm, plural, shortDepartmentName, type DepartmentModule, type ModuleResult, type DepartmentReport, type ReportContext, type ReportSection, type ReportTile } from './model'
 import { financialComplianceModule } from './modules/financialCompliance'
 import { hrModule } from './modules/hr'
 import { hseModule } from './modules/hse'
@@ -70,6 +70,11 @@ export async function buildDepartmentReport(params: BuildDepartmentReportParams)
         viewerEmail: params.viewerEmail
     }
     const module = role ? DEPARTMENT_MODULES[role] : undefined
+
+    // A department with sub-departments (Training Academy with QMS and NVC)
+    // reports each one separately rather than adding them together.
+    const family = departmentFamily(params.departmentId, departments as any)
+    if (family.size > 1) return buildSplitReport({ params, ctx, departments, module, start, end, family })
 
     const [kpis, delivery, moduleResult] = await Promise.all([
         buildKpis(ctx),
@@ -132,6 +137,135 @@ export async function buildDepartmentReport(params: BuildDepartmentReportParams)
         activityTitle: module?.title || '',
         issues: [...delivery.issues, ...evidence.issues, ...(moduleResult?.issues || [])],
         nextSteps: [...delivery.nextSteps, ...evidence.nextSteps, ...(moduleResult?.nextSteps || [])],
+        funders
+    }
+}
+
+// ---------------------------------------------------------------- departments with sub-departments
+
+type Unit = { id: string; name: string; short: string }
+
+const kpiSection = (kpis: Awaited<ReturnType<typeof buildKpis>>): ReportSection => ({
+    key: 'kpis',
+    title: 'KPIs',
+    tables: kpis.rows.length
+        ? [
+              {
+                  head: ['KPI', 'Period', 'Target', 'Actual', '%', 'Status'],
+                  body: kpis.rows.map(k => [k.label, k.period, k.target, k.actual, k.percent, k.status])
+              }
+          ]
+        : [],
+    notes: [kpis.note]
+})
+
+/**
+ * One numbered part per unit: the department itself first (with its own
+ * section such as trainings), then each sub-department. Each part has its own
+ * KPIs, intervention delivery and evidence, counted for that unit alone.
+ */
+async function buildSplitReport(args: {
+    params: BuildDepartmentReportParams
+    ctx: ReportContext
+    departments: Array<{ id: string; name?: string; parentDepartmentId?: string | null; parentDeptId?: string | null }>
+    module: DepartmentModule | undefined
+    start: Dayjs
+    end: Dayjs
+    family: Set<string>
+}): Promise<DepartmentReport> {
+    const { params, ctx, departments, module, start, end, family } = args
+    const nameOf = (id: string) => norm(departments.find(d => d.id === id)?.name) || 'Department'
+    const units: Unit[] = [
+        ctx.departmentId,
+        ...Array.from(family)
+            .filter(id => id !== ctx.departmentId)
+            .sort((a, b) => nameOf(a).localeCompare(nameOf(b)))
+    ].map(id => ({ id, name: nameOf(id), short: shortDepartmentName(nameOf(id)) }))
+
+    const moduleResult: ModuleResult | null = module
+        ? await module.build(ctx).catch((err): ModuleResult => {
+              console.error(`[departmentReport] ${ctx.role} section failed`, err)
+              return {
+                  sections: [{ key: 'module', title: module.title, empty: `This section could not be built: ${err?.message || 'unknown error'}.` }],
+                  issues: [`The ${module.title.toLowerCase()} section could not be built.`]
+              }
+          })
+        : null
+
+    const built = await Promise.all(
+        units.map(async unit => {
+            const unitCtx: ReportContext = { ...ctx, departmentId: unit.id, departmentName: unit.name }
+            const [kpis, delivery] = await Promise.all([buildKpis(unitCtx), buildDelivery(unitCtx, new Set([unit.id]))])
+            const evidence = await buildEvidence(unitCtx, delivery.totals.completed)
+            return { unit, kpis, delivery, evidence }
+        })
+    )
+
+    const programIds = Array.from(new Set(built.flatMap(b => b.delivery.programIds)))
+    const funders = await loadReportFunders(ctx.programId ? [ctx.programId] : programIds).catch(() => [])
+
+    // Lines about one unit say which one.
+    const tag = (unit: Unit, lines: string[] = []) => lines.map(line => `${unit.short}: ${line}`)
+    const parent = built[0]
+    const subs = built.slice(1)
+
+    const kpiTotals = built.reduce(
+        (t, b) => ({ total: t.total + b.kpis.rows.length, achieved: t.achieved + b.kpis.counts.achieved }),
+        { total: 0, achieved: 0 }
+    )
+    const headline: ReportTile[] = [
+        ...(moduleResult?.headline || []),
+        ...built
+            .filter(b => b.delivery.totals.inPeriod > 0)
+            .map(b => ({
+                label: `${b.unit.short} interventions`,
+                value: `${b.delivery.totals.completed} of ${b.delivery.totals.inPeriod}`,
+                note: 'Completed in the period'
+            })),
+        ...(kpiTotals.total ? [{ label: 'KPIs achieved', value: `${kpiTotals.achieved} of ${kpiTotals.total}` }] : [])
+    ].slice(0, 6)
+
+    const scope = ctx.programmeName ? `the ${ctx.programmeName} programme` : 'all programmes'
+    const summary = [
+        `This report covers ${ctx.departmentName} and its sub-departments, ${subs.map(s => s.unit.name).join(' and ')}, for ${scope} in ${reportPeriodName(start, end)}. Each is reported on its own; ${module ? `${module.title.toLowerCase()} belong to ${ctx.departmentName}` : 'figures are not added together'}.`,
+        ...tag(parent.unit, moduleResult?.highlights),
+        ...built.flatMap(b => (b.delivery.totals.inPeriod || b.delivery.totals.overdue ? tag(b.unit, [...b.delivery.highlights, ...b.evidence.highlights]) : [])),
+        ...built
+            .filter(b => b.kpis.rows.length)
+            .map(b => `${b.unit.short}: ${b.kpis.counts.achieved} of ${plural(b.kpis.rows.length, 'KPI')} achieved, ${b.kpis.counts.behind} behind.`)
+    ]
+
+    const unitPart = (b: (typeof built)[number], extra: ReportSection[] = []) => ({
+        title: b.unit.name,
+        sections: [kpiSection(b.kpis), b.delivery.section, b.evidence.section, ...extra]
+    })
+
+    return {
+        meta: {
+            departmentId: ctx.departmentId,
+            departmentName: ctx.departmentName,
+            role: ctx.role,
+            programmeId: ctx.programId,
+            programmeName: ctx.programmeName,
+            periodLabel: reportPeriodName(start, end),
+            start: start.toISOString(),
+            end: end.toISOString(),
+            preparedBy: params.preparedBy,
+            generatedAt: new Date().toISOString()
+        },
+        headline,
+        summary,
+        parts: [unitPart(parent, moduleResult?.sections || []), ...subs.map(b => unitPart(b))],
+        activity: [],
+        activityTitle: '',
+        issues: [
+            ...tag(parent.unit, moduleResult?.issues),
+            ...built.flatMap(b => tag(b.unit, [...b.delivery.issues, ...b.evidence.issues]))
+        ],
+        nextSteps: [
+            ...tag(parent.unit, moduleResult?.nextSteps),
+            ...built.flatMap(b => tag(b.unit, [...b.delivery.nextSteps, ...b.evidence.nextSteps]))
+        ],
         funders
     }
 }
