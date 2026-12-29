@@ -263,39 +263,8 @@ html[data-theme="dark"] .lx-brand img {
   padding: clamp(32px, 7vh, 88px) 0 clamp(32px, 6vh, 72px);
 }
 
-.lx-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 14px 6px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--lx-line);
-  background: var(--lx-surface);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--lx-muted);
-}
-.lx-eyebrow-dot {
-  position: relative;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--lx-accent);
-}
-.lx-eyebrow-dot::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: var(--lx-accent);
-  animation: lxPing 2.4s cubic-bezier(0, 0, 0.2, 1) infinite;
-}
-@keyframes lxPing {
-  75%, 100% { transform: scale(2.6); opacity: 0; }
-}
-
 .lx-title {
-  margin: 22px 0 0;
+  margin: 0;
   font-size: clamp(38px, 4.4vw, 64px);
   line-height: 1.08;
   letter-spacing: -0.035em;
@@ -683,11 +652,7 @@ html[data-theme="dark"] .lx-brand img {
     gap: 32px;
     padding: 28px 0 8px;
   }
-  .lx-eyebrow {
-    font-size: 12px;
-  }
   .lx-title {
-    margin-top: 16px;
     font-size: clamp(34px, 10.5vw, 44px);
     line-height: 1.06;
     max-width: none;
@@ -828,8 +793,6 @@ html[data-theme="dark"] .lx-brand img {
 /* Short laptops inside one-screen mode (1366x768, 1280x720, 1080p at 150%). */
 @media (min-width: 1024px) and (min-height: 640px) and (max-height: 820px) {
   .lx-nav { padding: 10px 0; }
-  .lx-eyebrow { font-size: 12px; padding-block: 4px; }
-  .lx-title { margin-top: 18px; }
   .lx-lede { margin-top: 18px; font-size: 15px; line-height: 1.6; }
   .lx-cta { margin-top: 28px; }
   .lx-btn-lg { height: 46px; }
@@ -856,7 +819,6 @@ html[data-theme="dark"] .lx-brand img {
 
 @media (prefers-reduced-motion: reduce) {
   .lx-aurora,
-  .lx-eyebrow-dot::after,
   .lx-word-accent:last-child::after {
     animation: none;
   }
