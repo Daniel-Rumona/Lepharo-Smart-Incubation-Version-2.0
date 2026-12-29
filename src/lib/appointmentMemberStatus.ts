@@ -4,7 +4,9 @@ export type AppointmentAttendance = 'attended' | 'partially_attended' | 'no_show
 export function appointmentMemberStatus(
     rsvp: AppointmentRsvp | string | undefined,
     attendance: AppointmentAttendance,
-    meetingHeld: boolean | null
+    meetingHeld: boolean | null,
+    /** The appointment is over: an unanswered invitation is no longer awaited. */
+    ended = false
 ) {
     const response = String(rsvp || 'pending').toLowerCase()
     const attendanceRecorded = attendance !== 'unverified' || meetingHeld !== null
@@ -12,7 +14,7 @@ export function appointmentMemberStatus(
         ? { label: 'Confirmed', color: 'success' }
         : response === 'declined'
             ? { label: 'Declined', color: 'error' }
-            : attendanceRecorded
+            : attendanceRecorded || ended
                 ? { label: 'No RSVP', color: 'warning' }
                 : { label: 'Awaiting RSVP', color: 'processing' }
 
