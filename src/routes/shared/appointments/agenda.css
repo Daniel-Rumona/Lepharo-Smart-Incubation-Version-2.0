@@ -231,3 +231,120 @@
 .ap-detail-head .ws-detail-sub {
     white-space: normal;
 }
+
+/* --- Oversight calendar (ROM and M&E) -------------------------------------- */
+
+/* Events wear their own colour; appointments and tasks use the usual tones. */
+.qtx-tone-event { --qtx-tone-fg: #0f766e; --qtx-tone-bg: rgba(20, 184, 166, 0.16); }
+html[data-theme="dark"] .qtx-tone-event { --qtx-tone-fg: #5eead4; --qtx-tone-bg: rgba(45, 212, 191, 0.14); }
+
+/* What a row or chip is: a dot for appointments, a square for events, a
+   diamond for tasks, so the kinds differ by shape as well as colour. */
+.ap-kind {
+    display: inline-block;
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--app-accent);
+}
+.ap-kind.is-event { border-radius: 2px; background: #14b8a6; }
+.ap-kind.is-task { width: 6px; height: 6px; border-radius: 1px; transform: rotate(45deg); background: #8b5cf6; }
+.ap-time .ap-kind { margin-inline-end: 6px; vertical-align: 1px; }
+
+/* Who runs another department's appointment, ahead of the SME. */
+.ap-dept { font-weight: 600; color: var(--app-text); }
+
+.ap-readonly-note {
+    margin: 0 0 14px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--app-surface-sunken);
+    color: var(--app-text);
+    font-size: 13.5px;
+    line-height: 1.45;
+}
+
+.ap-cal-layout {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    align-items: flex-start;
+}
+.ap-cal-main { flex: 999 1 640px; min-width: 0; }
+.ap-cal-side { flex: 1 1 400px; min-width: 0; display: grid; gap: 12px; }
+
+.ap-cal { padding: 16px; border: 1px solid var(--app-border); border-radius: 14px; background: var(--app-surface); }
+.ap-cal-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ap-cal-title { margin: 0 8px; font-size: 20px; font-weight: 700; color: var(--app-text); }
+.ap-cal-legend { margin-inline-start: auto; display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: var(--app-text-muted); }
+.ap-cal-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.ap-cal-weekdays,
+.ap-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.ap-cal-weekdays { margin-top: 14px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--app-text-muted); }
+.ap-cal-grid { margin-top: 6px; }
+
+.ap-cal-day {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    height: 112px;
+    padding: 6px;
+    overflow: hidden;
+    text-align: start;
+    font: inherit;
+    color: var(--app-text);
+    background: var(--app-surface-sunken);
+    border: 1px solid var(--app-border);
+    border-radius: 10px;
+    cursor: pointer;
+    transition: border-color 140ms ease, background 140ms ease;
+}
+.ap-cal-day:hover { border-color: var(--app-border-strong); }
+.ap-cal-day:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+.ap-cal-day.is-selected { border-color: var(--app-accent-border-strong); background: var(--app-accent-wash); }
+.ap-cal-day.is-outside { color: var(--app-text-muted); }
+.ap-cal-day-top { display: flex; align-items: center; justify-content: space-between; }
+.ap-cal-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    height: 24px;
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 700;
+}
+.ap-cal-num.is-today { background: var(--app-accent); color: #fff; }
+.ap-cal-flag { width: 8px; height: 8px; margin-inline-end: 2px; border-radius: 50%; background: #f59e0b; }
+.ap-cal-chip {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    padding: 2px 6px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--qtx-tone-fg);
+    background: var(--qtx-tone-bg);
+}
+.ap-cal-chip-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ap-cal-more { padding-inline-start: 4px; font-size: 11.5px; color: var(--app-text-muted); }
+
+.ap-cal-dayhead { margin: 0; font-size: 12.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--app-text-muted); }
+
+/* A short screen keeps the month readable: lower days, one chip each. */
+@media (max-height: 820px) {
+    .ap-cal-day { height: 96px; }
+}
+
+/* SME lines in a read-only panel are not buttons. */
+.ws-row.ap-row.is-static { cursor: default; }
+.ws-row.ap-row.is-static:hover { background: transparent; border-color: transparent; }
+
+/* Calendar mode: the department picker sits in the toolbar (with Review beside it on a phone). */
+.ap-toolbar-dept { display: flex; gap: 8px; flex: 0 1 280px; min-width: 0; }
+.ap-toolbar-dept .ant-select { min-width: 0; }
+.ap-page-phone .ap-toolbar-dept { flex: 1 1 100%; }
+.ap-page-phone .ap-toolbar-dept > .ant-btn { flex: 0 0 auto !important; width: auto !important; }

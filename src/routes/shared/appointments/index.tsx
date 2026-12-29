@@ -158,6 +158,10 @@ import { completeIntervention, completionFailureEvidence, loadInterventionComple
 import { splitMovRequirement } from '@/services/completionMovRules'
 import InterventionCompletionFields from '@/components/interventions/InterventionCompletionFields'
 import { useSearchParams } from 'react-router-dom'
+import { GlobalEventModal } from '@/components/modals/Events'
+import { appointmentOutcome, APPOINTMENT_OUTCOME_TEXT, APPOINTMENT_OUTCOME_TONE, type AppointmentOutcome } from '@/lib/appointmentOutcome'
+import { useCalendarItems, type CalendarItem } from './useCalendarItems'
+import { CalendarMonthGrid, type MonthGridEntry } from './CalendarMonthGrid'
 
 const COVERAGE_ATTENDANCE_PAGE_SIZE = 5
 
@@ -819,7 +823,18 @@ const belongsToCurrentUser = ({
     )
 }
 
-const Appointments: React.FC = () => {
+type AppointmentsProps = {
+    /**
+     * The oversight calendar (ROM and M&E, see routes/shared/calendar): every
+     * department's appointments, other departments' read-only with just their
+     * outcome, plus events and tasks; on desktop a month grid.
+     */
+    calendarMode?: boolean
+    /** Calendar mode only: whether this department runs appointments (ROM) or only watches (M&E). */
+    canSchedule?: boolean
+}
+
+const Appointments: React.FC<AppointmentsProps> = ({ calendarMode = false, canSchedule = true }) => {
     const { user } = useFullIdentity()
     const [searchParams, setSearchParams] = useSearchParams()
     const { activeProgramId, isAllPrograms } = useActiveProgramId()
@@ -1456,6 +1471,9 @@ const Appointments: React.FC = () => {
     const [selectedDepartmentScope, setSelectedDepartmentScope] = useState<string>('all')
     const [isParentDepartmentView, setIsParentDepartmentView] = useState(false)
     const [allowedDepartmentIds, setAllowedDepartmentIds] = useState<string[]>([])
+    // Calendar mode: the departments this user works in (theirs and any under
+    // it). Everything else on the calendar is another department's.
+    const [ownDepartmentIds, setOwnDepartmentIds] = useState<string[]>([])
 
     const departmentNameMap = useMemo(() => {
         return departmentScopeOptions.reduce<Record<string, string>>((acc, opt) => {
@@ -1701,6 +1719,31 @@ const Appointments: React.FC = () => {
             setIsParentDepartmentView(true)
         }
 
+        // Calendar mode watches every department; the user's own scope (above)
+        // stays theirs to act on and to schedule from.
+        const ownDeptIds = allowedDeptIds
+        if (calendarMode && myDepartmentId) {
+            const depsSnap = await getDocs(collection(db, 'departments'))
+            const allDepartments = depsSnap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))
+            const ownSet = new Set(ownDeptIds)
+            const optionOf = (d: any) => ({
+                id: d.id,
+                name: ownSet.has(d.id) ? `${d.name || 'Your department'} (yours)` : d.name || 'Unnamed Department',
+                parentDepartmentId: d.parentDepartmentId,
+                usesTrainingCoverage: departmentUsesTrainingCoverage(d.id, allDepartments)
+            })
+            const byName = (a: any, b: any) => String(a.name || '').localeCompare(String(b.name || ''))
+            allowedDeptIds = allDepartments.map(d => d.id)
+            scopeOptions = [
+                { id: 'all', name: 'All departments' },
+                ...allDepartments.filter(d => ownSet.has(d.id)).sort(byName).map(optionOf),
+                ...allDepartments.filter(d => !ownSet.has(d.id)).sort(byName).map(optionOf)
+            ]
+            parentView = true
+            setIsParentDepartmentView(true)
+        }
+        setOwnDepartmentIds(ownDeptIds)
+
         setAllowedDepartmentIds(allowedDeptIds)
         setDepartmentScopeOptions(scopeOptions)
         setSelectedDepartmentScope(prev => {
@@ -1709,7 +1752,7 @@ const Appointments: React.FC = () => {
             return scopeOptions.some(opt => opt.id === 'all') ? 'all' : scopeOptions[0].id
         })
 
-        return { allowedDeptIds, scopeOptions, parentView }
+        return { allowedDeptIds, scopeOptions, parentView, ownDeptIds }
     }
 
     const currentRole = String((user as any)?.role || '').toLowerCase()
@@ -2773,6 +2816,7 @@ const Appointments: React.FC = () => {
         resolvedDepartmentScope?: {
             allowedDeptIds: string[]
             parentView: boolean
+            ownDeptIds?: string[]
         },
         resolvedAssigneeIds?: string[]
     ) => {
@@ -2901,6 +2945,7 @@ const Appointments: React.FC = () => {
         resolvedDepartmentScope?: {
             allowedDeptIds: string[]
             parentView: boolean
+            ownDeptIds?: string[]
         }
     ) => {
         const requestId = ++assignedRequestIdRef.current
@@ -2918,14 +2963,17 @@ const Appointments: React.FC = () => {
 
             if (isOperationsView) {
                 const scopedDepartmentIds = resolvedDepartmentScope?.allowedDeptIds ?? allowedDepartmentIds
-                const visibleDepartmentIds =
-                    selectedDepartmentScope === 'all'
+                // Calendar mode schedules only for the user's own departments,
+                // whichever department the calendar is filtered to.
+                const visibleDepartmentIds = calendarMode
+                    ? (resolvedDepartmentScope?.ownDeptIds ?? ownDepartmentIds)
+                    : selectedDepartmentScope === 'all'
                         ? scopedDepartmentIds
                         : scopedDepartmentIds.includes(selectedDepartmentScope)
                             ? [selectedDepartmentScope]
                             : []
 
-                if (!activeProgramId || !visibleDepartmentIds.length) {
+                                if (!activeProgramId || !visibleDepartmentIds.length) {
                     if (requestId === assignedRequestIdRef.current) setAssignedInterventions([])
                     return
                 }
@@ -6739,8 +6787,29 @@ const Appointments: React.FC = () => {
     const rowKeyOf = (row: any) =>
         row?._displayType === 'group' ? `group-${getAppointmentGroupKey(row)}` : String(row?.id || '')
 
+    // ---- Calendar mode: whose appointment it is, and what oversight sees ----
+
+    const ownDepartmentSet = useMemo(() => new Set(ownDepartmentIds), [ownDepartmentIds])
+    /** Whether the user's department runs it, and so may act on it. Outside calendar mode, always. */
+    const isOwnAppointment = (row: Appt) =>
+        !calendarMode || ownDepartmentSet.has(String((row as any)?.departmentId || '').trim())
+    const departmentNameOf = (departmentId?: string | null) =>
+        String(departmentNameMap[String(departmentId || '').trim()] || 'Another department').replace(/ \(yours\)$/, '')
+    /** Another department's appointment as oversight sees it: just how it turned out. */
+    const outcomeOf = (row: Appt): AppointmentOutcome => {
+        const members = getDisplayRowMembers(row)
+        return appointmentOutcome({
+            status: derivedStatus(row),
+            ended: hasEnded(row),
+            rsvps: members.map(member => String(member.userConfirmation || '')),
+            attendance: members.map(member => getMemberAttendanceOutcome(row, member))
+        })
+    }
+
     /** What the facilitator has to do about it now, if anything. */
     const needsActionReason = (row: Appt): string | null => {
+        // Another department's appointment is theirs to follow up, not this user's.
+        if (!isOwnAppointment(row)) return null
         const status = derivedStatus(row)
         if (status === 'awaiting_coverage') return 'Record coverage'
         if (['cancelled', 'postponed', 'completed', 'not_held'].includes(status)) return null
@@ -6751,6 +6820,13 @@ const Appointments: React.FC = () => {
     }
 
     const agendaOf = (row: Appt): Exclude<AgendaView, 'all'> => {
+        if (!isOwnAppointment(row)) {
+            const outcome = outcomeOf(row)
+            if (outcome === 'cancelled') return 'cancelled'
+            if (hasEnded(row) || outcome === 'completed' || outcome === 'missed') return 'done'
+            const start = apptStart(row)
+            return start.isValid() && start.isAfter(clockNow.endOf('day')) ? 'upcoming' : 'today'
+        }
         const status = derivedStatus(row)
         if (status === 'cancelled' || status === 'postponed') return 'cancelled'
         if (status === 'completed' || status === 'not_held') return 'done'
@@ -6803,7 +6879,8 @@ const Appointments: React.FC = () => {
             if (fresh && fresh !== selectedAppt) setSelectedAppt(fresh)
             if (fresh && agendaRows.some((row: any) => rowKeyOf(row) === key)) return
         }
-        if (isPhone) return
+        // Calendar mode opens only what the user picks (the desktop month starts on a day, not a row).
+        if (isPhone || calendarMode) return
         if (agendaRows[0]) {
             setSelectedAppt(agendaRows[0])
             setDetailModalTab('overview')
@@ -6910,15 +6987,239 @@ const Appointments: React.FC = () => {
     // sheet: the card's own border, shadow and fill only cost space there.
     const PHONE_FLAT_CARD: React.CSSProperties = { border: 0, boxShadow: 'none', background: 'transparent', borderRadius: 0 }
 
+    // ---- Calendar mode: events and tasks beside the appointments ----
+
+    const { items: calendarItems, reload: reloadCalendarItems } = useCalendarItems({
+        enabled: calendarMode,
+        activeProgramId,
+        isAllPrograms,
+        uid: user?.uid,
+        ownDepartmentIds
+    })
+    const [selectedItem, setSelectedItem] = useState<CalendarItem | null>(null)
+    const [eventModalOpen, setEventModalOpen] = useState(false)
+    const [eventForm] = Form.useForm()
+    const [calendarMonth, setCalendarMonth] = useState<Dayjs>(() => dayjs().startOf('month'))
+    const [calendarDay, setCalendarDay] = useState<Dayjs>(() => dayjs())
+    // Desktop month: show only what's the user's to act on.
+    const [actionOnly, setActionOnly] = useState(false)
+
+    /** Events and tasks sort into the same tabs; an overdue open task needs action. */
+    const itemAgendaOf = (item: CalendarItem): Exclude<AgendaView, 'all'> => {
+        if (item.kind === 'task' && !item.done && item.start.isBefore(clockNow.startOf('day'))) return 'action'
+        if (item.start.isSame(clockNow, 'day')) return 'today'
+        if (item.start.isAfter(clockNow.endOf('day'))) return 'upcoming'
+        return 'done'
+    }
+
+    const visibleCalendarItems = useMemo(() => {
+        if (!calendarMode) return []
+        // The delivery and SME filters are about appointments: while one is on, only appointments show.
+        if (filterDelivery || filterParticipant) return []
+        const text = agendaSearch.trim().toLowerCase()
+        return calendarItems.filter(item =>
+            (selectedDepartmentScope === 'all' || item.departmentIds.includes(selectedDepartmentScope)) &&
+            (!text || [item.title, item.sub].some(value => value.toLowerCase().includes(text)))
+        )
+    }, [calendarMode, calendarItems, agendaSearch, selectedDepartmentScope, filterDelivery, filterParticipant])
+
+    type CalendarEntry = { key: string; start: Dayjs; appt?: Appt; item?: CalendarItem }
+    const sortEntries = (entries: CalendarEntry[], view: AgendaView) => {
+        const time = (entry: CalendarEntry) => (entry.start.isValid() ? entry.start.valueOf() : 0)
+        if (view === 'all') {
+            // Coming up first, soonest at the top; then the past, most recent first.
+            const now = clockNow.startOf('day').valueOf()
+            return [...entries].sort((a, b) => {
+                const aNext = time(a) >= now
+                const bNext = time(b) >= now
+                if (aNext !== bNext) return aNext ? -1 : 1
+                return aNext ? time(a) - time(b) : time(b) - time(a)
+            })
+        }
+        const forwards = ['action', 'today', 'upcoming'].includes(view)
+        return [...entries].sort((a, b) => (forwards ? time(a) - time(b) : time(b) - time(a)))
+    }
+
+    /** Calendar mode's list (phones): appointments, events and tasks in one agenda. */
+    const calendarEntries = useMemo((): CalendarEntry[] => {
+        if (!calendarMode) return []
+        const appointments = (agendaView === 'all' ? agendaBase : agendaBase.filter((row: Appt) => agendaOf(row) === agendaView))
+            .map((row: Appt) => ({ key: rowKeyOf(row), start: apptStart(row), appt: row }))
+        const items = visibleCalendarItems
+            .filter(item => agendaView === 'all' || itemAgendaOf(item) === agendaView)
+            .map(item => ({ key: item.key, start: item.start, item }))
+        return sortEntries([...appointments, ...items], agendaView)
+    }, [calendarMode, agendaBase, agendaView, visibleCalendarItems, clockNow, ownDepartmentSet]) // eslint-disable-line react-hooks/exhaustive-deps
+
+    const calendarCounts = useMemo(() => {
+        const counts = { ...agendaCounts }
+        visibleCalendarItems.forEach(item => {
+            counts[itemAgendaOf(item)] += 1
+            counts.all += 1
+        })
+        return counts
+    }, [agendaCounts, visibleCalendarItems, clockNow]) // eslint-disable-line react-hooks/exhaustive-deps
+    const segmentCounts = calendarMode ? calendarCounts : agendaCounts
+
+    const appointmentNeedsAction = (row: Appt) => Boolean(needsActionReason(row))
+    /** Everything on the desktop month, after the department, search and "needs action" filters. */
+    const monthEntries = useMemo((): CalendarEntry[] => {
+        if (!calendarMode) return []
+        return [
+            ...agendaBase
+                .filter((row: Appt) => !actionOnly || appointmentNeedsAction(row))
+                .map((row: Appt) => ({ key: rowKeyOf(row), start: apptStart(row), appt: row })),
+            ...visibleCalendarItems
+                .filter(item => !actionOnly || itemAgendaOf(item) === 'action')
+                .map(item => ({ key: item.key, start: item.start, item }))
+        ]
+    }, [calendarMode, agendaBase, visibleCalendarItems, actionOnly, clockNow, ownDepartmentSet]) // eslint-disable-line react-hooks/exhaustive-deps
+
+    const appointmentToneOf = (row: Appt) =>
+        isOwnAppointment(row) ? STATUS_TONE[derivedStatus(row)] || 'neutral' : APPOINTMENT_OUTCOME_TONE[outcomeOf(row)]
+    const itemToneOf = (item: CalendarItem) => (item.kind === 'event' ? 'event' : item.done ? 'success' : 'info')
+
+    const monthGridEntries = useMemo((): MonthGridEntry[] =>
+        monthEntries
+            .filter(entry => entry.start.isValid())
+            .sort((a, b) => a.start.valueOf() - b.start.valueOf())
+            .map(entry => entry.appt
+                ? {
+                    key: entry.key,
+                    day: entry.start.format('YYYY-MM-DD'),
+                    label: `${entry.start.format('HH:mm')} ${appointmentTitleOf(entry.appt)}`,
+                    tone: appointmentToneOf(entry.appt),
+                    kind: 'appointment' as const,
+                    needsAction: appointmentNeedsAction(entry.appt)
+                }
+                : {
+                    key: entry.key,
+                    day: entry.start.format('YYYY-MM-DD'),
+                    label: entry.item!.kind === 'event' && !entry.item!.allDay ? `${entry.start.format('HH:mm')} ${entry.item!.title}` : entry.item!.title,
+                    tone: itemToneOf(entry.item!),
+                    kind: entry.item!.kind,
+                    needsAction: itemAgendaOf(entry.item!) === 'action'
+                }),
+    [monthEntries]) // eslint-disable-line react-hooks/exhaustive-deps
+
+    const calendarDayEntries = useMemo(() =>
+        monthEntries
+            .filter(entry => entry.start.isValid() && entry.start.isSame(calendarDay, 'day'))
+            .sort((a, b) => a.start.valueOf() - b.start.valueOf()),
+    [monthEntries, calendarDay])
+
+    const openCalendarAppointment = (row: Appt) => {
+        setSelectedItem(null)
+        openAppointmentDetails(row)
+    }
+    const openCalendarItem = (item: CalendarItem) => {
+        setSelectedAppt(null)
+        setSelectedItem(item)
+        setDetailModalOpen(true)
+    }
+    const pickCalendarDay = (day: Dayjs) => {
+        setCalendarDay(day)
+        if (!day.isSame(calendarMonth, 'month')) setCalendarMonth(day.startOf('month'))
+        setSelectedItem(null)
+        setSelectedAppt(null)
+    }
+
+    const itemTimeOf = (item: CalendarItem) => {
+        if (item.kind === 'task') return item.start.hour() || item.start.minute() ? `Due ${item.start.format('HH:mm')}` : 'Due'
+        if (item.allDay) return 'All day'
+        return `${item.start.format('HH:mm')}${item.end && item.end.isValid() ? `–${item.end.format('HH:mm')}` : ''}`
+    }
+    const itemDepartmentOf = (item: CalendarItem) => {
+        if (!item.departmentIds.length) return item.kind === 'event' ? 'All departments' : 'Assigned to you'
+        if (item.departmentIds.some(id => ownDepartmentSet.has(id))) return 'Your department'
+        return departmentNameOf(item.departmentIds[0])
+    }
+
+    const renderAppointmentRow = (row: Appt) => {
+        const key = rowKeyOf(row)
+        const own = isOwnAppointment(row)
+        const status = derivedStatus(row)
+        const reason = needsActionReason(row)
+        const outcome = own ? null : outcomeOf(row)
+        const selected = !selectedItem && !!selectedAppt && rowKeyOf(selectedAppt) === key
+        return (
+            <button
+                key={key}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                className={`ws-row ap-row${selected ? ' is-selected' : ''}`}
+                onClick={() => (calendarMode ? openCalendarAppointment(row) : openAppointmentDetails(row))}
+            >
+                <span className="ap-time">
+                    {calendarMode && <i className="ap-kind is-appointment" aria-hidden="true" />}
+                    {timeRangeOf(row)}
+                </span>
+                <div className="ws-row-main">
+                    <div className="ws-row-name">{appointmentTitleOf(row)}</div>
+                    <div className="ws-row-meta">
+                        {calendarMode && <><span className="ap-dept">{own ? 'Your department' : departmentNameOf((row as any).departmentId)}</span> · </>}
+                        {whoOf(row)}
+                    </div>
+                    {own && (reason || (supportsQrAttendance(row) && isQrSessionActive(row))) && (
+                        <div className="mv-row-flags">
+                            {reason && <span className="mv-flag is-warning">{reason}</span>}
+                            {supportsQrAttendance(row) && isQrSessionActive(row) && <span className="mv-flag is-info">QR check-in open</span>}
+                        </div>
+                    )}
+                </div>
+                <div className="ws-row-side">
+                    {outcome
+                        ? <StatusPill tone={APPOINTMENT_OUTCOME_TONE[outcome]}>{APPOINTMENT_OUTCOME_TEXT[outcome]}</StatusPill>
+                        : <StatusPill tone={STATUS_TONE[status] || 'neutral'}>{STATUS_TEXT[status] || status}</StatusPill>}
+                </div>
+            </button>
+        )
+    }
+
+    const renderItemRow = (item: CalendarItem) => {
+        const selected = selectedItem?.key === item.key
+        return (
+            <button
+                key={item.key}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                className={`ws-row ap-row${selected ? ' is-selected' : ''}`}
+                onClick={() => openCalendarItem(item)}
+            >
+                <span className="ap-time">
+                    <i className={`ap-kind is-${item.kind}`} aria-hidden="true" />
+                    {itemTimeOf(item)}
+                </span>
+                <div className="ws-row-main">
+                    <div className="ws-row-name">{item.title}</div>
+                    <div className="ws-row-meta">
+                        <span className="ap-dept">{itemDepartmentOf(item)}</span>
+                        {item.sub ? ` · ${item.sub}` : ''}
+                    </div>
+                </div>
+                <div className="ws-row-side">
+                    <StatusPill tone={itemToneOf(item)}>{item.kind === 'event' ? 'Event' : item.done ? 'Task done' : 'Task'}</StatusPill>
+                </div>
+            </button>
+        )
+    }
+
+    const renderEntry = (entry: CalendarEntry) => (entry.appt ? renderAppointmentRow(entry.appt) : renderItemRow(entry.item!))
+
     const renderAgenda = () => {
-        const pageRows = agendaRows.slice((agendaPage - 1) * AGENDA_PAGE_SIZE, agendaPage * AGENDA_PAGE_SIZE)
-        const days: { key: string; day: Dayjs; rows: Appt[] }[] = []
-        pageRows.forEach((row: Appt) => {
-            const day = apptStart(row)
+        const listEntries: CalendarEntry[] = calendarMode
+            ? calendarEntries
+            : agendaRows.map((row: Appt) => ({ key: rowKeyOf(row), start: apptStart(row), appt: row }))
+        const pageEntries = listEntries.slice((agendaPage - 1) * AGENDA_PAGE_SIZE, agendaPage * AGENDA_PAGE_SIZE)
+        const days: { key: string; day: Dayjs; entries: CalendarEntry[] }[] = []
+        pageEntries.forEach(entry => {
+            const day = entry.start
             const key = day.isValid() ? day.format('YYYY-MM-DD') : 'unknown'
             const last = days[days.length - 1]
-            if (last && last.key === key) last.rows.push(row)
-            else days.push({ key, day, rows: [row] })
+            if (last && last.key === key) last.entries.push(entry)
+            else days.push({ key, day, entries: [entry] })
         })
         return (
             <div data-guide="appointment-table" className="ap-agenda">
@@ -6928,10 +7229,10 @@ const Appointments: React.FC = () => {
                     skeletonRows={6}
                     {...(isPhone ? { style: PHONE_FLAT_CARD, styles: { body: { padding: 0 } } } : {})}
                 >
-                    {agendaRows.length === 0 ? (
+                    {listEntries.length === 0 ? (
                         <Empty
                             className="ws-list-empty"
-                            description={agendaView === 'action' ? 'Nothing needs your attention.' : agendaView === 'today' ? 'Nothing scheduled today.' : agendaSearch || hasAppointmentFilters ? 'No appointments match.' : 'No appointments here.'}
+                            description={agendaView === 'action' ? 'Nothing needs your attention.' : agendaView === 'today' ? 'Nothing scheduled today.' : agendaSearch || hasAppointmentFilters ? (calendarMode ? 'Nothing matches.' : 'No appointments match.') : calendarMode ? 'Nothing here.' : 'No appointments here.'}
                         />
                     ) : (
                         <>
@@ -6939,43 +7240,13 @@ const Appointments: React.FC = () => {
                                 <section key={group.key} className="ap-day">
                                     <h3 className="ap-day-label">{group.key === 'unknown' ? 'No date' : dayLabel(group.day)}</h3>
                                     <div className="ws-rows" role="listbox" aria-label={group.key}>
-                                        {group.rows.map((row: Appt) => {
-                                            const key = rowKeyOf(row)
-                                            const status = derivedStatus(row)
-                                            const reason = needsActionReason(row)
-                                            const selected = !!selectedAppt && rowKeyOf(selectedAppt) === key
-                                            return (
-                                                <button
-                                                    key={key}
-                                                    type="button"
-                                                    role="option"
-                                                    aria-selected={selected}
-                                                    className={`ws-row ap-row${selected ? ' is-selected' : ''}`}
-                                                    onClick={() => openAppointmentDetails(row)}
-                                                >
-                                                    <span className="ap-time">{timeRangeOf(row)}</span>
-                                                    <div className="ws-row-main">
-                                                        <div className="ws-row-name">{appointmentTitleOf(row)}</div>
-                                                        <div className="ws-row-meta">{whoOf(row)}</div>
-                                                        {(reason || (supportsQrAttendance(row) && isQrSessionActive(row))) && (
-                                                            <div className="mv-row-flags">
-                                                                {reason && <span className="mv-flag is-warning">{reason}</span>}
-                                                                {supportsQrAttendance(row) && isQrSessionActive(row) && <span className="mv-flag is-info">QR check-in open</span>}
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                    <div className="ws-row-side">
-                                                        <StatusPill tone={STATUS_TONE[status] || 'neutral'}>{STATUS_TEXT[status] || status}</StatusPill>
-                                                    </div>
-                                                </button>
-                                            )
-                                        })}
+                                        {group.entries.map(renderEntry)}
                                     </div>
                                 </section>
                             ))}
-                            {agendaRows.length > AGENDA_PAGE_SIZE && (
+                            {listEntries.length > AGENDA_PAGE_SIZE && (
                                 <div className="ws-pagination">
-                                    <Pagination size="small" current={agendaPage} pageSize={AGENDA_PAGE_SIZE} total={agendaRows.length} onChange={setAgendaPage} showSizeChanger={false} showLessItems />
+                                    <Pagination size="small" current={agendaPage} pageSize={AGENDA_PAGE_SIZE} total={listEntries.length} onChange={setAgendaPage} showSizeChanger={false} showLessItems />
                                 </div>
                             )}
                         </>
@@ -6983,6 +7254,100 @@ const Appointments: React.FC = () => {
                 </MotionCard>
             </div>
         )
+    }
+
+    /** Another department's appointment: who runs it and how it went, nothing to change. */
+    const renderOversightPanel = (row: Appt) => {
+        const outcome = outcomeOf(row)
+        const start = apptStart(row)
+        const members = getDisplayRowMembers(row)
+        const department = departmentNameOf((row as any).departmentId)
+        const delivery = DELIVERY_METHODS.find(method => method.value === row.deliveryMethod)?.label
+        const memberLabel = (member: Appt) => {
+            const attendance = getMemberAttendanceOutcome(row, member)
+            if (attendance === 'attended') return { tone: 'success', text: 'Attended' }
+            if (attendance === 'partially_attended') return { tone: 'success', text: 'Partly attended' }
+            if (attendance === 'no_show') return { tone: 'danger', text: 'Did not attend' }
+            const rsvp = String(member.userConfirmation || '').toLowerCase()
+            if (rsvp === 'declined') return { tone: 'warning', text: 'Declined' }
+            if (hasEnded(row)) return { tone: 'neutral', text: 'Not recorded' }
+            if (rsvp === 'confirmed' || rsvp === 'accepted') return { tone: 'info', text: 'Coming' }
+            return { tone: 'neutral', text: 'No reply yet' }
+        }
+        return (
+            <div className="ws-detail">
+                <MotionCard {...(isPhone ? { style: PHONE_FLAT_CARD } : {})}>
+                    <header className="ws-detail-head ap-detail-head">
+                        {row._displayType === 'group'
+                            ? <Avatar size={isPhone ? 44 : 52} icon={<TeamOutlined />} className="ap-avatar" />
+                            : <Avatar size={isPhone ? 44 : 52} src={participantPhotos[row.participantId] || undefined} icon={<UserOutlined />} className="ap-avatar" />}
+                        <div className="ws-detail-identity">
+                            <h2 className="ws-detail-name">{appointmentTitleOf(row)}</h2>
+                            <div className="ws-detail-sub">
+                                {[start.isValid() ? `${start.format('ddd D MMM')} · ${timeRangeOf(row)}` : null, department].filter(Boolean).join(' · ')}
+                            </div>
+                            <div className="ws-detail-tags">
+                                <StatusPill tone={APPOINTMENT_OUTCOME_TONE[outcome]}>{APPOINTMENT_OUTCOME_TEXT[outcome]}</StatusPill>
+                                {delivery ? <StatusPill tone="neutral">{delivery}</StatusPill> : null}
+                            </div>
+                        </div>
+                    </header>
+                    <div className="mv-detail-body">
+                        <p className="ap-readonly-note">Run by {department}. You can see it here but not change it.</p>
+                        <div className="ws-rows" aria-label="SMEs">
+                            {members.map(member => {
+                                const label = memberLabel(member)
+                                return (
+                                    <div key={member.id || member.participantId} className="ws-row ap-row is-static">
+                                        <div className="ws-row-main">
+                                            <div className="ws-row-name">{member.participantName || 'SME'}</div>
+                                            {member.interventionTitle && <div className="ws-row-meta">{member.interventionTitle}</div>}
+                                        </div>
+                                        <div className="ws-row-side">
+                                            <StatusPill tone={label.tone}>{label.text}</StatusPill>
+                                        </div>
+                                    </div>
+                                )
+                            })}
+                        </div>
+                    </div>
+                </MotionCard>
+            </div>
+        )
+    }
+
+    /** An event or a task on the calendar. */
+    const renderItemPanel = (item: CalendarItem) => (
+        <div className="ws-detail">
+            <MotionCard {...(isPhone ? { style: PHONE_FLAT_CARD } : {})}>
+                <header className="ws-detail-head ap-detail-head">
+                    <div className="ws-detail-identity">
+                        <h2 className="ws-detail-name">{item.title}</h2>
+                        <div className="ws-detail-sub">
+                            {[`${item.start.format('ddd D MMM')} · ${itemTimeOf(item)}`, itemDepartmentOf(item)].join(' · ')}
+                        </div>
+                        <div className="ws-detail-tags">
+                            <StatusPill tone={itemToneOf(item)}>{item.kind === 'event' ? 'Event' : item.done ? 'Task done' : 'Task'}</StatusPill>
+                            {item.sub ? <StatusPill tone="neutral">{item.sub}</StatusPill> : null}
+                        </div>
+                    </div>
+                </header>
+                <div className="mv-detail-body">
+                    <p className="ap-readonly-note">
+                        {item.kind === 'event'
+                            ? 'Events are managed from the events list.'
+                            : 'Tasks are updated from your tasks list.'}
+                    </p>
+                </div>
+            </MotionCard>
+        </div>
+    )
+
+    /** Whatever is open: an appointment (the user's own, or another department's) or an event or task. */
+    const renderSelectedPanel = () => {
+        if (selectedItem) return renderItemPanel(selectedItem)
+        if (!selectedAppt) return null
+        return isOwnAppointment(selectedAppt) ? renderAppointmentPanel(selectedAppt) : renderOversightPanel(selectedAppt)
     }
 
     const renderAppointmentPanel = (row: Appt) => {
@@ -7034,10 +7399,65 @@ const Appointments: React.FC = () => {
     }
 
 
+    const reviewButton = (
+        <Button
+            data-guide="session-review-action"
+            size="small"
+            icon={<BarChartOutlined />}
+            onClick={() => setMonthReviewOpen(true)}
+            disabled={pageLoading}
+            style={{
+                height: 34,
+                width: 'auto',
+                flex: '0 0 auto',
+                borderRadius: 8,
+                paddingInline: 12
+            }}
+        >
+            Review
+        </Button>
+    )
+
+    /** Desktop calendar: the month on the left, the picked day and what's open on the right. */
+    const renderCalendarDesktop = () => {
+        const open = renderSelectedPanel()
+        return (
+            <div className="ap-cal-layout">
+                <div className="ap-cal-main">
+                    <CalendarMonthGrid
+                        month={calendarMonth}
+                        selectedDay={calendarDay}
+                        today={clockNow}
+                        entries={monthGridEntries}
+                        onSelectDay={pickCalendarDay}
+                        onMonthChange={setCalendarMonth}
+                    />
+                </div>
+                <div className="ap-cal-side">
+                    <MotionCard>
+                        <h3 className="ap-cal-dayhead">
+                            {calendarDay.isSame(clockNow, 'day') ? 'Today · ' : ''}{calendarDay.format('dddd D MMMM')}
+                        </h3>
+                        {isInitialPageLoading ? (
+                            <Empty className="ws-list-empty" image={Empty.PRESENTED_IMAGE_SIMPLE} description="Loading…" />
+                        ) : calendarDayEntries.length ? (
+                            <div className="ws-rows" role="listbox" aria-label={calendarDay.format('dddd D MMMM')}>
+                                {calendarDayEntries.map(renderEntry)}
+                            </div>
+                        ) : (
+                            <Empty className="ws-list-empty" image={Empty.PRESENTED_IMAGE_SIMPLE} description={actionOnly ? 'Nothing needs action this day.' : 'Nothing on this day.'} />
+                        )}
+                    </MotionCard>
+                    {open}
+                </div>
+            </div>
+        )
+    }
+
     return (
-        <div className={`ws-page${isPhone ? ' ap-page-phone' : ''}`}>
+        <div className={`ws-page${isPhone ? ' ap-page-phone' : ''}${calendarMode ? ' ap-page-calendar' : ''}`}>
             <Helmet>
-                <title>Appointments | Smart Incubation</title>
+                <title>{calendarMode ? 'Calendar' : 'Appointments'} | Smart Incubation</title>
             </Helmet>
 
             {/* On a phone the toolbar and the list sit straight on the page, without cards. */}
@@ -7048,6 +7468,19 @@ const Appointments: React.FC = () => {
             >
 
                 <div className="ws-toolbar" data-guide="appointment-filters">
+                    {calendarMode && !isPhone && canSchedule && (
+                        <Button
+                            size="small"
+                            type={actionOnly ? 'primary' : 'default'}
+                            aria-pressed={actionOnly}
+                            onClick={() => setActionOnly(value => !value)}
+                            style={{ height: 34, flex: '0 0 auto', paddingInline: 12 }}
+                        >
+                            Needs action
+                            {!isInitialPageLoading && <span className="mv-seg-count qtx-tone-warning" style={{ marginInlineStart: 6 }}>{calendarCounts.action}</span>}
+                        </Button>
+                    )}
+                    {!(calendarMode && !isPhone) && (
                     <Segmented
                         data-guide="appointment-metrics"
                         className="ws-toolbar-status mv-status-strip"
@@ -7055,20 +7488,21 @@ const Appointments: React.FC = () => {
                         value={agendaView}
                         onChange={value => setAgendaView(value as AgendaView)}
                         aria-label="Show"
-                        options={AGENDA_SEGMENTS.map(segment => ({
+                        options={AGENDA_SEGMENTS.filter(segment => !calendarMode || canSchedule || segment.value !== 'action').map(segment => ({
                             value: segment.value,
                             label: (
                                 <span className="mv-seg">
                                     {segment.label}
                                     {!isInitialPageLoading && (
                                         <span className={`mv-seg-count qtx-tone-${segment.tone}`}>
-                                            {agendaCounts[segment.value]}
+                                            {segmentCounts[segment.value]}
                                         </span>
                                     )}
                                 </span>
                             )
                         }))}
                     />
+                    )}
 
                     <Input
                         className="ws-toolbar-search"
@@ -7085,6 +7519,23 @@ const Appointments: React.FC = () => {
                         }}
                     />
 
+                    {calendarMode && (
+                        <div className="ap-toolbar-dept">
+                            <Select
+                                aria-label="Department"
+                                value={selectedDepartmentScope}
+                                onChange={setSelectedDepartmentScope}
+                                optionFilterProp="label"
+                                showSearch
+                                popupMatchSelectWidth={false}
+                                options={departmentScopeOptions.map(option => ({ value: option.id, label: option.name }))}
+                                style={{ height: 34, minWidth: 0, flex: '1 1 200px' }}
+                            />
+                            {isPhone && canSchedule && reviewButton}
+                        </div>
+                    )}
+
+                    {!calendarMode && (
                     <RangePicker
                         aria-label="Appointment date range"
                         allowClear
@@ -7107,6 +7558,7 @@ const Appointments: React.FC = () => {
                             borderRadius: 8
                         }}
                     />
+                    )}
 
                     <div className="ap-toolbar-actions">
                     <Popover
@@ -7119,6 +7571,7 @@ const Appointments: React.FC = () => {
                                     filterDelivery ||
                                     filterParticipant ||
                                     (
+                                        !calendarMode &&
                                         isOperationsView &&
                                         isParentDepartmentView &&
                                         selectedDepartmentScope !== 'all'
@@ -7128,12 +7581,13 @@ const Appointments: React.FC = () => {
                                     setFilterDelivery(undefined)
                                     setFilterParticipant(undefined)
 
-                                    if (isOperationsView && isParentDepartmentView) {
+                                    if (!calendarMode && isOperationsView && isParentDepartmentView) {
                                         setSelectedDepartmentScope('all')
                                     }
                                 }}
                             >
-                                {isOperationsView &&
+                                {!calendarMode &&
+                                    isOperationsView &&
                                     isParentDepartmentView &&
                                     departmentScopeOptions.length > 0 && (
                                         <div>
@@ -7206,6 +7660,7 @@ const Appointments: React.FC = () => {
                             count={[
                                 filterDelivery,
                                 filterParticipant,
+                                !calendarMode &&
                                 isOperationsView &&
                                 isParentDepartmentView &&
                                 selectedDepartmentScope !== 'all'
@@ -7231,23 +7686,20 @@ const Appointments: React.FC = () => {
                         </Badge>
                     </Popover>
 
-                    <Button
-                        data-guide="session-review-action"
-                        size="small"
-                        icon={<BarChartOutlined />}
-                        onClick={() => setMonthReviewOpen(true)}
-                        disabled={pageLoading}
-                        style={{
-                            height: 34,
-                            width: 'auto',
-                            flex: '0 0 auto',
-                            borderRadius: 8,
-                            paddingInline: 12
-                        }}
-                    >
-                        Review
-                    </Button>
+                    {(!calendarMode || (canSchedule && !isPhone)) && reviewButton}
 
+                    {calendarMode && (
+                        <Button
+                            size="small"
+                            icon={<PlusOutlined />}
+                            onClick={() => setEventModalOpen(true)}
+                            style={{ height: 34, width: 'auto', flex: '0 0 auto', borderRadius: 8, paddingInline: 12 }}
+                        >
+                            Event
+                        </Button>
+                    )}
+
+                    {(!calendarMode || canSchedule) && (
                     <Button
                         data-guide="schedule-appointment-action"
                         type="primary"
@@ -7269,11 +7721,13 @@ const Appointments: React.FC = () => {
                     >
                         Schedule
                     </Button>
+                    )}
                     </div>
                 </div>
 
             </DashboardFilterBar>
 
+            {calendarMode && !isPhone ? renderCalendarDesktop() : (
             <div className="ws-layout">
                 {renderAgenda()}
                 {!isPhone && (
@@ -7288,12 +7742,13 @@ const Appointments: React.FC = () => {
                     </div>
                 )}
             </div>
+            )}
 
             {isPhone && (
                 <Drawer
                     className="ws-drawer ws-sheet"
                     rootClassName="ap-sheet"
-                    open={detailModalOpen && !!selectedAppt}
+                    open={detailModalOpen && (!!selectedAppt || (calendarMode && !!selectedItem))}
                     onClose={() => setDetailModalOpen(false)}
                     placement="bottom"
                     // Sized to what's in it (up to 92% of the screen), so a short tab
@@ -7301,10 +7756,22 @@ const Appointments: React.FC = () => {
                     height="auto"
                     // No title: the panel's own header names the appointment just below.
                     title={null}
-                    aria-label={selectedAppt ? (selectedAppt as any).sessionTitle || selectedAppt.interventionTitle : 'Appointment'}
+                    aria-label={selectedItem && calendarMode ? selectedItem.title : selectedAppt ? (selectedAppt as any).sessionTitle || selectedAppt.interventionTitle : 'Appointment'}
                 >
-                    {selectedAppt && renderAppointmentPanel(selectedAppt)}
+                    {calendarMode ? renderSelectedPanel() : selectedAppt && renderAppointmentPanel(selectedAppt)}
                 </Drawer>
+            )}
+
+            {calendarMode && (
+                <GlobalEventModal
+                    open={eventModalOpen}
+                    form={eventForm}
+                    onCancel={() => setEventModalOpen(false)}
+                    onSuccess={() => {
+                        setEventModalOpen(false)
+                        void reloadCalendarItems()
+                    }}
+                />
             )}
 
 
