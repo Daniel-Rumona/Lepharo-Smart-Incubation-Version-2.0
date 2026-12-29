@@ -16,6 +16,7 @@ import {
   Input,
   Progress,
   Segmented,
+  theme,
 } from "antd";
 import {
   TeamOutlined,
@@ -50,6 +51,7 @@ import UpcomingAppointmentsCard from "@/components/modals/UpcomingAppointmentsCa
 import { useSMERiskRegisterData } from "@/routes/operations/reports/monitoring/SMERiskRegister/useSMERiskRegisterData";
 import { rollupReportAssignments } from "@/utils/reportGroupAssignments";
 import { useColorMode } from "@/contexts/ThemeContext";
+import { useIsMobile } from "@/hooks/useIsMobile";
 
 const { Text } = Typography;
 const { RangePicker } = DatePicker;
@@ -729,6 +731,8 @@ const getMovStage = (pack: ConsolidatedMovDoc) => {
 
 const ROMDashboard: React.FC = () => {
   const { isDark } = useColorMode();
+  const { token } = theme.useToken();
+  const isMobile = useIsMobile();
   const [applications, setApplications] = useState<AppDoc[]>([]);
   const [movPacks, setMovPacks] = useState<ConsolidatedMovDoc[]>([]);
   const [assignedInterventions, setAssignedInterventions] = useState<
@@ -1535,9 +1539,14 @@ const ROMDashboard: React.FC = () => {
               value={romHealthView}
               onChange={(value) => setRomHealthView(value as RomHealthView)}
               options={romHealthSections.map((section) => ({
-                label: section.label,
+                // "SME Oversight" doesn't fit a third of a phone screen.
+                label:
+                  isMobile && section.label === "SME Oversight"
+                    ? "SMEs"
+                    : section.label,
                 value: section.key,
-                icon:
+                // Phones drop the icons so the three labels fit unclipped.
+                icon: isMobile ? undefined :
                   section.key === "delivery" ? (
                     <FundProjectionScreenOutlined />
                   ) : section.key === "compliance" ? (
@@ -1552,9 +1561,11 @@ const ROMDashboard: React.FC = () => {
               style={{
                 marginTop: 14,
                 padding: 16,
-                border: "1px solid #e6efff",
+                // Theme colours, so dark mode gets a quiet inset panel and not
+                // the light-mode tint recoloured into a bright navy block.
+                border: `1px solid ${token.colorBorderSecondary}`,
                 borderRadius: 12,
-                background: "#fafcff",
+                background: token.colorFillQuaternary,
               }}
             >
               <Row gutter={[20, 16]} align="middle">

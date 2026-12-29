@@ -3607,7 +3607,13 @@ export const CustomLayout: React.FC = () => {
                             role="tab"
                             aria-selected={isActive}
                             aria-current={isBottom && isActive ? "page" : undefined}
-                            aria-label={isBottom ? label : undefined}
+                            aria-label={
+                                isBottom
+                                    ? attentionCount > 0
+                                        ? `${label}, ${attentionCount} need${attentionCount === 1 ? "s" : ""} attention`
+                                        : label
+                                    : undefined
+                            }
                             aria-haspopup={isGroupDropdown ? "menu" : undefined}
                             className={`${base} ${isActive ? activeClass : ""}`}
                             onClick={isGroupDropdown
@@ -3618,7 +3624,14 @@ export const CustomLayout: React.FC = () => {
                                     navigate(route);
                                 }}
                         >
-                            <span className={iconClass}>{destination.icon}</span>
+                            <span className={iconClass}>
+                                {destination.icon}
+                                {/* The bottom bar only flags that something needs attention;
+                                    the count is on the page's own tabs and lists. */}
+                                {isBottom && attentionCount > 0 && (
+                                    <span className="workspace-bottom-nav-dot" aria-hidden="true" />
+                                )}
+                            </span>
                             <span className={labelClass}>{label}</span>
                             {isGroupDropdown && !isBottom && (
                                 <DownOutlined
@@ -3628,7 +3641,7 @@ export const CustomLayout: React.FC = () => {
                                         }`}
                                 />
                             )}
-                            {attentionCount > 0 && (
+                            {!isBottom && attentionCount > 0 && (
                                 <Badge
                                     count={attentionCount}
                                     size="small"
