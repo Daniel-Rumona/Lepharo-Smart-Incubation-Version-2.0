@@ -1194,6 +1194,42 @@ const SuccessChallengesPage: React.FC = () => {
         }
     }
 
+    const renderDueDate = (record: Challenge, inline = false) => {
+        const value: any = record.dueDate
+        if (!value?.toDate?.()) return '-'
+        const due = dayjs(value.toDate())
+        const open = !isClosedStatus(record.status)
+        return (
+            <Space direction={inline ? 'horizontal' : 'vertical'} size={inline ? 6 : 2} wrap>
+                <span>{due.format('YYYY-MM-DD')}</span>
+                {open && due.isBefore(dayjs(), 'day') && <Tag color='red'>Overdue</Tag>}
+                {open && due.isSame(dayjs(), 'day') && <Tag color='orange'>Due today</Tag>}
+            </Space>
+        )
+    }
+    const renderStatus = (value?: ChallengeStatus | string) =>
+        <Tag color={isClosedStatus(value) ? 'green' : value === 'In Progress' ? 'blue' : 'gold'}>{value || 'Open'}</Tag>
+    const renderChallengeActions = (record: Challenge) => (
+        <Space size={6} wrap>
+            <Button size='small' icon={<EyeOutlined />} onClick={() => setViewChallenge(record)}>View</Button>
+            {!isClosedStatus(record.status) && (ownsChallenge(record) ? (
+                <Button size='small' icon={<CheckCircleOutlined />} onClick={() => setCheckInChallenge(record)}>Check in</Button>
+            ) : followsUpOn(record) && (
+                <Tooltip title={record.lastFollowUpAt ? `Last followed up ${formatDateTime(record.lastFollowUpAt)}` : 'Ask the department whether this has been mitigated'}>
+                    <Button
+                        size='small'
+                        danger={isOverdue(record)}
+                        icon={<BellOutlined />}
+                        onClick={() => { setFollowUpNote(''); setFollowUpChallenge(record) }}
+                    >
+                        Follow up
+                    </Button>
+                </Tooltip>
+            ))}
+            {ownsChallenge(record) && <Button size='small' onClick={() => openChallengeModal(record)}>Update</Button>}
+        </Space>
+    )
+
     const challengeColumns: ColumnsType<Challenge> = [
         {
             title: 'Challenge',
@@ -1226,46 +1262,16 @@ const SuccessChallengesPage: React.FC = () => {
         {
             title: 'Due Date',
             dataIndex: 'dueDate',
-            render: (value: any, record) => {
-                if (!value?.toDate?.()) return '-'
-                const due = dayjs(value.toDate())
-                const open = !isClosedStatus(record.status)
-                return (
-                    <Space direction='vertical' size={2}>
-                        <span>{due.format('YYYY-MM-DD')}</span>
-                        {open && due.isBefore(dayjs(), 'day') && <Tag color='red'>Overdue</Tag>}
-                        {open && due.isSame(dayjs(), 'day') && <Tag color='orange'>Due today</Tag>}
-                    </Space>
-                )
-            }
+            render: (_: any, record) => renderDueDate(record)
         },
         {
             title: 'Status',
             dataIndex: 'status',
-            render: (value: ChallengeStatus) => <Tag color={isClosedStatus(value) ? 'green' : value === 'In Progress' ? 'blue' : 'gold'}>{value || 'Open'}</Tag>
+            render: (value: ChallengeStatus) => renderStatus(value)
         },
         {
             title: 'Action',
-            render: (_, record) => (
-                <Space size={6}>
-                    <Button size='small' icon={<EyeOutlined />} onClick={() => setViewChallenge(record)}>View</Button>
-                    {!isClosedStatus(record.status) && (ownsChallenge(record) ? (
-                        <Button size='small' icon={<CheckCircleOutlined />} onClick={() => setCheckInChallenge(record)}>Check in</Button>
-                    ) : followsUpOn(record) && (
-                        <Tooltip title={record.lastFollowUpAt ? `Last followed up ${formatDateTime(record.lastFollowUpAt)}` : 'Ask the department whether this has been mitigated'}>
-                            <Button
-                                size='small'
-                                danger={isOverdue(record)}
-                                icon={<BellOutlined />}
-                                onClick={() => { setFollowUpNote(''); setFollowUpChallenge(record) }}
-                            >
-                                Follow up
-                            </Button>
-                        </Tooltip>
-                    ))}
-                    {ownsChallenge(record) && <Button size='small' onClick={() => openChallengeModal(record)}>Update</Button>}
-                </Space>
-            )
+            render: (_, record) => renderChallengeActions(record)
         }
     ]
 
@@ -1483,6 +1489,32 @@ const SuccessChallengesPage: React.FC = () => {
                                     skeletonRows={6}
                                     skeletonColumns={showDepartmentColumn ? 7 : 6}
                                 >
+                                    {isMobile ? (
+                                        <List
+                                            className='challenge-card-list'
+                                            dataSource={filteredChallenges}
+                                            locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description='No challenges match' /> }}
+                                            pagination={filteredChallenges.length > 8 ? { pageSize: 8, size: 'small', align: 'center' } : false}
+                                            renderItem={record => (
+                                                <List.Item key={record.id} className='challenge-card'>
+                                                    <div style={{ width: '100%' }}>
+                                                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'flex-start' }}>
+                                                            <Typography.Text strong style={{ fontSize: 15, minWidth: 0, overflowWrap: 'anywhere' }}>{record.title}</Typography.Text>
+                                                            {renderStatus(record.status)}
+                                                        </div>
+                                                        {record.challengeType === 'Unresponsive SMEs' && <Tag color='volcano' style={{ marginTop: 6 }}>Unresponsive SMEs</Tag>}
+                                                        <dl className='challenge-card-meta'>
+                                                            {showDepartmentColumn && <><dt>Department</dt><dd>{record.departmentName || '-'}</dd></>}
+                                                            <dt>SMEs</dt><dd>{record.smeNames?.length ? record.smeNames.join(', ') : '-'}</dd>
+                                                            <dt>Due</dt><dd>{renderDueDate(record, true)}</dd>
+                                                            <dt>Mitigation steps</dt><dd>{record.mitigationSteps?.length || 0}</dd>
+                                                        </dl>
+                                                        {renderChallengeActions(record)}
+                                                    </div>
+                                                </List.Item>
+                                            )}
+                                        />
+                                    ) : (
                                     <Table
                                         rowKey='id'
                                         columns={challengeColumns}
@@ -1523,6 +1555,7 @@ const SuccessChallengesPage: React.FC = () => {
                                         }}
                                         pagination={{ pageSize: 8 }}
                                     />
+                                    )}
                                 </MotionCard>
                             </Col>
                         </Row>

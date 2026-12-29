@@ -403,3 +403,26 @@ html[data-theme="dark"] .story-card-slim .ant-card-actions {
 }
 
 /* Rounded corners for every non-circular button on this page and its modals */
+
+/* Challenges on phones: one card per challenge instead of the wide table. */
+.challenge-card-list .challenge-card {
+    padding: 14px 0;
+}
+.challenge-card-list .challenge-card:first-child {
+    padding-top: 0;
+}
+.challenge-card-meta {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 4px 12px;
+    margin: 10px 0 12px;
+    font-size: 13px;
+}
+.challenge-card-meta dt {
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+}
+.challenge-card-meta dd {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
