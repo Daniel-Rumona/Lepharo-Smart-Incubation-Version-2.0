@@ -147,7 +147,14 @@ service cloud.firestore {
       function privilegedUserFields() {
         return ['role', 'departmentId', 'department', 'departmentName', 'assignedBranch', 'branchId',
           'assignedPrograms', 'participantId', 'trainingRole', 'trainingAttendeeId', 'companyCode',
-          'status', 'permissions', 'acceptance', 'lineManagerId', 'lineManagerSource'];
+          'status', 'permissions', 'acceptance', 'lineManagerId', 'lineManagerSource',
+          'departmentIds', 'departmentGrants', 'departmentSwitchedAt'];
+      }
+      // Which departments someone may switch into, and who gave them: written
+      // only by the server (functions/src/departmentAccess.ts), which checks
+      // an HOD gives only departments they hold.
+      function departmentAccessFields() {
+        return ['departmentIds', 'departmentGrants', 'departmentSwitchedAt'];
       }
       // Who reports to whom decides who sees performance records.
       function lineManagerFields() {
@@ -170,9 +177,11 @@ service cloud.firestore {
       // management, HR, application decisions), but not admins' docs.
       allow read: if isStaff();
       allow create: if isStaff() && request.auth.uid != userId && !isAdminRole(request.resource.data) &&
+        !request.resource.data.keys().hasAny(departmentAccessFields()) &&
         (canOverseePerformance() || !request.resource.data.keys().hasAny(lineManagerFields()));
       allow update: if isStaff() && request.auth.uid != userId &&
         !isAdminRole(resource.data) && !isAdminRole(request.resource.data) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(departmentAccessFields()) &&
         (canOverseePerformance() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(lineManagerFields()));
       allow delete: if isStaff() && request.auth.uid != userId && !isAdminRole(resource.data);
 
@@ -1739,6 +1748,14 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Department grants, removals and switches (functions/src/departmentAccess.ts).
+    // Admins see all of it; people see their own entries. Server-written only.
+    match /departmentAccessLog/{entryId} {
+      allow read: if isSuperAdmin() || (hasProfile() && myRole() in adminRoles()) ||
+        (request.auth != null && resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+
     // Everything else is internal staff only. Super-admins can access every
     // collection, including the explicitly restricted collections above,
     // except that nobody may rewrite the application audit trail.
@@ -1747,7 +1764,7 @@ service cloud.firestore {
       allow write: if isSuperAdmin() && !(collectionId in ['applicationHistory', 'featureGovernance', 'digitalTwins', 'programmeSummaries']) &&
         !(collectionId in phoneLoginCollections());
       allow read, write: if isStaff() && !(collectionId in phoneLoginCollections()) &&
-        !(collectionId in ['receptionContacts', 'formTemplates', 'sentForms', 'users', 'ipmReminderLog', 'proposalReminderLog', 'smeBankingDetails', 'applicationHistory', 'applicationEscalations', 'marketOpportunities', 'opportunityInterests', 'supplyContracts', 'agentProposals', 'auditLogs', 'whatsappAgentProposals', 'whatsappAgentState', 'smeRiskSnapshots', 'interventionImpact', 'dailyBriefs', 'digestItems', 'watches', 'chasers', 'whatsappMovQueryDrafts', 'academyDrafts', 'academyKeys', 'academyVersions', 'academyCatalog', 'academyEnrollments', 'trainings', 'trainingEnrollments', 'trainingAttendees', 'trainingCompanyProgress', 'trainingCertificates', 'certificateTemplates', 'certificateCounters', 'trainingSettings', 'noticeBoard', 'agreementTemplates', 'projectProposals', 'proposalCounters', 'qualityObjectives', 'leaveRequests', 'appointments', 'appointmentSessions', 'notifications', 'notificationActions', 'chatSessions', 'programs', 'outcomeFollowUps', 'outcomeAssessments', 'interventionClosures', 'reports', 'reportBlocks', 'reportTemplates', 'reportActivity', 'pageVisits', 'featureGovernance', 'employeePerformanceCompacts', 'employeePerformanceReviews', 'performanceCycles', 'ipmCompetencies', 'performanceCheckIns', 'performanceEnhancementPlans', 'performanceReviews', 'digitalTwins', 'programmeSummaries', 'complianceAccessRequests', 'complianceFlags', 'complianceAccessLog']);
+        !(collectionId in ['receptionContacts', 'formTemplates', 'sentForms', 'users', 'ipmReminderLog', 'proposalReminderLog', 'smeBankingDetails', 'applicationHistory', 'applicationEscalations', 'marketOpportunities', 'opportunityInterests', 'supplyContracts', 'agentProposals', 'auditLogs', 'whatsappAgentProposals', 'whatsappAgentState', 'smeRiskSnapshots', 'interventionImpact', 'dailyBriefs', 'digestItems', 'watches', 'chasers', 'whatsappMovQueryDrafts', 'academyDrafts', 'academyKeys', 'academyVersions', 'academyCatalog', 'academyEnrollments', 'trainings', 'trainingEnrollments', 'trainingAttendees', 'trainingCompanyProgress', 'trainingCertificates', 'certificateTemplates', 'certificateCounters', 'trainingSettings', 'noticeBoard', 'agreementTemplates', 'projectProposals', 'proposalCounters', 'qualityObjectives', 'leaveRequests', 'appointments', 'appointmentSessions', 'notifications', 'notificationActions', 'chatSessions', 'programs', 'outcomeFollowUps', 'outcomeAssessments', 'interventionClosures', 'reports', 'reportBlocks', 'reportTemplates', 'reportActivity', 'pageVisits', 'featureGovernance', 'employeePerformanceCompacts', 'employeePerformanceReviews', 'performanceCycles', 'ipmCompetencies', 'performanceCheckIns', 'performanceEnhancementPlans', 'performanceReviews', 'digitalTwins', 'programmeSummaries', 'complianceAccessRequests', 'complianceFlags', 'complianceAccessLog', 'departmentAccessLog']);
     }
   }
 }

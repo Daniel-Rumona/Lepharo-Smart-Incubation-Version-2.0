@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
-import { Dropdown, Tooltip } from 'antd'
+import { App, Dropdown, Spin, Tooltip } from 'antd'
 import {
+    ApartmentOutlined,
     CheckOutlined,
     CompassOutlined,
     LogoutOutlined,
@@ -17,6 +18,8 @@ import { onRequestOpenAccountSettings } from '@/lib/accountSettings'
 import { formatRole } from '@/lib/roleLabels'
 import { useColorMode, type ColorModePreference } from '@/contexts/ThemeContext'
 import { useFullIdentity } from '@/hooks/useFullIdentity'
+import { useDepartmentRoles } from '@/services/departmentRoles'
+import { allowedDepartmentIds, callableErrorMessage, switchDepartment } from '@/services/departmentAccessApi'
 import './account-menu.css'
 
 type CurrentUserProps = {
@@ -46,6 +49,31 @@ export const CurrentUser = ({ onLogout, placement = 'bottomRight' }: CurrentUser
 
     useEffect(() => onRequestOpenAccountSettings(() => setSettingsOpen(true)), [])
 
+    // People an admin or HOD has given more than one department switch here.
+    // Not while viewing as someone else: a switch changes the real account.
+    const { message } = App.useApp()
+    const { nameOf } = useDepartmentRoles()
+    const [switchingTo, setSwitchingTo] = useState<string | null>(null)
+    const myDepartments = isViewingAs ? [] : allowedDepartmentIds(actor)
+    const currentDepartmentId = String(actor?.departmentId || '')
+    const canSwitchDepartment = myDepartments.length > 1
+    const departmentLabel = (id: string) => nameOf(id, id === currentDepartmentId ? String(actor?.departmentName || '') || id : id)
+
+    const changeDepartment = async (departmentId: string) => {
+        if (switchingTo || departmentId === currentDepartmentId) return
+        setSwitchingTo(departmentId)
+        try {
+            const result = await switchDepartment({ departmentId })
+            message.success(`Now working in ${result.departmentName}`)
+            // The signed-in profile and every page's data are read for one
+            // department, so start afresh in the new one.
+            setTimeout(() => window.location.reload(), 600)
+        } catch (error) {
+            setSwitchingTo(null)
+            message.error(callableErrorMessage(error, "Couldn't switch department. Please try again."))
+        }
+    }
+
     // Settings edit the signed-in person's own profile, so they are off while
     // viewing as someone else. Log out stays available either way.
     const canOpenSettings = !!user && !!actor && !isViewingAs
@@ -70,7 +98,10 @@ export const CurrentUser = ({ onLogout, placement = 'bottomRight' }: CurrentUser
                 <div className='account-panel-id'>
                     {isViewingAs && <span className='account-panel-viewing'>Viewing as</span>}
                     <strong>{displayName}</strong>
-                    <span className='account-panel-role'>{formatRole(user?.role)}</span>
+                    <span className='account-panel-role'>
+                        {formatRole(user?.role)}
+                        {canSwitchDepartment && currentDepartmentId ? ` · ${departmentLabel(currentDepartmentId)}` : ''}
+                    </span>
                     {!isViewingAs && user?.email && (
                         <span className='account-panel-email' title={user.email}>
                             {user.email}
@@ -78,6 +109,35 @@ export const CurrentUser = ({ onLogout, placement = 'bottomRight' }: CurrentUser
                     )}
                 </div>
             </div>
+
+            {canSwitchDepartment && (
+                <div className='account-panel-departments' role='radiogroup' aria-label='Department'>
+                    <span className='account-panel-heading'>Department</span>
+                    {myDepartments.map(id => {
+                        const current = id === currentDepartmentId
+                        return (
+                            <button
+                                key={id}
+                                type='button'
+                                role='radio'
+                                aria-checked={current}
+                                className={current ? 'account-panel-row is-current' : 'account-panel-row'}
+                                disabled={!!switchingTo && switchingTo !== id}
+                                onClick={() => changeDepartment(id)}
+                            >
+                                <span className='account-panel-icon'>
+                                    {switchingTo === id ? <Spin size='small' /> : <ApartmentOutlined />}
+                                </span>
+                                <span className='account-panel-label'>
+                                    {departmentLabel(id)}
+                                    {current && <small>Working in now</small>}
+                                </span>
+                                {current && <CheckOutlined className='account-panel-check' />}
+                            </button>
+                        )
+                    })}
+                </div>
+            )}
 
             <div className='account-panel-actions'>
                 <button
