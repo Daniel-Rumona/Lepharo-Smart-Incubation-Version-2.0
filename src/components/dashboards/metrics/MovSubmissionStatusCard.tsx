@@ -298,7 +298,7 @@ const MovSubmissionStatusCard: React.FC<MovSubmissionStatusCardProps> = ({
                                 Available <Text strong>{availableCount}</Text>
                             </Text>
                             <Text style={{ fontSize: 12 }}>
-                                Validated by HOD{' '}
+                                HOD-approved{' '}
                                 <Text strong>
                                     {validatedCount}/{availableCount}
                                 </Text>
@@ -315,7 +315,7 @@ const MovSubmissionStatusCard: React.FC<MovSubmissionStatusCardProps> = ({
                         />
                         {availableCount > 0 && validatedCount === availableCount ? (
                             <Text type="success" style={{ fontSize: 11 }}>
-                                <CheckCircleOutlined /> All {availableCount} available MOVs validated
+                                <CheckCircleOutlined /> All {availableCount} available MOVs HOD-approved
                             </Text>
                         ) : null}
                     </div>

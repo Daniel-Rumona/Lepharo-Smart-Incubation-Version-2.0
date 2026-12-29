@@ -126,7 +126,7 @@ export const MOV_GUIDES: PageGuideRegistration = {
                     element: guideTarget('mov-pack-detail'),
                     waitForElement: 5000,
                     skipMissingElement: true,
-                    popover: { title: 'The pack', description: 'Its stages, invoice, MOVs and M&E queries. Until the CC confirms it you can update it; once verified you can download it.', side: 'left', align: 'start' }
+                    popover: { title: 'The pack', description: 'Its stages, invoice, MOVs and M&E queries. Until the CC validates it you can update it; once M&E has validated it you can download it.', side: 'left', align: 'start' }
                 }
             ]
         }

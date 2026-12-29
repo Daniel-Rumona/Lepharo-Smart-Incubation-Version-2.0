@@ -31,6 +31,7 @@ import { PackDetail, PackList } from './PackViews'
 import { SubmitMonthModal } from './SubmitMonthModal'
 import { MOV_GUIDES } from './movGuides'
 import { ROLE_CONFIG, type MovRole } from './roles'
+import { packMovCount } from '@/services/movCounting'
 import './movs.css'
 
 const { useBreakpoint } = Grid
@@ -202,6 +203,16 @@ export const MovWorkspacePage: React.FC<{ role?: MovRole }> = ({ role = 'hod' })
         packBase.forEach(p => { c[packStage(p)] += 1 })
         return c
     }, [packBase])
+    // The MOVs inside each stage's packs, shown beside the pack count: "2 packs (23 MOVs)".
+    const packMovCounts = useMemo(() => {
+        const c: Record<PackFilter, number> = { all: 0, cc: 0, me: 0, verified: 0 }
+        packBase.forEach(p => {
+            const movs = packMovCount(p)
+            c.all += movs
+            c[packStage(p)] += movs
+        })
+        return c
+    }, [packBase])
     const packRows = useMemo(() => (packFilter === 'all' ? packBase : packBase.filter(p => packStage(p) === packFilter)), [packBase, packFilter])
     // A filter only shows when it has two or more options among these packs.
     const optionsOf = (f: (p: Pack) => string, order?: string[]) => {
@@ -331,7 +342,38 @@ export const MovWorkspacePage: React.FC<{ role?: MovRole }> = ({ role = 'hod' })
                                 aria-label='Filter by status'
                             />
                         ) : (
-                            <Segmented className='ws-toolbar-status mv-status-strip' block value={packFilter} onChange={v => setPackFilter(v as PackFilter)} options={segments(PACK_SEGMENTS.map(s => segmentLabel(cfg.packLabels, s)), packCounts)} aria-label='Filter by stage' />
+                            // Packs get tiles: every stage stays in view (2 x 2 on a phone) and each
+                            // reads "2 packs (23 MOVs)". The MOV view keeps its strip.
+                            <div className='mv-pack-tiles' role='tablist' aria-label='Filter by stage'>
+                                {PACK_SEGMENTS.map(s => {
+                                    const selected = packFilter === s.value
+                                    const packs = packCounts[s.value]
+                                    const movs = packMovCounts[s.value]
+                                    return (
+                                        <button
+                                            key={s.value}
+                                            type='button'
+                                            role='tab'
+                                            aria-selected={selected}
+                                            className={`mv-pack-tile${selected ? ' is-selected' : ''}`}
+                                            onClick={() => setPackFilter(s.value)}
+                                        >
+                                            <span className='mv-pack-tile-label'>
+                                                <span className={`mv-pack-tile-dot qtx-tone-${s.tone}`} aria-hidden='true' />
+                                                {segmentLabel(cfg.packLabels, s).label}
+                                            </span>
+                                            <span className='mv-pack-tile-count'>
+                                                {loading ? '–' : (
+                                                    <>
+                                                        {packs} pack{packs === 1 ? '' : 's'}{' '}
+                                                        <span className='mv-pack-tile-movs'>({movs} MOV{movs === 1 ? '' : 's'})</span>
+                                                    </>
+                                                )}
+                                            </span>
+                                        </button>
+                                    )
+                                })}
+                            </div>
                         )}
                         {cfg.views.length > 1 && <div data-guide='mov-view-switch' className='mv-view'>
                             <Segmented
