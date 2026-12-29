@@ -32,7 +32,7 @@ const QUERY_PREVIEW = 2
 
 const STEPS = [
     { step: 'hod_submission', label: 'Submitted by HOD' },
-    { step: 'final_confirmation', label: 'Confirmed by CC' },
+    { step: 'final_confirmation', label: 'Validated by CC' },
     { step: 'validation', label: 'Validated by M&E' }
 ]
 
@@ -221,7 +221,7 @@ export const PackDetail: React.FC<{
             await ws.reload()
         } catch (error: any) {
             console.error(error)
-            message.error(error?.message === 'locked' ? 'The Center Coordinator has already confirmed this pack.' : 'The pack couldn’t be updated. Try again.')
+            message.error(error?.message === 'locked' ? 'The Center Coordinator has already validated this pack.' : 'The pack couldn’t be updated. Try again.')
         } finally {
             setBusy(null)
         }
@@ -232,21 +232,21 @@ export const PackDetail: React.FC<{
     const download = () => run('download', () => downloadPackDoc(pack, activeProgramId), 'Pack downloaded.', {})
 
     // Confirming and validating sign the pack with the user's saved signature.
-    const confirm = () => run('confirm', () => ceremony.sign(user?.signatureURL, () => ws.confirmPack(pack), 'Signing the pack', `${monthLabel(pack.month)} pack · confirmed by the Center Coordinator`), 'Pack confirmed. M&E can now validate it.', {
+    const confirm = () => run('confirm', () => ceremony.sign(user?.signatureURL, () => ws.confirmPack(pack), 'Signing the pack', `${monthLabel(pack.month)} pack · validated by the Center Coordinator`), 'Pack validated. M&E can now validate it.', {
         'open-queries': 'Your queries on this pack must be resolved first.',
         'unreviewed-decisions': 'Open each MOV confirmed by HOD decision first.',
-        'already-confirmed': 'This pack has already been confirmed.'
+        'already-confirmed': 'This pack has already been validated by the CC.'
     })
 
     const confirmOnBehalf = async () => {
         if (onBehalfReason.trim().length < 10) {
-            message.warning('Say why you’re confirming for the Center Coordinator (at least 10 characters).')
+            message.warning('Say why you’re validating for the Center Coordinator (at least 10 characters).')
             return
         }
-        await run('confirm', () => ws.confirmPack(pack, onBehalfReason), 'Confirmed on behalf of the Center Coordinator.', {
+        await run('confirm', () => ws.confirmPack(pack, onBehalfReason), 'Validated on behalf of the Center Coordinator.', {
             'open-queries': 'The CC’s queries on this pack must be resolved first.',
             'unreviewed-decisions': 'Open each MOV confirmed by HOD decision first.',
-            'already-confirmed': 'This pack has already been confirmed.'
+            'already-confirmed': 'This pack has already been validated by the CC.'
         })
         setOnBehalfOpen(false)
         setOnBehalfReason('')
@@ -256,7 +256,7 @@ export const PackDetail: React.FC<{
         'open-queries': 'Your queries on this pack must be resolved first.',
         unchecked: 'Check every MOV first.',
         'no-signature': 'Save your signature in your profile first; it goes on the pack and each MOV.',
-        'not-confirmed': 'The Center Coordinator hasn’t confirmed this pack yet.',
+        'not-confirmed': 'The Center Coordinator hasn’t validated this pack yet.',
         'already-validated': 'This pack has already been validated.'
     })
 
@@ -286,12 +286,12 @@ export const PackDetail: React.FC<{
                         <div className='mv-actions'>
                             {role === 'cc' && ccTurn && (
                                 <Button type='primary' icon={<CheckOutlined />} loading={busy === 'confirm'} disabled={ccBlockers.length > 0} onClick={confirm}>
-                                    Confirm pack
+                                    Validate pack
                                 </Button>
                             )}
                             {role === 'me' && ccTurn && (
                                 <Button icon={<CheckOutlined />} disabled={ccBlockers.length > 0} onClick={() => setOnBehalfOpen(true)}>
-                                    Confirm for the CC
+                                    Validate for the CC
                                 </Button>
                             )}
                             {meTurn && (
@@ -306,7 +306,7 @@ export const PackDetail: React.FC<{
                             )}
                         </div>
                     )}
-                    {ccTurn && ccBlockers.length > 0 && <p className='mv-muted mv-blockers'>Before confirming: {ccBlockers.join(' · ')}.</p>}
+                    {ccTurn && ccBlockers.length > 0 && <p className='mv-muted mv-blockers'>Before validating: {ccBlockers.join(' · ')}.</p>}
                     {meTurn && meBlockers.length > 0 && <p className='mv-muted mv-blockers'>Before validating: {meBlockers.join(' · ')}.</p>}
                     {decided.length > 0 && (
                         <Alert
@@ -336,7 +336,7 @@ export const PackDetail: React.FC<{
                         </section>
                     )}
                     {role === 'hod' && locked && stage === 'me' && (
-                        <Alert type='info' showIcon message='Confirmed by the Center Coordinator, so it can no longer change. MOVs confirmed late go into the next open month.' />
+                        <Alert type='info' showIcon message='Validated by the Center Coordinator, so it can no longer change. MOVs approved late go into the next open month.' />
                     )}
 
                     <dl className='mv-facts'>
@@ -510,10 +510,10 @@ export const PackDetail: React.FC<{
                 onCancel={() => setOnBehalfOpen(false)}
                 centered
                 width={520}
-                title='Confirm for the Center Coordinator?'
+                title='Validate for the Center Coordinator?'
                 footer={
                     <Button block type='primary' loading={busy === 'confirm'} onClick={confirmOnBehalf}>
-                        Confirm for the CC
+                        Validate for the CC
                     </Button>
                 }
                 destroyOnClose

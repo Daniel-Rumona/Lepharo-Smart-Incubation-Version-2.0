@@ -85,12 +85,12 @@ export const packStage = (pack: any): PackStage => {
 }
 
 export const PACK_STAGE_META: Record<PackStage, { label: string; tone: 'info' | 'warning' | 'success' }> = {
-    cc: { label: 'Awaiting CC', tone: 'info' },
-    me: { label: 'Awaiting M&E', tone: 'warning' },
-    verified: { label: 'Verified', tone: 'success' }
+    cc: { label: 'Awaiting CC validation', tone: 'info' },
+    me: { label: 'Awaiting M&E validation', tone: 'warning' },
+    verified: { label: 'Validated', tone: 'success' }
 }
 
-/** Locked once the Center Coordinator confirms it: its contents can no longer change. */
+/** Locked once the Center Coordinator validates it: its contents can no longer change. */
 export const isPackLocked = (pack: any) => packStage(pack) !== 'cc'
 
 export const packItems = (pack: any): Mov[] => pack?.interventions || pack?.interventionsSnapshot || []

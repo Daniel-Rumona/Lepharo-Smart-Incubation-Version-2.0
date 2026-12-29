@@ -54,9 +54,9 @@ export const MOV_STAGE_META: Record<MovStage, { label: string; owner: MovOwner }
     awaiting_hod: { label: 'Awaiting HOD approval', owner: 'HOD' },
     queried: { label: 'Queried', owner: 'Facilitator' },
     rejected: { label: 'Rejected', owner: 'Facilitator' },
-    hod_approved: { label: 'Approved - not yet in a pack', owner: 'HOD' },
-    in_pack: { label: 'In pack - awaiting CC', owner: 'CC' },
-    cc_confirmed: { label: 'CC confirmed - awaiting M&E', owner: 'M&E' },
+    hod_approved: { label: 'HOD approved - not submitted to CC yet', owner: 'HOD' },
+    in_pack: { label: 'Awaiting CC validation', owner: 'CC' },
+    cc_confirmed: { label: 'CC validated - awaiting M&E validation', owner: 'M&E' },
     me_validated: { label: 'Validated by M&E', owner: null },
     invoice_redeemable: { label: 'Invoice redeemable', owner: null }
 }

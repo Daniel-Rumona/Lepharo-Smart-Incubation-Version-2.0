@@ -52,6 +52,14 @@ import { useSMERiskRegisterData } from "@/routes/operations/reports/monitoring/S
 import { rollupReportAssignments } from "@/utils/reportGroupAssignments";
 import { useColorMode } from "@/contexts/ThemeContext";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { useDashboardDateRange } from "@/lib/useDashboardDateRange";
+import { resolveMovPosition, type MovStage } from "@/services/movPipeline";
+import {
+  indexPacksByMov,
+  monthInRange,
+  movCountMonth,
+  packsWithMovs,
+} from "@/services/movCounting";
 
 const { Text } = Typography;
 const { RangePicker } = DatePicker;
@@ -219,7 +227,10 @@ interface AppDoc {
 
 interface ConsolidatedMovDoc {
   id: string;
+  month?: string;
+  status?: string;
   totalItems?: number;
+  movIds?: string[];
   interventions?: any[];
   approvals?: Array<{ step?: string }>;
 }
@@ -674,60 +685,22 @@ const getAssignmentRollupStatus = (row: AssignedInterventionRow) => {
   return "assigned" as const;
 };
 
-const hasApprovalStep = (pack: ConsolidatedMovDoc, step: string) =>
-  pack.approvals?.some((approval) => norm(approval.step) === norm(step)) ??
-  false;
-
-const getMovItemCount = (pack: ConsolidatedMovDoc) => {
-  const totalItems = Number(pack.totalItems);
-  if (Number.isFinite(totalItems) && totalItems > 0) return totalItems;
-  if (Array.isArray(pack.interventions)) return pack.interventions.length;
-  return 1;
-};
-
-const getMovStage = (pack: ConsolidatedMovDoc) => {
-  if (
-    hasApprovalStep(pack, "validation") ||
-    hasApprovalStep(pack, "me_validation") ||
-    hasApprovalStep(pack, "me_signature")
-  ) {
-    return {
-      name: "M&E Signed",
-      color: "#13c2c2",
-      rank: 40,
-    };
-  }
-
-  if (
-    hasApprovalStep(pack, "final_confirmation") ||
-    hasApprovalStep(pack, "cc_signature") ||
-    hasApprovalStep(pack, "centre_coordinator_signature")
-  ) {
-    return {
-      name: "CC Signed / Sent to M&E",
-      color: "#722ed1",
-      rank: 30,
-    };
-  }
-
-  if (
-    hasApprovalStep(pack, "hod_submission") ||
-    hasApprovalStep(pack, "submitted_to_cc") ||
-    hasApprovalStep(pack, "submitted")
-  ) {
-    return {
-      name: "Submitted to CC",
-      color: "#1677ff",
-      rank: 20,
-    };
-  }
-
-  return {
-    name: "Prepared / Not Submitted",
-    color: "#faad14",
-    rank: 10,
-  };
-};
+/**
+ * The MOV workflow's stages, from HOD approval to M&E validation. Each MOV is
+ * placed with the shared resolveMovPosition, so these match the MOV workspace
+ * and the Intervention Tower. M&E validation also makes the invoice redeemable
+ * in the same step, so the two are one stage here.
+ */
+const MOV_WORKFLOW_STAGES: Array<{
+  name: string;
+  color: string;
+  stages: MovStage[];
+}> = [
+  { name: "HOD approved, not submitted to CC yet", color: "#f79009", stages: ["hod_approved"] },
+  { name: "Awaiting CC validation", color: "#1677ff", stages: ["in_pack"] },
+  { name: "CC validated, awaiting M&E validation", color: "#722ed1", stages: ["cc_confirmed"] },
+  { name: "Validated by M&E", color: "#0e9384", stages: ["me_validated", "invoice_redeemable"] },
+];
 
 const ROMDashboard: React.FC = () => {
   const { isDark } = useColorMode();
@@ -735,6 +708,9 @@ const ROMDashboard: React.FC = () => {
   const isMobile = useIsMobile();
   const [applications, setApplications] = useState<AppDoc[]>([]);
   const [movPacks, setMovPacks] = useState<ConsolidatedMovDoc[]>([]);
+  const [movDocs, setMovDocs] = useState<any[]>([]);
+  // The top bar's reporting window: the MOV workflow follows it, like the rest of the page.
+  const { range: dashboardRange, label: dashboardRangeLabel } = useDashboardDateRange();
   const [assignedInterventions, setAssignedInterventions] = useState<
     AssignedInterventionRow[]
   >([]);
@@ -769,6 +745,7 @@ const ROMDashboard: React.FC = () => {
   const resetDashboardData = () => {
     setApplications([]);
     setMovPacks([]);
+    setMovDocs([]);
     setAssignedInterventions([]);
   };
 
@@ -795,9 +772,11 @@ const ROMDashboard: React.FC = () => {
       return query(collection(db, collectionName), ...constraints);
     };
 
-    const [appDocs, movSnap, interventionsSnap] = await Promise.all([
+    const [appDocs, movSnap, movDocSnap, interventionsSnap] = await Promise.all([
       loadApplicationDocs(programId, source),
       readDocs(scopedQuery("consolidatedMOVs"), source),
+      // The individual MOVs: the workflow counts these, not the packs.
+      readDocs(scopedQuery("movDocuments"), source),
       // Nothing cached for the programme's interventions: wait for the server.
       readDocs(scopedQuery("assignedInterventions"), source, { emptyIsMiss: true }),
     ]);
@@ -824,6 +803,7 @@ const ROMDashboard: React.FC = () => {
           ...(d.data() as Omit<ConsolidatedMovDoc, "id">),
         }))
       );
+      setMovDocs(movDocSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })));
       setAssignedInterventions(
         interventionsSnap.docs.map((d) => ({
           id: d.id,
@@ -902,28 +882,52 @@ const ROMDashboard: React.FC = () => {
     { name: "Group C", y: groupCounts.C, color: "#52c41a" },
   ].filter((point) => point.y > 0);
 
-  const movStageData = useMemo(() => {
-    const bucketMap = new Map<
-      string,
-      { name: string; y: number; color: string; rank: number }
-    >();
+  // Individual MOVs in the top bar's window: each counts in its pack's month,
+  // or its due month while not submitted to the CC yet (src/services/movCounting.ts).
+  const movWorkflow = useMemo(() => {
+    const packByMov = indexPacksByMov(movPacks);
+    const counts = new Map<MovStage, number>();
+    const packsInView = new Set<string>();
+    let inPacks = 0;
+    const seen = new Set<string>();
 
-    movPacks.forEach((pack) => {
-      const stage = getMovStage(pack);
-      const current = bucketMap.get(stage.name);
+    const place = (mov: any) => {
+      const id = String(mov?.id || "");
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      const pack = packByMov.get(id);
+      if (!monthInRange(movCountMonth(mov, pack), dashboardRange)) return;
+      const position = resolveMovPosition(mov, pack);
+      counts.set(position.stage, (counts.get(position.stage) || 0) + 1);
+      if (pack && MOV_WORKFLOW_STAGES.some((s) => s.stages.includes(position.stage))) {
+        packsInView.add(pack.id);
+        inPacks += 1;
+      }
+    };
 
-      bucketMap.set(stage.name, {
-        ...stage,
-        y: (current?.y || 0) + getMovItemCount(pack),
-      });
-    });
+    movDocs.forEach(place);
+    // A MOV whose record is gone still counts from its pack's snapshot.
+    movPacks.forEach((pack) =>
+      (pack.interventions || []).forEach((item: any) =>
+        place({ ...item, status: item?.status || "approved" })
+      )
+    );
 
-    return Array.from(bucketMap.values())
-      .filter((point) => point.y > 0)
-      .sort((a, b) => a.rank - b.rank);
-  }, [movPacks]);
+    const stages = MOV_WORKFLOW_STAGES.map((stage) => ({
+      name: stage.name,
+      color: stage.color,
+      y: stage.stages.reduce((sum, key) => sum + (counts.get(key) || 0), 0),
+    }));
+    return {
+      stages,
+      total: stages.reduce((sum, point) => sum + point.y, 0),
+      packs: packsInView.size,
+      inPacks,
+    };
+  }, [movDocs, movPacks, dashboardRange]);
 
-  const movTotal = movStageData.reduce((sum, point) => sum + point.y, 0);
+  const movStageData = movWorkflow.stages;
+  const movTotal = movWorkflow.total;
 
   const myDepartmentScope = useMemo(() => {
     const departmentId = String(user?.departmentId || "").trim();
@@ -1490,13 +1494,17 @@ const ROMDashboard: React.FC = () => {
                     <Text strong>MOV Workflow</Text>
                     <br />
                     <Text type="secondary">
-                      {movTotal} MOV items in monitoring
+                      <Text strong>
+                        {movTotal} MOV{movTotal === 1 ? "" : "s"}
+                      </Text>{" "}
+                      · {dashboardRangeLabel} ·{" "}
+                      {packsWithMovs(movWorkflow.packs, movWorkflow.inPacks)} submitted
                     </Text>
                   </div>
-                  {movStageData.length === 0 ? (
+                  {movTotal === 0 ? (
                     <Empty
                       image={Empty.PRESENTED_IMAGE_SIMPLE}
-                      description="No MOV packs yet"
+                      description="No HOD-approved MOVs in this period"
                     />
                   ) : (
                     movStageData.map((item) => (

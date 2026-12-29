@@ -1,4 +1,5 @@
 import { PACK_STATUS, normalizePackStatus } from '@/utils/packStatus'
+import { monthInRange, movsLabel, packMovCount, packsWithMovs } from '@/services/movCounting'
 import React, { useEffect, useMemo, useState } from 'react'
 import {
     Row,
@@ -57,7 +58,7 @@ dayjs.extend(quarterOfYear)
 const { RangePicker } = DatePicker
 const { Text } = Typography
 
-type MovStatusName = 'Confirmed' | 'Pending'
+type MovStatusName = 'Validated' | 'To validate'
 
 type DeltaDirection = 'up' | 'down' | 'flat'
 
@@ -348,7 +349,7 @@ const CenterCoordinatorDashboard: React.FC = () => {
                     id: 'center-coordinator-movs',
                     title: 'Review MOV submissions',
                     description:
-                        'Open the MOV summary and review confirmed or pending consolidated submissions.',
+                        'Open the MOV summary and review the monthly packs that are validated or still to validate.',
                     kind: 'task',
                     order: 3,
                     steps: [
@@ -357,9 +358,9 @@ const CenterCoordinatorDashboard: React.FC = () => {
                             waitForElement: 1500,
                             advanceOnClick: true,
                             popover: {
-                                title: 'Total MOVs',
+                                title: 'MOVs submitted',
                                 description:
-                                    'Select the Total MOVs metric to open the recent consolidated MOV submissions for the current reporting period.',
+                                    'Select the MOVs submitted metric to open the monthly packs for the current reporting period, with the MOVs in each.',
                                 side: 'bottom',
                                 align: 'center',
                                 showButtons: ['close']
@@ -371,7 +372,7 @@ const CenterCoordinatorDashboard: React.FC = () => {
                             popover: {
                                 title: 'Recent MOV submissions',
                                 description:
-                                    'Review the total, confirmed and pending MOV counts and filter the submission list by confirmation status.',
+                                    'Review the packs and MOVs validated or still to validate, and filter the list by status.',
                                 side: 'left',
                                 align: 'start'
                             }
@@ -382,7 +383,7 @@ const CenterCoordinatorDashboard: React.FC = () => {
                             popover: {
                                 title: 'MOV status',
                                 description:
-                                    'Switch between all, confirmed and pending consolidated MOV submissions.',
+                                    'Switch between all packs, validated packs and packs still to validate.',
                                 side: 'bottom',
                                 align: 'end'
                             }
@@ -393,7 +394,7 @@ const CenterCoordinatorDashboard: React.FC = () => {
                             popover: {
                                 title: 'MOV submissions',
                                 description:
-                                    'Review the department, submission date and current confirmation status for each consolidated MOV.',
+                                    'Review the department, month, MOVs and validation status of each monthly pack.',
                                 side: 'top',
                                 align: 'start'
                             }
@@ -460,7 +461,7 @@ const CenterCoordinatorDashboard: React.FC = () => {
 
     const normalizeConsolidatedMovStatus = React.useCallback(
         (row: any): MovStatusName => {
-            if (hasApproval(row, roleStep)) return 'Confirmed'
+            if (hasApproval(row, roleStep)) return 'Validated'
 
             const confirmedByProjectAdmin = row?.confirmedByProjectAdmin
             if (
@@ -469,7 +470,7 @@ const CenterCoordinatorDashboard: React.FC = () => {
                     String(confirmedByProjectAdmin).toLowerCase() === 'true' ||
                     String(confirmedByProjectAdmin).toLowerCase() === 'confirmed')
             ) {
-                return 'Confirmed'
+                return 'Validated'
             }
 
             const genericStatus = normalizePackStatus(
@@ -480,12 +481,13 @@ const CenterCoordinatorDashboard: React.FC = () => {
                 // A pack the Center Coordinator has confirmed is awaiting M&E (legacy name: confirmed).
                 genericStatus === PACK_STATUS.AWAITING_ME ||
                 genericStatus === 'approved' ||
-                genericStatus === 'validated'
+                genericStatus === 'validated' ||
+                genericStatus === PACK_STATUS.INVOICE_REDEEMABLE
             ) {
-                return 'Confirmed'
+                return 'Validated'
             }
 
-            return 'Pending'
+            return 'To validate'
         },
         [roleStep]
     )
@@ -743,29 +745,44 @@ const CenterCoordinatorDashboard: React.FC = () => {
         [interventions, filterByDate]
     )
 
-    const filteredConsolidatedMovs = useMemo(
-        () => filterByDate(consolidatedMovs, row => getAnyDate(row)),
-        [consolidatedMovs, filterByDate]
+    // A pack belongs to its month, not to the date it was last touched
+    // (src/services/movCounting.ts). Old packs without a month fall back to their date.
+    const packsInRange = React.useCallback(
+        (rows: any[], range: [Dayjs, Dayjs] | null) =>
+            rows.filter(row => {
+                if (row?.month) return monthInRange(row.month, range)
+                if (!range) return true
+                const dt = getAnyDate(row)
+                return dt.isValid() && dt.isBetween(range[0], range[1], 'day', '[]')
+            }),
+        []
     )
+
+    const filteredConsolidatedMovs = useMemo(
+        () => packsInRange(consolidatedMovs, dateRange),
+        [consolidatedMovs, dateRange, packsInRange]
+    )
+
+    const sumMovs = (rows: any[]) => rows.reduce((total, row) => total + packMovCount(row), 0)
 
     const filteredParticipants = useMemo(
         () => filterByDate(participants, row => getAnyDate(row)),
         [participants, filterByDate]
     )
 
-    const confirmedCount = useMemo(
+    const validatedPacks = useMemo(
         () =>
             filteredConsolidatedMovs.filter(
-                row => normalizeConsolidatedMovStatus(row) === 'Confirmed'
-            ).length,
+                row => normalizeConsolidatedMovStatus(row) === 'Validated'
+            ),
         [filteredConsolidatedMovs, normalizeConsolidatedMovStatus]
     )
 
-    const pendingCount = useMemo(
+    const toValidatePacks = useMemo(
         () =>
             filteredConsolidatedMovs.filter(
-                row => normalizeConsolidatedMovStatus(row) === 'Pending'
-            ).length,
+                row => normalizeConsolidatedMovStatus(row) === 'To validate'
+            ),
         [filteredConsolidatedMovs, normalizeConsolidatedMovStatus]
     )
 
@@ -799,8 +816,8 @@ const CenterCoordinatorDashboard: React.FC = () => {
     )
 
     const previousFilteredConsolidatedMovs = useMemo(
-        () => filterRowsByExplicitRange(consolidatedMovs, previousDateRange, row => getAnyDate(row)),
-        [consolidatedMovs, previousDateRange, filterRowsByExplicitRange]
+        () => (previousDateRange ? packsInRange(consolidatedMovs, previousDateRange) : []),
+        [consolidatedMovs, previousDateRange, packsInRange]
     )
 
     const currentPeriodEnd = dateRange?.[1] || dayjs().endOf('day')
@@ -825,8 +842,10 @@ const CenterCoordinatorDashboard: React.FC = () => {
     const totalParticipants = cumulativeParticipants.length
     const previousTotalParticipants = previousCumulativeParticipants.length
 
-    const totalMovs = filteredConsolidatedMovs.length
-    const previousTotalMovs = previousFilteredConsolidatedMovs.length
+    // Individual MOVs inside the period's packs; the pack count is shown beside it.
+    const totalMovs = sumMovs(filteredConsolidatedMovs)
+    const totalPacks = filteredConsolidatedMovs.length
+    const previousTotalMovs = sumMovs(previousFilteredConsolidatedMovs)
 
     const totalInquiries = filteredInquiries.length
     const previousTotalInquiries = previousFilteredInquiries.length
@@ -935,7 +954,10 @@ const CenterCoordinatorDashboard: React.FC = () => {
                         !movStatusFilter ||
                         normalizeConsolidatedMovStatus(row) === movStatusFilter
                 )
-                .sort((a, b) => getAnyDate(b).valueOf() - getAnyDate(a).valueOf()),
+                .sort((a, b) =>
+                    String(b?.month || '').localeCompare(String(a?.month || '')) ||
+                    getAnyDate(b).valueOf() - getAnyDate(a).valueOf()
+                ),
         [filteredConsolidatedMovs, movStatusFilter, normalizeConsolidatedMovStatus]
     )
 
@@ -947,10 +969,11 @@ const CenterCoordinatorDashboard: React.FC = () => {
             icon: <TeamOutlined style={{ fontSize: 20, color: '#1677ff' }} />
         },
         {
-            title: 'Total MOVs',
+            title: 'MOVs submitted',
             value: totalMovs,
             subtitle: (
                 <Space direction='vertical' size={0}>
+                    <span>in {totalPacks} pack{totalPacks === 1 ? '' : 's'}</span>
                     {renderDelta(movDelta)}
                 </Space>
             ),
@@ -993,7 +1016,7 @@ const CenterCoordinatorDashboard: React.FC = () => {
                         xl={6}
                         key={metric.title}
                         data-guide={
-                            metric.title === 'Total MOVs'
+                            metric.title === 'MOVs submitted'
                                 ? 'cc-total-movs-metric'
                                 : undefined
                         }
@@ -1048,7 +1071,7 @@ const CenterCoordinatorDashboard: React.FC = () => {
             <Modal
                 className="guide-cc-movs-modal"
                 open={movModalOpen}
-                title='Recent MOV Submissions'
+                title='MOV submissions'
                 centered
                 width={860}
                 onCancel={() => setMovModalOpen(false)}
@@ -1074,9 +1097,13 @@ const CenterCoordinatorDashboard: React.FC = () => {
                     <Row gutter={[8, 8]} align='middle' justify='space-between'>
                         <Col>
                             <Space size={[6, 6]} wrap>
-                                <Tag>{totalMovs} total</Tag>
-                                <Tag color='green'>{confirmedCount} confirmed</Tag>
-                                <Tag color='orange'>{pendingCount} pending</Tag>
+                                <Tag>{packsWithMovs(totalPacks, totalMovs)}</Tag>
+                                <Tag color='green'>
+                                    {packsWithMovs(validatedPacks.length, sumMovs(validatedPacks))} validated
+                                </Tag>
+                                <Tag color='orange'>
+                                    {packsWithMovs(toValidatePacks.length, sumMovs(toValidatePacks))} to validate
+                                </Tag>
                             </Space>
                         </Col>
 
@@ -1093,8 +1120,8 @@ const CenterCoordinatorDashboard: React.FC = () => {
                                     }
                                     options={[
                                         { label: 'All', value: 'all' },
-                                        { label: 'Confirmed', value: 'Confirmed' },
-                                        { label: 'Pending', value: 'Pending' }
+                                        { label: 'Validated', value: 'Validated' },
+                                        { label: 'To validate', value: 'To validate' }
                                     ]}
                                 />
                             </div>
@@ -1113,8 +1140,24 @@ const CenterCoordinatorDashboard: React.FC = () => {
                             }}
                             scroll={{ x: 700 }}
                             locale={{
-                                emptyText: 'No MOV submissions match the selected status.'
+                                emptyText: 'No monthly packs match the selected status.'
                             }}
+                            summary={rows =>
+                                rows.length ? (
+                                    <Table.Summary.Row>
+                                        <Table.Summary.Cell index={0}>
+                                            <strong>
+                                                {rows.length} pack{rows.length === 1 ? '' : 's'}
+                                            </strong>
+                                        </Table.Summary.Cell>
+                                        <Table.Summary.Cell index={1} />
+                                        <Table.Summary.Cell index={2} align='right'>
+                                            <strong>{movsLabel(sumMovs(rows as any[]))}</strong>
+                                        </Table.Summary.Cell>
+                                        <Table.Summary.Cell index={3} />
+                                    </Table.Summary.Row>
+                                ) : null
+                            }
                             columns={[
                                 {
                                     title: 'Department',
@@ -1125,13 +1168,17 @@ const CenterCoordinatorDashboard: React.FC = () => {
                                         )
                                 },
                                 {
-                                    title: 'Submission Date',
+                                    title: 'Month',
                                     render: (_: any, record: any) => {
-                                        const dt = getAnyDate(record)
-                                        return dt.isValid()
-                                            ? dt.format('DD MMM YYYY')
-                                            : '—'
+                                        const month = record?.month ? dayjs(`${record.month}-01`) : getAnyDate(record)
+                                        return month.isValid() ? month.format('MMM YYYY') : '—'
                                     }
+                                },
+                                {
+                                    title: 'MOVs',
+                                    align: 'right' as const,
+                                    width: 90,
+                                    render: (_: any, record: any) => packMovCount(record)
                                 },
                                 {
                                     title: 'Status',
@@ -1143,7 +1190,7 @@ const CenterCoordinatorDashboard: React.FC = () => {
                                         return (
                                             <Tag
                                                 color={
-                                                    status === 'Confirmed'
+                                                    status === 'Validated'
                                                         ? 'green'
                                                         : 'orange'
                                                 }
