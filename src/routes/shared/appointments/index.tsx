@@ -7023,22 +7023,6 @@ const Appointments: React.FC = () => {
                                 ))}
                             </div>
                         )}
-                        {reason === 'Record coverage' && (() => {
-                            // 48 hours after the end is the window for rescheduling or editing,
-                            // not for recording coverage, which stays open.
-                            const end = apptEnd(row)
-                            const description = isCoverageOnly(row)
-                                ? 'Record whether it took place and who attended, or why it didn’t. It’s more than 48 hours since it ended, so it can no longer be rescheduled or edited.'
-                                : `Record whether it took place and who attended, or why it didn’t.${end.isValid() ? ` Until ${end.add(48, 'hour').format('ddd D MMM, HH:mm')} you can still reschedule or edit it instead.` : ''}`
-                            return (
-                                <Alert
-                                    type="warning"
-                                    showIcon
-                                    message={end.isValid() ? `This meeting ended ${end.format('ddd D MMM')}` : 'This meeting has ended'}
-                                    description={description}
-                                />
-                            )
-                        })()}
                         {(reason === 'New time proposed' || reason === 'SME declined') && (
                             <Alert type="warning" showIcon message={reason === 'New time proposed' ? 'The SME proposed a new time' : 'The SME declined this time'} description="Open the members or overview below to see their response, then choose a new time." />
                         )}
@@ -7315,7 +7299,9 @@ const Appointments: React.FC = () => {
                     // Sized to what's in it (up to 92% of the screen), so a short tab
                     // doesn't leave an empty band below it.
                     height="auto"
-                    title={selectedAppt ? (selectedAppt as any).sessionTitle || selectedAppt.interventionTitle : 'Appointment'}
+                    // No title: the panel's own header names the appointment just below.
+                    title={null}
+                    aria-label={selectedAppt ? (selectedAppt as any).sessionTitle || selectedAppt.interventionTitle : 'Appointment'}
                 >
                     {selectedAppt && renderAppointmentPanel(selectedAppt)}
                 </Drawer>
