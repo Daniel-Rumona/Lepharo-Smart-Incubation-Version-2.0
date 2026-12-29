@@ -252,7 +252,7 @@ export default function SMEDetailPanel({
                         {getRiskTag(row.riskLevel)}
 
                         <Text strong>
-                            {row.riskScore}% risk
+                            Risk score {row.riskScore}/100
                         </Text>
 
                         <Tag
@@ -367,7 +367,7 @@ export default function SMEDetailPanel({
                                                 fontSize: 16
                                             }}
                                         >
-                                            {row.riskScore}%
+                                            {row.riskScore}/100
                                         </Text>
                                     </Space>
                                 </SummaryItem>

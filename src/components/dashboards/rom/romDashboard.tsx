@@ -1383,7 +1383,17 @@ const ROMDashboard: React.FC = () => {
             tone='warning'
             title="Needs Follow Up"
             value={needsFollowUpCount}
-            subtitle="Open intervention actions"
+            subtitle="Interventions overdue or waiting on someone"
+            mobileSubtitle="Overdue or waiting on someone"
+            info={
+              <>
+                Open interventions that are past their due date, or stuck
+                waiting on someone: declined, rejected, or waiting on the SME
+                to accept or confirm completion. Interventions being delivered
+                on time aren't counted. Tap the tile to see each one and what
+                it's waiting on.
+              </>
+            }
             onClick={() => setHoldUpModalOpen(true)}
             loading={metricsLoading}
           />
@@ -1397,8 +1407,20 @@ const ROMDashboard: React.FC = () => {
             tone='danger'
             title="Critical SMEs"
             value={criticalSmesCount}
-            subtitle="Open SME risk register"
-            onClick={() => navigate("/participants/risk")}
+            subtitle="Risk score 75 or more out of 100"
+            mobileSubtitle="Risk score 75+ of 100"
+            info={
+              <>
+                Each SME gets a risk score from 0 to 100, based mainly on how
+                recently they were serviced, plus points for missing or expired
+                documents, missed sessions, interventions waiting on them,
+                overdue work and similar problems. 75 or more is Critical. An
+                SME that has never received an expected service, or none in
+                6+ months, is Critical on that alone. Tap the tile to see these
+                SMEs and why each was flagged.
+              </>
+            }
+            onClick={() => navigate("/participants/risk?risk=Critical&list=all")}
             loading={metricsLoading}
           />
         </Col>
@@ -1696,6 +1718,15 @@ const ROMDashboard: React.FC = () => {
             </Row>
           }
         >
+          <Text
+            type="secondary"
+            style={{ display: "block", padding: "4px 2px 12px", fontSize: 13 }}
+          >
+            Open interventions that are overdue or waiting on someone. Each row
+            shows who it's waiting on and why. The most pressing hold-ups come
+            first (declined by the person assigned, then waiting on the SME),
+            with overdue items first within each.
+          </Text>
           <Table
             rowKey="key"
             dataSource={filteredInterventionHoldUps}

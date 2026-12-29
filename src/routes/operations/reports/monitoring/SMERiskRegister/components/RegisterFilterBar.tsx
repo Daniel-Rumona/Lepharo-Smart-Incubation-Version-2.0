@@ -1,10 +1,12 @@
+import { useState } from 'react'
 import { Badge, Button, Input, Popover, Segmented } from 'antd'
-import { FilterOutlined, PieChartOutlined, SearchOutlined } from '@ant-design/icons'
+import { FilterOutlined, PieChartOutlined, QuestionCircleOutlined, SearchOutlined } from '@ant-design/icons'
 
 import { DashboardFilterBar } from '@/components/dashboards/metrics/Header'
 import { ChoiceFilter, FilterPanel } from '@/components/workspace'
 import type { RiskDriverKey, RiskLevel, ServiceRecencyFilter } from '../types'
 import type { ListMode } from './SMEList'
+import RiskScoreGuide from './RiskScoreGuide'
 
 export type CoverageFilter = 'all' | 'fully_covered' | 'partially_covered' | 'not_serviced'
 
@@ -84,6 +86,7 @@ export default function RegisterFilterBar({
     onResetFilters,
     onOpenAnalytics
 }: Props) {
+    const [guideOpen, setGuideOpen] = useState(false)
     const activeCount =
         Number(departmentFilter !== 'all') +
         Number(groupFilter !== 'all') +
@@ -201,7 +204,16 @@ export default function RegisterFilterBar({
                 <Button className="ws-toolbar-button" icon={<PieChartOutlined />} onClick={onOpenAnalytics}>
                     Analytics
                 </Button>
+
+                <Button
+                    className="ws-toolbar-button"
+                    icon={<QuestionCircleOutlined />}
+                    onClick={() => setGuideOpen(true)}
+                >
+                    How the score works
+                </Button>
             </div>
+            <RiskScoreGuide open={guideOpen} onClose={() => setGuideOpen(false)} />
         </DashboardFilterBar>
     )
 }
