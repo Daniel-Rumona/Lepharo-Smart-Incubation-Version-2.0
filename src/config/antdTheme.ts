@@ -66,14 +66,14 @@ const sharedToken: ThemeConfig["token"] = {
 
 /**
  * One button shape for the whole app — pages, tables, modals and drawers
- * alike: a pill (icon-only buttons become circles), semibold label, roomier
- * padding. Shadows are zeroed here because styles/buttons.css owns elevation,
+ * alike: softly rounded corners to match the inputs (icon-only buttons stay
+ * circles, see styles/buttons.css), semibold label, roomier padding. Shadows are zeroed here because styles/buttons.css owns elevation,
  * so light and dark mode get the same treatment from one place.
  */
 const buttonComponent: NonNullable<ThemeConfig["components"]>["Button"] = {
-    borderRadius: 999,
-    borderRadiusLG: 999,
-    borderRadiusSM: 999,
+    borderRadius: 8,
+    borderRadiusLG: 8,
+    borderRadiusSM: 6,
     fontWeight: 600,
     paddingInline: 18,
     paddingInlineLG: 22,
