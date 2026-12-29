@@ -13,6 +13,7 @@ import {
   DEFAULT_NOTICE_DAYS, EXIT_GROUNDS, EXIT_TEMPLATE_ID, EXIT_TYPES, QMS_112F, QMS_112F_FIELDS, QMS_160F,
   exitReasonText, isOpenExit, questionnaireDraft, signatureBlocker, statusAfterSignature,
 } from './smeExitLogic';
+import { buildExitQuestionnairePdf, buildNonResponsiveDeclarationPdf, exitPdfFileName } from './smeExitPdf';
 
 /**
  * SME exit cases: smeExits/{caseId}, written only here. See smeExitLogic.ts
@@ -317,6 +318,108 @@ export const recordSmeExitUpload = onCall({ region: 'us-central1', cors: CALLABL
  * sign-off on 112 F, the R&O representative on 160 F. The Centre Co-ordinator
  * signs 160 F first, with the declaration details.
  */
+/** An answer as text for the PDF: lists joined, dates as given. */
+const answerText = (value: unknown): string =>
+  Array.isArray(value) ? value.map(answerText).filter(Boolean).join(', ') : value === null || value === undefined ? '' : clean(value);
+
+/**
+ * The QMS form of a case as a PDF, from the case and (for 112 F) the SME's
+ * answers. Signed-off (exited) copies are stored with the case; drafts are not.
+ */
+async function renderExitPdf(caseId: string): Promise<{ bytes: Uint8Array; final: boolean; exitCase: any }> {
+  const snap = await db.collection(EXITS).doc(caseId).get();
+  const exitCase = { id: caseId, ...(snap.data() as any) };
+  const generatedAt = new Date();
+  const final = exitCase.status === 'exited';
+  const uploads: Array<{ name: string; kind: string }> = Array.isArray(exitCase.uploads) ? exitCase.uploads : [];
+  if (exitCase.type === 'voluntary') {
+    const response = exitCase.sentFormId && exitCase.participantId
+      ? (await db.collection('sentForms').doc(exitCase.sentFormId).collection('responses').doc(exitCase.participantId).get()).data()
+      : null;
+    const submitted = response?.completed === true;
+    const answers: Record<string, unknown> = submitted ? response?.answers || {} : {};
+    const app = (await db.collection('applications').doc(clean(exitCase.applicationId)).get()).data() || {};
+    const startedAt = toDate(app.acceptedAt) || toDate(app.dateAccepted) || toDate(app.createdAt);
+    const bytes = await buildExitQuestionnairePdf({
+      caseId,
+      incubationCode: answerText(answers.incubation_code) || exitCase.smmeNo,
+      companyName: answerText(answers.company_name) || exitCase.companyName,
+      representative: answerText(answers.representative) || exitCase.representative,
+      incubationStart: answerText(answers.incubation_start) || startedAt?.toISOString() || null,
+      incubationEnd: toDate(exitCase.exitedAt)?.toISOString() || answerText(answers.incubation_end) || null,
+      answers: submitted
+        ? QMS_112F_FIELDS.filter(field => /^q\d/.test(field.id)).map(field => ({ label: field.label, value: answerText(answers[field.id]) }))
+        : [],
+      paperFormNames: uploads.filter(upload => upload.kind === 'signed_form').map(upload => upload.name),
+      smmeSignatory: submitted ? answerText(answers.smme_signatory) || null : null,
+      smmeSignedOn: submitted ? answerText(answers.smme_signed_on) || null : null,
+      incubator: exitCase.signatures?.rom || null,
+      generatedAt,
+    });
+    return { bytes, final, exitCase };
+  }
+  const declaration = exitCase.declaration || {};
+  const bytes = await buildNonResponsiveDeclarationPdf({
+    caseId,
+    companyName: declaration.companyName || exitCase.companyName,
+    directorName: declaration.directorName || null,
+    region: declaration.region || exitCase.region,
+    incubationRef: declaration.incubationRef || exitCase.smmeNo,
+    grounds: declaration.grounds || exitCase.grounds,
+    proofNames: uploads.filter(upload => upload.kind === 'proof').map(upload => upload.name),
+    finalNotice: exitCase.finalNotice
+      ? { sentAt: toDate(exitCase.finalNotice.sentAt)?.toISOString() || null, deadline: toDate(exitCase.finalNotice.deadline)?.toISOString() || null }
+      : null,
+    coordinator: exitCase.signatures?.coordinator || null,
+    rom: exitCase.signatures?.rom || null,
+    generatedAt,
+  });
+  return { bytes, final, exitCase };
+}
+
+/** Stores the signed-off copy at smeExits/{caseId}/… (never overwriting) and records it on the case. */
+async function storeFinalExitPdf(caseId: string, caller: Caller | null) {
+  const { bytes, final, exitCase } = await renderExitPdf(caseId);
+  if (!final) return null;
+  const name = exitPdfFileName(exitCase.type, exitCase.companyName, new Date());
+  const path = `smeExits/${caseId}/${name}`;
+  await admin.storage().bucket().file(path).save(Buffer.from(bytes), {
+    contentType: 'application/pdf',
+    resumable: false,
+    metadata: { metadata: { uploadedBy: caller?.uid || 'system', exitCaseId: caseId } },
+  });
+  const formPdf = { path, name, generatedAt: new Date().toISOString() };
+  await db.collection(EXITS).doc(caseId).update({
+    formPdf,
+    history: admin.firestore.FieldValue.arrayUnion(historyEntry(caller, `Filed the signed ${exitCase.type === 'voluntary' ? QMS_112F.code : QMS_160F.code} PDF`)),
+  });
+  return formPdf;
+}
+
+/**
+ * The case's QMS form as a PDF: the filed copy once the SME has exited (filed
+ * now if it is missing), otherwise a DRAFT generated on the spot and not stored.
+ */
+export const getSmeExitPdf = onCall({ region: 'us-central1', cors: CALLABLE_CORS, memory: '512MiB' }, async request => {
+  const caller = await staffCaller(request);
+  if (!(caller.isRom || caller.isAdmin || isCoordinator(caller))) {
+    throw new HttpsError('permission-denied', 'Only ROM, the Centre Co-ordinator or an administrator can open the exit forms.');
+  }
+  const { data } = await loadCase(clean(request.data?.caseId));
+  const caseId = clean(request.data?.caseId);
+  if (data.status === 'exited') {
+    if (data.formPdf?.path) return { path: data.formPdf.path, name: data.formPdf.name, final: true };
+    const filed = await storeFinalExitPdf(caseId, caller);
+    if (filed) return { path: filed.path, name: filed.name, final: true };
+  }
+  const { bytes, exitCase } = await renderExitPdf(caseId);
+  return {
+    final: false,
+    name: exitPdfFileName(exitCase.type, exitCase.companyName, new Date()).replace(/\.pdf$/, '-DRAFT.pdf'),
+    pdfBase64: Buffer.from(bytes).toString('base64'),
+  };
+});
+
 export const signSmeExit = onCall({ region: 'us-central1', cors: CALLABLE_CORS }, async request => {
   const caller = await staffCaller(request);
   const caseId = clean(request.data?.caseId);
@@ -394,6 +497,8 @@ export const signSmeExit = onCall({ region: 'us-central1', cors: CALLABLE_CORS }
       if (users.size) await batch.commit();
     }
     if (exitCase.sentFormId) await db.collection('sentForms').doc(exitCase.sentFormId).update({ dueDate: admin.firestore.Timestamp.now() }).catch(() => null);
+    // File the signed form now; it can be filed later from getSmeExitPdf if this fails.
+    await storeFinalExitPdf(ref.id, caller).catch(error => logger.error('sme_exit.pdf_failed', { caseId: ref.id, error: String(error) }));
     const smeUid = await uidForParticipant(exitCase.participantId, exitCase.email);
     await notifyInApp({
       type: 'sme-exit',

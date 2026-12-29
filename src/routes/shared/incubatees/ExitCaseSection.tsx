@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { Alert, Button, Checkbox, Collapse, Descriptions, Form, Input, InputNumber, List, Modal, Radio, Space, Steps, Tag, Typography, Upload, message } from 'antd'
-import { FileDoneOutlined, LogoutOutlined, PaperClipOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons'
+import { FilePdfOutlined, FileDoneOutlined, LogoutOutlined, PaperClipOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons'
 import { collection, doc, onSnapshot, query, where } from 'firebase/firestore'
 import { getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage'
 import { httpsCallable } from 'firebase/functions'
@@ -35,6 +35,7 @@ type ExitCase = {
     createdAt?: any
     exitedAt?: any
     cancelReason?: string
+    formPdf?: { path: string; name: string; generatedAt: string } | null
 }
 
 const toDate = (value: any) => (value?.toDate ? value.toDate() : value ? new Date(value) : null)
@@ -201,6 +202,28 @@ const ExitCaseCard: React.FC<Props & { exitCase: ExitCase }> = ({ exitCase, row,
         return false
     }
 
+    /** The filed PDF once exited; before that a DRAFT built on request (functions getSmeExitPdf). */
+    const openPdf = async () => {
+        setBusy(true)
+        try {
+            const { data } = await call('getSmeExitPdf', {}) as { data: { path?: string; name: string; pdfBase64?: string; final: boolean } }
+            if (data.path) {
+                window.open(await getDownloadURL(storageRef(storage, data.path)), '_blank', 'noopener')
+            } else if (data.pdfBase64) {
+                const bytes = Uint8Array.from(atob(data.pdfBase64), ch => ch.charCodeAt(0))
+                const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
+                const link = document.createElement('a')
+                link.href = url
+                link.download = data.name
+                link.click()
+                setTimeout(() => URL.revokeObjectURL(url), 10_000)
+            }
+            if (!data.final) message.info('This is a draft: the form is filed when it is signed off.')
+        } catch (error: any) {
+            message.error(errorText(error, 'Unable to produce the PDF.'))
+        } finally { setBusy(false) }
+    }
+
     const openFile = async (path: string) => {
         try { window.open(await getDownloadURL(storageRef(storage, path)), '_blank', 'noopener') }
         catch { message.error('Unable to open the file.') }
@@ -316,6 +339,17 @@ const ExitCaseCard: React.FC<Props & { exitCase: ExitCase }> = ({ exitCase, row,
                     )}
                     {(canRom || viewerIsCoordinator) && <Button onClick={() => { cancelForm.resetFields(); setCancelOpen(true) }}>Cancel exit</Button>}
                 </Space>
+            )}
+
+            {(canRom || viewerIsCoordinator) && (
+                <div style={{ marginTop: 8 }}>
+                    <Button icon={<FilePdfOutlined />} loading={busy} onClick={() => void openPdf()}>
+                        {exitCase.status === 'exited'
+                            ? `Signed ${voluntary ? QMS_112F.code : QMS_160F.code} (PDF)`
+                            : `Draft ${voluntary ? QMS_112F.code : QMS_160F.code} (PDF)`}
+                    </Button>
+                    {exitCase.formPdf && <Typography.Text type='secondary' style={{ marginLeft: 8 }}>Filed {when(exitCase.formPdf.generatedAt)}</Typography.Text>}
+                </div>
             )}
 
             {(exitCase.history || []).length > 0 && (
