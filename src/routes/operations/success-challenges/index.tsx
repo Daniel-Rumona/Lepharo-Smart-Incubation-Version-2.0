@@ -39,16 +39,12 @@ import {
     CheckCircleOutlined,
     ArrowLeftOutlined,
     ArrowRightOutlined,
-    ClearOutlined,
     CloseOutlined,
     ExclamationCircleOutlined,
-    LockOutlined,
-    SyncOutlined,
     EyeOutlined,
     FilePdfOutlined,
     PictureOutlined,
     PlusOutlined,
-    ProfileOutlined,
     TeamOutlined,
     RobotOutlined,
     SearchOutlined,
@@ -83,8 +79,9 @@ import ChallengeFormModal from './ChallengeFormModal'
 import StoryReaderModal from './StoryReaderModal'
 import ChallengeSummaryModal from './ChallengeSummaryModal'
 import './story-reader.css'
-import { DashboardFilterBar, MotionCard } from '@/components/dashboards/metrics/Header'
+import { MotionCard } from '@/components/dashboards/metrics/Header'
 import { MetricTile } from '@/components/dashboards/metrics/MetricTile'
+import { useIsMobile } from '@/hooks/useIsMobile'
 const { Paragraph } = Typography
 const { TextArea } = Input
 
@@ -487,6 +484,7 @@ const SuccessChallengesPage: React.FC = () => {
     const [searchParams, setSearchParams] = useSearchParams()
     const deepLinkHandled = useRef(false)
     const [segment, setSegment] = useState<PageSegment>('stories')
+    const isMobile = useIsMobile()
     const [storySearchText, setStorySearchText] = useState('')
     const [challengeSearchText, setChallengeSearchText] = useState('')
     const [storyKindFilter, setStoryKindFilter] = useState<'all' | 'SMME' | 'Event'>('all')
@@ -1313,11 +1311,6 @@ const SuccessChallengesPage: React.FC = () => {
         setStorySourceFilter('all')
     }
 
-    const resetChallengeFilters = () => {
-        setChallengeSearchText('')
-        setStatusFilter('all')
-        setChallengeTypeFilter('all')
-    }
 
 
 
@@ -1399,77 +1392,73 @@ const SuccessChallengesPage: React.FC = () => {
     }
 
     return (
-        <div className='success-challenges-page' style={{ padding: 24, minHeight: '100vh' }}>
+        <div className='success-challenges-page' style={{ padding: isMobile ? '16px 12px' : 24, minHeight: '100vh' }}>
             <Helmet>
                 <title>Success Stories & Challenges</title>
             </Helmet>
 
             <Space direction='vertical' size={16} style={{ width: '100%' }}>
-                <Row gutter={[16, 16]} style={{ marginBottom: 0 }}>
+                {/* Two headline counts per segment, side by side even on phones.
+                    The challenge breakdown card below lists every status. */}
+                <Row gutter={[12, 12]} style={{ marginBottom: 0 }}>
                     {(segment === 'stories' ? [
-                        { icon: <TrophyOutlined />, tone: 'accent' as const, title: 'Published Stories', value: stories.length, active: storyKindFilter === 'all' && storySourceFilter === 'all', onClick: () => { setStoryKindFilter('all'); setStorySourceFilter('all') } },
-                        { icon: <BankOutlined />, tone: 'info' as const, title: 'SMME Stories', value: stories.filter(item => (item.storyKind || 'SMME') === 'SMME').length, active: storyKindFilter === 'SMME', onClick: () => setStoryKindFilter(storyKindFilter === 'SMME' ? 'all' : 'SMME') },
-                        { icon: <CalendarOutlined />, tone: 'info' as const, title: 'Event Stories', value: stories.filter(item => item.storyKind === 'Event').length, active: storyKindFilter === 'Event', onClick: () => setStoryKindFilter(storyKindFilter === 'Event' ? 'all' : 'Event') }
+                        { icon: <BankOutlined />, tone: 'info' as const, title: 'SMME Stories', mobileTitle: 'SMME', value: stories.filter(item => (item.storyKind || 'SMME') === 'SMME').length, active: storyKindFilter === 'SMME', onClick: () => setStoryKindFilter(storyKindFilter === 'SMME' ? 'all' : 'SMME') },
+                        { icon: <CalendarOutlined />, tone: 'accent' as const, title: 'Event Stories', mobileTitle: 'Events', value: stories.filter(item => item.storyKind === 'Event').length, active: storyKindFilter === 'Event', onClick: () => setStoryKindFilter(storyKindFilter === 'Event' ? 'all' : 'Event') }
                     ] : [
-                        { icon: <ProfileOutlined />, tone: 'accent' as const, title: 'Total Challenges', value: challenges.length, active: statusFilter === 'all', onClick: () => setStatusFilter('all') },
-                        { icon: <ExclamationCircleOutlined />, tone: 'warning' as const, title: 'Open', value: statusCount('Open'), active: statusFilter === 'Open', onClick: () => setStatusFilter(statusFilter === 'Open' ? 'all' : 'Open') },
-                        { icon: <SyncOutlined />, tone: 'info' as const, title: 'In Progress', value: statusCount('In Progress'), active: statusFilter === 'In Progress', onClick: () => setStatusFilter(statusFilter === 'In Progress' ? 'all' : 'In Progress') },
-                        { icon: <CheckCircleOutlined />, tone: 'success' as const, title: 'Resolved', value: statusCount('Resolved'), active: statusFilter === 'Resolved', onClick: () => setStatusFilter(statusFilter === 'Resolved' ? 'all' : 'Resolved') },
-                        { icon: <LockOutlined />, tone: 'neutral' as const, title: 'Closed', value: statusCount('Closed'), active: statusFilter === 'Closed', onClick: () => setStatusFilter(statusFilter === 'Closed' ? 'all' : 'Closed') }
+                        { icon: <ExclamationCircleOutlined />, tone: 'warning' as const, title: 'Open Challenges', mobileTitle: 'Open', value: statusCount('Open'), active: statusFilter === 'Open', onClick: () => setStatusFilter(statusFilter === 'Open' ? 'all' : 'Open') },
+                        { icon: <CheckCircleOutlined />, tone: 'success' as const, title: 'Resolved Challenges', mobileTitle: 'Resolved', value: statusCount('Resolved'), active: statusFilter === 'Resolved', onClick: () => setStatusFilter(statusFilter === 'Resolved' ? 'all' : 'Resolved') }
                     ]).map(metric => (
-                        <Col xs={24} sm={12} xl={segment === 'stories' ? 8 : undefined} className={segment === 'stories' ? undefined : 'metric-col-5'} key={metric.title}>
-                            <MetricTile loading={loading} icon={metric.icon} tone={metric.tone} title={metric.title} value={metric.value} onClick={metric.onClick} wrapperStyle={metric.active ? { border: '1px solid var(--app-accent, #1677ff)', boxShadow: '0 4px 14px rgba(22,119,255,0.15)' } : undefined} />
+                        <Col xs={12} key={metric.title}>
+                            <MetricTile loading={loading} compact={isMobile} icon={metric.icon} tone={metric.tone} title={metric.title} mobileTitle={metric.mobileTitle} value={metric.value} onClick={metric.onClick} wrapperStyle={metric.active ? { border: '1px solid var(--app-accent, #1677ff)', boxShadow: '0 4px 14px rgba(22,119,255,0.15)' } : undefined} />
                         </Col>
                     ))}
                 </Row>
 
-                {/* The surrounding Space already spaces the sections. */}
-                <DashboardFilterBar marginBottom={0}>
-                    <Segmented<PageSegment>
-                        block
-                        value={segment}
-                        onChange={value => setSegment(value as PageSegment)}
-                        options={[
-                            { label: 'Success Stories', value: 'stories', icon: <TrophyOutlined /> },
-                            { label: 'Challenges', value: 'challenges', icon: <WarningOutlined /> }
-                        ]}
-                    />
-                </DashboardFilterBar>
+                <Segmented<PageSegment>
+                    block
+                    value={segment}
+                    onChange={value => setSegment(value as PageSegment)}
+                    options={[
+                        { label: 'Success Stories', value: 'stories', icon: <TrophyOutlined /> },
+                        { label: 'Challenges', value: 'challenges', icon: <WarningOutlined /> }
+                    ]}
+                />
+
+                {/* Toolbar sits on the page itself, not in a card. */}
+                {segment === 'stories' ? (
+                    <div className='success-page-toolbar'>
+                        <Input aria-label='Search success stories' allowClear prefix={<SearchOutlined />} placeholder='Search stories...' value={storySearchText} onChange={event => setStorySearchText(event.target.value)} />
+                        <Select aria-label='Story source' value={storySourceFilter} onChange={setStorySourceFilter} options={[{ value: 'all', label: 'All sources' }, { value: 'SME', label: 'SME submitted' }, { value: 'Department', label: 'Department submitted' }]} />
+                        <Button type='primary' icon={<PlusOutlined />} disabled={loading} onClick={openStoryModal}>{isMobile ? 'Add story' : 'Add Story or Event'}</Button>
+                    </div>
+                ) : (
+                    <div className='success-page-toolbar'>
+                        <Input aria-label='Search challenges' allowClear prefix={<SearchOutlined />} placeholder='Search challenges...' value={challengeSearchText} onChange={event => setChallengeSearchText(event.target.value)} />
+                        <Select aria-label='Nature of challenge' value={challengeTypeFilter} onChange={setChallengeTypeFilter} popupMatchSelectWidth={false} options={[{ value: 'all', label: isMobile ? 'All natures' : 'All natures of challenge' }, ...challengeTypes.map(type => ({ value: type, label: type }))]} />
+                        <Button type='primary' icon={<PlusOutlined />} onClick={() => openChallengeModal()}>Add Challenge</Button>
+                    </div>
+                )}
 
                 <div>
                     {segment === 'stories' ? (
-                        <MotionCard
-                            filterBar={
-                                <div className='success-page-filters story-library-filters'>
-                                    <Input aria-label='Search success stories' allowClear prefix={<SearchOutlined />} placeholder='Search stories...' value={storySearchText} onChange={event => setStorySearchText(event.target.value)} />
-                                    <Select aria-label='Story source' value={storySourceFilter} onChange={setStorySourceFilter} options={[{ value: 'all', label: 'All sources' }, { value: 'SME', label: 'SME submitted' }, { value: 'Department', label: 'Department submitted' }]} />
-                                    <Button block icon={<ClearOutlined />} onClick={resetStoryFilters}>Reset</Button>
-                                    <Button block type='primary' icon={<PlusOutlined />} disabled={loading} onClick={openStoryModal}>Add Story or Event</Button>
-                                </div>
-                            }
-                            filterBarProps={{ className: 'success-page-filter-container' }}
-                            loading={loading}
-                            skeleton={
-                                <Row gutter={[16, 16]}>
-                                    {[0, 1, 2].map(index => (
-                                        <Col xs={24} md={12} xl={8} key={index}>
-                                            <Card style={{ borderRadius: 14 }} styles={{ body: { padding: 16 } }}>
-                                                <Skeleton.Node active style={{ width: '100%', height: 160 }}><span /></Skeleton.Node>
-                                                <Skeleton active title paragraph={{ rows: 3 }} style={{ marginTop: 16 }} />
-                                            </Card>
-                                        </Col>
-                                    ))}
-                                </Row>
-                            }
-                        >
-                            {filteredStories.length ? (
-                                <Row gutter={[16, 16]}>{filteredStories.map(record => <Col xs={24} md={12} xl={8} key={record.id}>{renderStoryCard(record)}</Col>)}</Row>
-                            ) : (
-                                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description='No success stories match these filters'>
-                                    <Button type='primary' icon={<PlusOutlined />} disabled={loading} onClick={() => { resetStoryFilters(); openStoryModal() }}>Create the first story or event</Button>
-                                </Empty>
-                            )}
-                        </MotionCard>
+                        loading ? (
+                            <Row gutter={[16, 16]}>
+                                {[0, 1, 2].map(index => (
+                                    <Col xs={24} md={12} xl={8} key={index}>
+                                        <Card style={{ borderRadius: 14 }} styles={{ body: { padding: 16 } }}>
+                                            <Skeleton.Node active style={{ width: '100%', height: 160 }}><span /></Skeleton.Node>
+                                            <Skeleton active title paragraph={{ rows: 3 }} style={{ marginTop: 16 }} />
+                                        </Card>
+                                    </Col>
+                                ))}
+                            </Row>
+                        ) : filteredStories.length ? (
+                            <Row gutter={[16, 16]}>{filteredStories.map(record => <Col xs={24} md={12} xl={8} key={record.id}>{renderStoryCard(record)}</Col>)}</Row>
+                        ) : (
+                            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description='No success stories match these filters'>
+                                <Button type='primary' icon={<PlusOutlined />} onClick={() => { resetStoryFilters(); openStoryModal() }}>Create the first story or event</Button>
+                            </Empty>
+                        )
                     ) : (
                         <Row gutter={[16, 16]}>
                             {(loading || totalChallenges > 0) && (
@@ -1493,15 +1482,6 @@ const SuccessChallengesPage: React.FC = () => {
                                     skeleton='table'
                                     skeletonRows={6}
                                     skeletonColumns={showDepartmentColumn ? 7 : 6}
-                                    filterBarProps={{ className: 'success-page-filter-container' }}
-                                    filterBar={
-                                        <div className='success-page-filters challenge-library-filters'>
-                                            <Input aria-label='Search challenges' allowClear prefix={<SearchOutlined />} placeholder='Search challenges...' value={challengeSearchText} onChange={event => setChallengeSearchText(event.target.value)} />
-                                            <Select aria-label='Nature of challenge' value={challengeTypeFilter} onChange={setChallengeTypeFilter} options={[{ value: 'all', label: 'All natures of challenge' }, ...challengeTypes.map(type => ({ value: type, label: type }))]} />
-                                            <Button block icon={<ClearOutlined />} onClick={resetChallengeFilters}>Reset</Button>
-                                            <Button block type='primary' icon={<PlusOutlined />} onClick={() => openChallengeModal()}>Add Challenge</Button>
-                                        </div>
-                                    }
                                 >
                                     <Table
                                         rowKey='id'
