@@ -218,3 +218,16 @@
 .ap-sheet .ws-detail-head {
     padding-inline-end: 52px;
 }
+
+/* The avatar stays beside the title and details: the details take whatever
+   width is left (basis 0) instead of wrapping below when the line is long. */
+.ws-detail-head.ap-detail-head {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+}
+.ap-detail-head .ws-detail-identity {
+    flex: 1 1 0;
+}
+.ap-detail-head .ws-detail-sub {
+    white-space: normal;
+}

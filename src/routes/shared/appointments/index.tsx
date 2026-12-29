@@ -6993,10 +6993,10 @@ const Appointments: React.FC = () => {
         return (
             <div className="ws-detail">
                 <MotionCard {...(isPhone ? { style: PHONE_FLAT_CARD } : {})}>
-                    <header className="ws-detail-head">
+                    <header className="ws-detail-head ap-detail-head">
                         {row._displayType === 'group'
-                            ? <Avatar size={52} icon={<TeamOutlined />} className="ap-avatar" />
-                            : <Avatar size={52} src={participantPhotos[row.participantId] || undefined} icon={<UserOutlined />} className="ap-avatar" />}
+                            ? <Avatar size={isPhone ? 44 : 52} icon={<TeamOutlined />} className="ap-avatar" />
+                            : <Avatar size={isPhone ? 44 : 52} src={participantPhotos[row.participantId] || undefined} icon={<UserOutlined />} className="ap-avatar" />}
                         <div className="ws-detail-identity">
                             <h2 className="ws-detail-name">{(row as any).sessionTitle || (row as any).title || row.interventionTitle || 'Appointment'}</h2>
                             <div className="ws-detail-sub">
