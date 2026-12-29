@@ -137,6 +137,27 @@ html[data-theme="dark"] .account-panel {
     color: var(--app-text-subtle, var(--app-text-muted));
 }
 
+/* --- Department switcher (people with more than one department) ---------- */
+
+.account-panel-departments {
+    display: grid;
+    gap: 2px;
+    margin: 0 4px;
+    padding: 10px 0 8px;
+    border-top: 1px solid var(--app-border);
+}
+.account-panel-departments .account-panel-heading {
+    padding: 0 8px 4px;
+}
+.account-panel-row.is-current .account-panel-icon {
+    background: var(--app-accent-soft);
+    color: var(--app-accent);
+}
+.account-panel-check {
+    font-size: 13px;
+    color: var(--app-accent);
+}
+
 /* --- Appearance ---------------------------------------------------------- */
 
 .account-panel-appearance {

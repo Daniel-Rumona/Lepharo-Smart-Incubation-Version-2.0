@@ -65,6 +65,8 @@ import { OrganogramModal } from './OrganogramModal'
 import { MetricsGrid, type DashboardMetric } from '@/components/dashboards/metrics/MetricsGrid'
 import { functionsBaseUrl } from '@/firebaseConfig'
 import './user-editor-drawer.css'
+import { DepartmentAccessSection, canManageDepartmentAccess } from './DepartmentAccessSection'
+import { allowedDepartmentIds } from '@/services/departmentAccessApi'
 
 interface User {
     id: string
@@ -457,7 +459,9 @@ export const UserManagement: React.FC = () => {
 
         if (myRole === 'operations') {
             if (!me?.departmentId) return false
-            return u.departmentId === me.departmentId
+            // Includes people who may switch into this department, so the HOD
+            // can see and take back access they gave.
+            return allowedDepartmentIds(u).includes(me.departmentId)
         }
 
         return true
@@ -2536,6 +2540,19 @@ export const UserManagement: React.FC = () => {
                                 </div>
                             </section>
                         </Form>
+
+                        {/* Saved on its own, through the server: not part of the form above. */}
+                        {isEditMode && currentUser && (() => {
+                            const liveTarget = (users.find(u => u.id === currentUser.id) || currentUser) as any
+                            return user && canManageDepartmentAccess(user as any, liveTarget) ? (
+                                <DepartmentAccessSection
+                                    me={user as any}
+                                    target={liveTarget}
+                                    departments={departments}
+                                    people={users as any[]}
+                                />
+                            ) : null
+                        })()}
                         </div>
                     </Drawer>
 

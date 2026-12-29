@@ -29,6 +29,7 @@ export * from "./syncAssignedInterventions";
 export * from "./syncCoordinatorPrograms";
 export * from "./departmentNameCascade";
 export * from "./lineManagers";
+export { setUserDepartmentAccess, switchDepartment } from "./departmentAccess";
 export { linkMySmeAccount } from "./smeIdentity";
 export { sendUserMessage } from "./userMessages";
 export { checkLoginAccess } from "./loginAccess";
