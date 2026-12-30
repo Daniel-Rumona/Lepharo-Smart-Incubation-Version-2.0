@@ -419,19 +419,29 @@ def get_applications_by_program(program_id: str, max_results: int = 200):
     return query_collection("applications", "programId", program_id, max_results)
 
 
-def get_accepted_applications_by_program(program_id: str, max_results: int = 200):
+def _is_exited(data: dict) -> bool:
+    """Same rule as functions/src/smePopulationLogic.ts: an exited SME keeps its accepted application."""
+    return str(data.get("incubationStatus") or "").strip().lower() in ("exited", "exit")
+
+
+def get_accepted_applications_by_program(program_id: str, max_results: int = 200, include_exited: bool = False):
     """
     Avoids a compound Firestore filter (programId + applicationStatus) — no
     composite index is deployed for `applications` (checked
     firestore.indexes.json: zero entries for this collection at all), so this
     previously failed at runtime with FAILED_PRECONDITION: query requires an
     index. Fetches by the single indexed field and filters status in Python.
+
+    The SMEs in the programme now: exited SMEs (incubationStatus "Exited",
+    never deleted) are left out unless include_exited is set.
     """
     accepted = []
     for document in (
         db.collection("applications").where("programId", "==", program_id).stream()
     ):
         data = document.to_dict() or {}
+        if not include_exited and _is_exited(data):
+            continue
         if str(data.get("applicationStatus") or "").strip().lower() == "accepted":
             data["id"] = document.id
             accepted.append(data)

@@ -1,5 +1,6 @@
 import { collection, getDocs, query, where } from 'firebase/firestore'
 import { db } from '@/firebase'
+import { isCurrentSme } from '@/lib/applicationPopulation'
 import {
     assignedInterventionService,
     dedupeAssignedInterventionViews,
@@ -72,6 +73,8 @@ export async function loadInterventionMetricsDetailed(
     let totalRequired = 0
     appsSnap.forEach(item => {
         const data = item.data() as any
+        // Exited SMEs (smeExit.ts) have no interventions still required.
+        if (!isCurrentSme(data)) return
         const required = Array.isArray(data?.interventions?.required)
             ? data.interventions.required
             : []

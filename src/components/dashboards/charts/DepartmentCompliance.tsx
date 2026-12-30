@@ -13,6 +13,7 @@ import {
     query,
     where
 } from 'firebase/firestore'
+import { isExitedApplication } from '@/lib/applicationPopulation'
 import { db } from '@/firebase'
 
 type Props = {
@@ -163,6 +164,8 @@ export default function DepartmentComplianceDonut({
 
                 const all: Array<(UploadDoc | AgreementDoc)[]> = []
                 for (const a of appsSnap.docs) {
+                    // Exited SMEs are kept but their compliance is no longer tracked.
+                    if (isExitedApplication(a.data())) continue
                     const appId = a.id
 
                     const upSnap = await getDocs(

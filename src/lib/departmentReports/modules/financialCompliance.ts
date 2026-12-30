@@ -8,6 +8,7 @@ import { db } from '@/firebase'
 import { monthStart } from '@/routes/operations/finance/financeMonths'
 import { loadQuantNowRevenue, type RevenueMonth } from '@/services/smeRevenue'
 import { loadSyntheticFinanceAccounts } from '@/services/syntheticFinance'
+import { incubatingDuring } from '@/lib/applicationPopulation'
 import { money, nf, norm, pct, plural, type DepartmentModule, type ReportSection } from '../model'
 
 type Sme = { name: string; months: RevenueMonth[] }
@@ -92,7 +93,10 @@ export const financialComplianceModule: DepartmentModule = {
         // ---- banking details (counts only)
         const scope: QueryConstraint[] = ctx.programId ? [where('programId', '==', ctx.programId)] : []
         const appSnap = await getDocs(query(collection(db, 'applications'), ...scope, where('applicationStatus', 'in', ['accepted', 'Accepted'])))
-        const participantIds = Array.from(new Set(appSnap.docs.map(d => norm((d.data() as any).participantId)).filter(Boolean)))
+        // SMEs that exited before the period began are left out (smeExit.ts).
+        const participantIds = Array.from(new Set(appSnap.docs
+            .filter(d => incubatingDuring(d.data(), ctx.start.toDate()))
+            .map(d => norm((d.data() as any).participantId)).filter(Boolean)))
         let onFile = 0
         let verified = 0
         for (let i = 0; i < participantIds.length; i += 30) {

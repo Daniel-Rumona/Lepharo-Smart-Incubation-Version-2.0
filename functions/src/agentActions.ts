@@ -1,4 +1,5 @@
 import * as logger from "firebase-functions/logger";
+import { isExitedApplication, participantExited } from "./smePopulationLogic";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { admin, db } from "./firebase";
 import { notifyInApp, uidForParticipant } from "./inAppNotifications";
@@ -128,6 +129,10 @@ async function previewNudge(identity: WebIdentity, raw: any): Promise<Preview> {
     }
     const name = participantLabel(snapshot.data(), id);
     const programId = await acceptedProgramId(id);
+    if (participantExited(snapshot.data(), programId)) {
+      skipped.push(`${name}: has exited the programme`);
+      continue;
+    }
     if (!(await participantInScope(identity, id, programId))) {
       skipped.push(`${name}: outside the SMEs you support`);
       continue;
@@ -156,6 +161,10 @@ async function previewComplianceReminder(identity: WebIdentity, raw: any): Promi
     const name = participantLabel(outstanding.participant, id);
     if (!outstanding.application) {
       skipped.push(`${name}: no accepted application`);
+      continue;
+    }
+    if (isExitedApplication(outstanding.application) || participantExited(outstanding.participant, outstanding.programId)) {
+      skipped.push(`${name}: has exited the programme`);
       continue;
     }
     if (!(await participantInScope(identity, id, outstanding.programId))) {
@@ -265,6 +274,9 @@ async function previewAssignIntervention(identity: WebIdentity, raw: any): Promi
   if (!participantSnapshot.exists) throw new UserError("I couldn't find that SME.");
   if (!interventionSnapshot.exists) throw new UserError("I couldn't find that intervention in the catalogue.");
   const programId = await acceptedProgramId(participantId);
+  if (participantExited(participantSnapshot.data(), programId)) {
+    throw new UserError("That SME has exited the programme, so it can't be assigned new work.", "not_permitted");
+  }
   if (!(await participantInScope(identity, participantId, programId))) {
     throw new UserError("That SME is outside the SMEs you support.", "not_permitted");
   }

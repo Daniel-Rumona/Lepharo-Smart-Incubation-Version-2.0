@@ -34,6 +34,7 @@ import {
     doc,
     updateDoc
 } from 'firebase/firestore'
+import { isCurrentSme } from '@/lib/applicationPopulation'
 import { getAuth } from 'firebase/auth'
 import { db } from '@/firebase'
 import { useDepartmentRoles } from '@/services/departmentRoles'
@@ -119,7 +120,8 @@ export default function DirectorDashboard() {
             )
             const s = await getDocs(q)
             setIncubatees(
-                s.docs.map(doc => {
+                // Current SMEs only: exited SMEs are kept but not counted.
+                s.docs.filter(doc => isCurrentSme(doc.data())).map(doc => {
                     const data = doc.data() as any
                     const docs = data.complianceDocuments || []
                     const validDocs = docs.filter((d: any) => d.status === 'valid')

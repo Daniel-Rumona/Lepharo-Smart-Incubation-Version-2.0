@@ -20,6 +20,7 @@ import { getCanonicalInterventionStatus } from "./interventionStatus";
 import { fetchAllDepartments } from "@/utils/reportingDepartments";
 import { ArrowLeftOutlined } from "@ant-design/icons";
 import { filterReportRecords, loadReportVisibilityContext } from "@/utils/reportVisibility";
+import { incubatingDuring } from "@/lib/applicationPopulation";
 import { dedupeAssignments, reportEventDate, rollupReportAssignments } from "@/utils/reportGroupAssignments";
 
 
@@ -190,6 +191,10 @@ export default function InterventionsDeptDrilldownChart({
             id: string;
             participantId?: string;
             interventions?: { required?: Array<{ departmentId?: string }> };
+            /** Exit fields (smeExit.ts) for incubatingDuring. */
+            incubationStatus?: string;
+            exitedAt?: any;
+            incubationStatusChangedAt?: any;
         }>
     >([]);
     const [assigned, setAssigned] = useState<
@@ -255,6 +260,9 @@ export default function InterventionsDeptDrilldownChart({
                                 ? x.interventions.required
                                 : [],
                         },
+                        incubationStatus: x.incubationStatus,
+                        exitedAt: x.exitedAt,
+                        incubationStatusChangedAt: x.incubationStatusChangedAt,
                     };
                 }), user?.email, visibilityContext);
 
@@ -351,6 +359,8 @@ export default function InterventionsDeptDrilldownChart({
     const requiredByDept = useMemo(() => {
         const m = new Map<string, number>();
         for (const app of applications) {
+            // Work still required of an SME that exited before the period is not outstanding.
+            if (!incubatingDuring(app, dateFrom)) continue;
             const list = app.interventions?.required ?? [];
             for (const r of list) {
                 const key = depKeyFromId(r.departmentId);
@@ -360,7 +370,7 @@ export default function InterventionsDeptDrilldownChart({
             }
         }
         return m;
-    }, [applications, filterDeptCanonical]);
+    }, [applications, filterDeptCanonical, dateFrom]);
 
     const statusCountsByDept = useMemo(() => {
         const byDept = new Map<string, Map<string, number>>();

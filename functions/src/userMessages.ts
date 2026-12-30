@@ -2,6 +2,7 @@ import { onCall, HttpsError } from "firebase-functions/v2/https";
 import * as logger from "firebase-functions/logger";
 import { admin, db, APP_BASE_URL } from "./emailShared";
 import { sendSystemEmail } from "./mail/mailer";
+import { isExitedApplication } from "./smePopulationLogic";
 
 /*
  * Staff email SMEs from the system ("Send message" on the Incubatees page).
@@ -85,6 +86,27 @@ async function acceptedProgrammes(participantIds: string[]): Promise<Map<string,
       });
   }
   return out;
+}
+
+/**
+ * SMEs whose every accepted application has exited (smePopulationLogic.ts).
+ * They can still be emailed one at a time, but are left out of group messages.
+ */
+async function exitedParticipants(participantIds: string[]): Promise<Set<string>> {
+  const states = new Map<string, boolean>();
+  for (let i = 0; i < participantIds.length; i += 30) {
+    const snap = await db.collection("applications")
+      .where("participantId", "in", participantIds.slice(i, i + 30))
+      .select("participantId", "applicationStatus", "incubationStatus")
+      .get();
+    snap.docs
+      .filter((doc) => clean(doc.get("applicationStatus")).toLowerCase() === "accepted")
+      .forEach((doc) => {
+        const pid = clean(doc.get("participantId"));
+        states.set(pid, (states.get(pid) ?? true) && isExitedApplication(doc.data()));
+      });
+  }
+  return new Set(Array.from(states).filter(([, exited]) => exited).map(([pid]) => pid));
 }
 
 /** The SMEs (of those asked for) this sender may email. */
@@ -182,7 +204,7 @@ async function reserveDailyQuota(senderUid: string, count: number) {
 
 export type SendUserMessageResult = {
   sent: number;
-  skipped: { participantId: string; name: string; reason: "not_permitted" | "no_email" | "failed" }[];
+  skipped: { participantId: string; name: string; reason: "not_permitted" | "no_email" | "failed" | "exited" }[];
 };
 
 export const sendUserMessage = onCall({ region: "us-central1", cors: true }, async (req): Promise<SendUserMessageResult> => {
@@ -201,6 +223,8 @@ export const sendUserMessage = onCall({ region: "us-central1", cors: true }, asy
   if (!body || body.length > MAX_BODY) throw new HttpsError("invalid-argument", "Add a message (up to 10,000 characters).");
 
   const allowed = await allowedParticipants(sender, participantIds);
+  const exited = participantIds.length > 1 ? await exitedParticipants(participantIds) : new Set<string>();
+  exited.forEach((pid) => allowed.delete(pid));
   await reserveDailyQuota(sender.uid, participantIds.filter((pid) => allowed.has(pid)).length);
   const result: SendUserMessageResult = { sent: 0, skipped: [] };
   const batchId = db.collection("userMessages").doc().id;
@@ -208,7 +232,7 @@ export const sendUserMessage = onCall({ region: "us-central1", cors: true }, asy
   for (const participantId of participantIds) {
     const recipient = await resolveRecipient(participantId);
     if (!allowed.has(participantId)) {
-      result.skipped.push({ participantId, name: recipient.name, reason: "not_permitted" });
+      result.skipped.push({ participantId, name: recipient.name, reason: exited.has(participantId) ? "exited" : "not_permitted" });
       continue;
     }
     if (!recipient.email) {

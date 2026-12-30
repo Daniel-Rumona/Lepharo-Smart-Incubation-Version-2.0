@@ -5,15 +5,19 @@ import type { SmeRow } from './participantsData'
  * and Reset. Adding a filter means adding one entry to FILTER_DEFS.
  */
 
-export type FilterKey = 'incubationStatus' | 'gender' | 'group' | 'sector' | 'province' | 'branch' | 'hub' | 'bee' | 'ownership' | 'gap'
+export type FilterKey = 'incubationStatus' | 'gender' | 'group' | 'sector' | 'province' | 'branch' | 'hub' | 'bee' | 'ownership' | 'gap' | 'engagement'
 
 export type ParticipantFilterState = { search: string } & Record<FilterKey, string>
 
-export const FILTER_KEYS: FilterKey[] = ['incubationStatus', 'gender', 'group', 'sector', 'province', 'branch', 'hub', 'bee', 'ownership', 'gap']
+export const FILTER_KEYS: FilterKey[] = ['incubationStatus', 'gender', 'group', 'sector', 'province', 'branch', 'hub', 'bee', 'ownership', 'gap', 'engagement']
+
+/** The status filter value for every SME that has not exited. */
+export const CURRENT_SMES = 'Current'
 
 export const DEFAULT_PARTICIPANT_FILTERS: ParticipantFilterState = {
     search: '',
-    ...(Object.fromEntries(FILTER_KEYS.map(k => [k, 'all'])) as Record<FilterKey, string>)
+    ...(Object.fromEntries(FILTER_KEYS.map(k => [k, 'all'])) as Record<FilterKey, string>),
+    incubationStatus: CURRENT_SMES
 }
 
 /** A filter choice as the popover shows it. */
@@ -48,7 +52,13 @@ type FilterDef = {
 }
 
 export const FILTER_DEFS: Record<FilterKey, FilterDef> = {
-    incubationStatus: { label: 'SME status', allLabel: 'All statuses', valuesOf: r => [r.incubationStatus || 'Active'], order: ['Active', 'Inactive', 'Dormant', 'Potential Exit', 'Exited'] },
+    // "Current" (the default) is every SME that has not exited: exited SMEs are
+    // kept, never deleted, and shown under All or Exited.
+    incubationStatus: {
+        label: 'SME status', allLabel: 'All statuses',
+        valuesOf: r => (r.incubationStatus || 'Active') === 'Exited' ? ['Exited'] : [r.incubationStatus || 'Active', CURRENT_SMES],
+        order: ['Active', 'Inactive', 'Dormant', 'Potential Exit', 'Exited']
+    },
     gender: { label: 'Gender', allLabel: 'All genders', valuesOf: r => [titleCase(r.gender)] },
     group: { label: 'Group', allLabel: 'All groups', valuesOf: r => [clean(r.group)] },
     sector: { label: 'Sector', allLabel: 'All sectors', valuesOf: r => [clean(r.sector)] },
@@ -71,6 +81,21 @@ export const FILTER_DEFS: Record<FilterKey, FilterDef> = {
         allLabel: 'Any GAP status',
         order: ['Completed', 'Not completed'],
         valuesOf: r => [r.gapCompleted ? 'Completed' : 'Not completed']
+    },
+    // Department freezes and neglect (functions/src/smeEngagementLogic.ts).
+    engagement: {
+        label: 'Department engagement',
+        allLabel: 'Any engagement',
+        order: ['All services frozen', 'Frozen by enough departments to exit', 'Frozen by a department', 'Neglecting a department', 'No flags'],
+        valuesOf: r => {
+            const e = r.departmentEngagement
+            const values: string[] = []
+            if (r.serviceFreeze?.allServices || e?.allServicesFrozen) values.push('All services frozen')
+            else if (e?.freezeExit) values.push('Frozen by enough departments to exit')
+            if ((r.serviceFreeze?.departmentIds || e?.frozenDepartmentIds || []).length) values.push('Frozen by a department')
+            if (e?.neglectFlag) values.push('Neglecting a department')
+            return values.length ? values : ['No flags']
+        }
     }
 }
 

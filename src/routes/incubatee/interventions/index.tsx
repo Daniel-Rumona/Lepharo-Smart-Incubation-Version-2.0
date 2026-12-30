@@ -53,6 +53,7 @@ import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
 import { useFullIdentity } from '@/hooks/useFullIdentity'
 import { useDepartmentRoles } from '@/services/departmentRoles'
+import { useServiceFreezes } from '@/components/incubatee/ServiceFreezeGate'
 import { useNavigate } from 'react-router-dom'
 import { toAssignedInterventionView } from '@/services/assignedInterventionService'
 import { resolveAssignmentLifecycle, assignmentCompletedDate } from '@/services/assignmentLifecycleService'
@@ -221,6 +222,7 @@ const InterventionsTrackingView: React.FC = () => {
     const { user } = useFullIdentity()
     const signingCeremony = useSigningCeremony()
     const { nameOf } = useDepartmentRoles()
+    const serviceFreezes = useServiceFreezes(user?.id ? String(user.id) : null)
     const navigate = useNavigate()
     const screens = useBreakpoint()
     const isMobile = !screens.md
@@ -1592,6 +1594,13 @@ const InterventionsTrackingView: React.FC = () => {
                                 return notification.error({
                                     message: 'This intervention has no department',
                                     description: 'Please pick another intervention or contact the programme team.'
+                                })
+                            }
+                            // Department freezes (functions/src/smeServiceFreeze.ts); the rules refuse these too.
+                            if (serviceFreezes.all || serviceFreezes.departmentIds.includes(requestDepartmentId)) {
+                                return notification.warning({
+                                    message: `Your access to ${nameOf(requestDepartmentId, 'this department')} services is on hold`,
+                                    description: 'Please contact the programme team to resolve it.'
                                 })
                             }
 

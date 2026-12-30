@@ -70,46 +70,27 @@
     grid-column: 1 / -1;
 }
 
-.success-page-filter-container {
-    container-type: inline-size;
-}
-
-.success-page-filters {
+/* Search, filter and add button, directly on the page (no card). */
+.success-page-toolbar {
     display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(170px, 240px) auto;
     align-items: center;
     gap: 10px;
     width: 100%;
 }
 
-.story-library-filters {
-    grid-template-columns: minmax(0, 2.4fr) minmax(150px, 1fr) minmax(80px, .65fr) minmax(105px, .85fr);
-}
-
-.challenge-library-filters {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) minmax(80px, .65fr) minmax(130px, 1fr);
-}
-
-.success-page-filters > * {
-    width: 100%;
+.success-page-toolbar > * {
     min-width: 0;
 }
 
-@container (max-width: 700px) {
-    .story-library-filters {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+/* Phones: search on its own row, then the filter and the add button share
+   the next one; the button keeps its full label and the select takes the rest. */
+@media (max-width: 767px) {
+    .success-page-toolbar {
+        grid-template-columns: minmax(0, 1fr) auto;
     }
 
-    .story-library-filters > :first-child {
-        grid-column: 1 / -1;
-    }
-}
-
-@container (max-width: 560px) {
-    .challenge-library-filters {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .challenge-library-filters > :first-child {
+    .success-page-toolbar > :first-child {
         grid-column: 1 / -1;
     }
 }
@@ -421,12 +402,136 @@ html[data-theme="dark"] .story-card-slim .ant-card-actions {
     border-top-color: rgba(255, 255, 255, 0.12);
 }
 
-/* Five metric tiles in one row on wide screens */
-@media (min-width: 1200px) {
-    .ant-row > .ant-col.metric-col-5 {
-        flex: 0 0 20%;
-        max-width: 20%;
-    }
-}
-
 /* Rounded corners for every non-circular button on this page and its modals */
+
+/* Challenges on phones (renderMobileChallenges): status chips, then one
+   tappable card per challenge; its status shows in the coloured pill. */
+.challenge-chips {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 2px 2px 10px;
+    margin: 0 -2px 4px;
+    scrollbar-width: none;
+}
+.challenge-chips::-webkit-scrollbar { display: none; }
+.challenge-chip {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 16px;
+    border: 1px solid var(--ant-color-border, #d9d9d9);
+    background: var(--ant-color-bg-container, #fff);
+    color: var(--ant-color-text, rgba(0, 0, 0, 0.88));
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+.challenge-chip.is-active {
+    border-color: var(--app-accent, #1677ff);
+    background: color-mix(in srgb, var(--app-accent, #1677ff) 10%, transparent);
+    color: var(--app-accent, #1677ff);
+    font-weight: 600;
+}
+.challenge-chip-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--chip-dot);
+}
+.challenge-chip-count {
+    min-width: 20px;
+    padding: 0 6px;
+    border-radius: 10px;
+    background: var(--ant-color-fill-secondary, rgba(0, 0, 0, 0.06));
+    font-size: 12px;
+    font-weight: 600;
+    text-align: center;
+}
+.challenge-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.challenge-mcard {
+    position: relative;
+    padding: 12px 32px 12px 14px;
+    border-radius: 12px;
+    background: var(--ant-color-bg-container, #fff);
+    border: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    cursor: pointer;
+    overflow: hidden;
+    -webkit-tap-highlight-color: transparent;
+}
+.challenge-mcard:active { background: var(--ant-color-fill-quaternary, rgba(0, 0, 0, 0.02)); }
+.challenge-mcard:focus-visible { outline: 2px solid var(--app-accent, #1677ff); outline-offset: 2px; }
+.challenge-mcard-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+}
+.challenge-mcard-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.35;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.challenge-mcard-status {
+    flex: 0 0 auto;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 20px;
+    padding: 0 8px;
+    border-radius: 10px;
+    color: var(--status-color);
+    background: color-mix(in srgb, var(--status-color) 12%, transparent);
+}
+.challenge-mcard-meta {
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+}
+.challenge-mcard-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    margin-top: 8px;
+    font-size: 12.5px;
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.65));
+}
+.challenge-mcard-facts:empty { display: none; }
+.challenge-fact, .challenge-due {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+}
+.challenge-fact.is-warn { color: #d4380d; }
+.challenge-due.is-overdue { color: #cf1322; font-weight: 600; }
+.challenge-due.is-today { color: #d46b08; font-weight: 600; }
+.challenge-mcard-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+}
+/* Tapping the card opens it: a chevron on the right edge says so. */
+.challenge-mcard-chevron {
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 12px;
+    color: var(--ant-color-text-quaternary, rgba(0, 0, 0, 0.3));
+}

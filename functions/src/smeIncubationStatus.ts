@@ -2,7 +2,8 @@ import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { admin, db } from './firebase';
 import { scheduledJob } from './cronHeartbeat';
-import { departmentIdsForRole } from './departmentRoles';
+import { departmentIdsForRole, loadDepartmentRoles } from './departmentRoles';
+import { departmentEngagement, expectedDepartmentsFor, normalizeEngagementSettings } from './smeEngagementLogic';
 import { suppressRecordNotifications } from './syntheticData';
 import { SME_STATUSES, incubationState, latestSmeActivity, normalizeSmeStatus } from './smeIncubationLogic';
 
@@ -10,8 +11,13 @@ const clean = (v: unknown) => String(v ?? '').trim();
 const programIdOf = (row: any) => clean(row.programId || row.programID || row.program?.id || row.program);
 const accepted = (row: any) => clean(row.applicationStatus || row.status || row.decision?.status || (row.acceptedAt ? 'accepted' : '')).toLowerCase() === 'accepted';
 
-async function refreshApplication(applicationId: string, requested?: { status: string; reason: string; uid: string }) {
+export const SERVICE_FREEZES = 'smeServiceFreezes';
+export const ENGAGEMENT_SETTINGS_DOC = 'smeEngagement';
+
+export async function refreshApplication(applicationId: string, requested?: { status: string; reason: string; uid: string }) {
   const appRef = db.collection('applications').doc(applicationId);
+  const { departments } = await loadDepartmentRoles();
+  const departmentName = (id: string) => String(departments.find(d => d.id === id)?.name || '');
   // Read activity inside the transaction: a concurrent attendance correction retries the calculation.
   return db.runTransaction(async tx => {
     const snap = await tx.get(appRef);
@@ -37,10 +43,21 @@ async function refreshApplication(applicationId: string, requested?: { status: s
     const appointments = [...(appointmentSnap?.docs || []), ...(legacyAppointmentSnap?.docs || [])].map(d => d.data()).filter(scoped);
     const now = new Date();
     const lastActivity = latestSmeActivity(assignments, appointments, now.getTime());
-    const state = incubationState({ ...app, lastParticipationAt: null }, participant, lastActivity, now.getTime());
+    const settings = normalizeEngagementSettings((await tx.get(db.collection('systemSettings').doc(ENGAGEMENT_SETTINGS_DOC))).data());
+    const freezes = (await tx.get(db.collection(SERVICE_FREEZES).where('applicationId', '==', applicationId))).docs.map(d => d.data());
+    const engagement = departmentEngagement({
+      expectedDepartmentIds: expectedDepartmentsFor(settings, programId),
+      assignments, appointments, freezes, now: now.getTime(),
+      freezeShare: settings.freezeShare, neglectDays: settings.neglectDays, departmentName,
+    });
+    const state = incubationState({ ...app, departmentEngagement: engagement, lastParticipationAt: null }, participant, lastActivity, now.getTime());
     const previous = normalizeSmeStatus(app.incubationStatus ?? participant.incubationStatus);
+    const heldByFreezes = previous === 'Potential Exit' && app.incubationStatusSource === 'department_freezes';
     if (requested) {
       if (previous === 'Exited') throw new HttpsError('failed-precondition', 'An exited SME must be re-enrolled before its status can change.');
+      if (engagement.freezeExit && requested.status !== 'Potential Exit') {
+        throw new HttpsError('failed-precondition', `${engagement.flagReasons[0] || 'Department freezes'}. Lift enough freezes before moving the SME out of Potential Exit.`);
+      }
       if (state.inactiveDays !== null && state.inactiveDays >= 80 && requested.status !== 'Potential Exit') {
         throw new HttpsError('failed-precondition', 'This SME has reached 80 days without participation. Record its recent participation before moving it out of Potential Exit.');
       }
@@ -54,9 +71,16 @@ async function refreshApplication(applicationId: string, requested?: { status: s
       inactivityBaselineSource: state.inactivityBaselineSource,
       exitQualified: state.exitQualified,
       incubationStatusCheckedAt: now,
+      departmentEngagement: { ...engagement, checkedAt: now.toISOString() },
+      serviceFreeze: { departmentIds: engagement.frozenDepartmentIds, allServices: engagement.allServicesFrozen },
     };
     if (statusChanged || requested) {
-      const reason = requested?.reason || (state.status === 'Active' ? 'New participation recorded' : '80 days without recorded participation');
+      const byFreezes = !requested && state.status === 'Potential Exit' && engagement.freezeExit && !(state.inactiveDays !== null && state.inactiveDays >= 80);
+      const reason = requested?.reason || (byFreezes ? engagement.flagReasons[0] || 'Department freezes'
+        : heldByFreezes && !engagement.freezeExit ? 'Department freezes lifted below the threshold'
+        : state.status === 'Active' ? 'New participation recorded' : '80 days without recorded participation');
+      patch.incubationStatusSource = requested ? 'manual' : byFreezes ? 'department_freezes' : 'activity';
+      if (byFreezes) patch.statusBeforeFreezeExit = previous;
       patch.incubationStatusChangedAt = now;
       patch.incubationStatusActivityAt = state.lastParticipationAt || state.inactivityBaselineAt;
       patch.incubationStatusReason = reason;

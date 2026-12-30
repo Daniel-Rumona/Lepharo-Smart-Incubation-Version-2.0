@@ -17,6 +17,7 @@ import {
     query,
     where
 } from 'firebase/firestore'
+import { isExitedApplication } from '@/lib/applicationPopulation'
 import { db } from '@/firebase'
 import {
     complianceDocumentKey as keyForDoc,
@@ -80,6 +81,8 @@ async function fetchDocsForProgram(programId?: string) {
     // pull all uploads + agreements for each app
     const all: any[] = []
     for (const a of appsSnap.docs) {
+        // Exited SMEs are kept but their compliance is no longer tracked.
+        if (isExitedApplication(a.data())) continue
         const appId = a.id
 
         const uploadsSnap = await getDocs(

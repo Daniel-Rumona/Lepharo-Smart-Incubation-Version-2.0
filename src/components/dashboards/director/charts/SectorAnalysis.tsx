@@ -12,6 +12,7 @@ import {
     where,
     documentId
 } from 'firebase/firestore'
+import { isCurrentSme } from '@/lib/applicationPopulation'
 import { getAuth } from 'firebase/auth'
 import { db } from '@/firebase'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
@@ -122,7 +123,8 @@ const SectorAnalysis: React.FC = () => {
                         )
                     )
                     setApplications(
-                        appsSnap.docs.map(d => ({ id: d.id, ...(d.data() as any) }))
+                        // The current portfolio: exited SMEs are kept but not shown.
+                        appsSnap.docs.map(d => ({ id: d.id, ...(d.data() as any) })).filter(isCurrentSme)
                     )
                 } catch (e) {
                     console.error(e)

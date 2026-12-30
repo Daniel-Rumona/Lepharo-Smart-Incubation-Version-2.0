@@ -28,6 +28,7 @@ import {
 } from '@/lib/resourceBookings'
 import { ResourceItem } from '@/types/resources'
 import OptionCards from './OptionCards'
+import { isCurrentSme } from '@/lib/applicationPopulation'
 
 const { Text } = Typography
 const { RangePicker } = DatePicker
@@ -106,7 +107,10 @@ const BookingModal: React.FC<Props> = ({
           constraints.push(where('programId', '==', activeProgramId))
         }
         const snap = await getDocs(query(collection(db, 'applications'), ...constraints))
-        const list = snap.docs.map(d => {
+        // Exited SMEs (smePopulationLogic.ts) can't be booked for, but a booking
+        // already made for one still shows who it was for.
+        const keep = editing?.allocatedToApplicationId
+        const list = snap.docs.filter(d => isCurrentSme(d.data()) || d.id === keep).map(d => {
           const a = d.data()
           const name = str(a.businessName || a.beneficiaryName) || 'SME'
           const owner = str(a.ownerName)
@@ -132,7 +136,7 @@ const BookingModal: React.FC<Props> = ({
     return () => {
       cancelled = true
     }
-  }, [open, activeProgramId])
+  }, [open, activeProgramId, editing?.allocatedToApplicationId])
 
   useEffect(() => {
     if (!open) return

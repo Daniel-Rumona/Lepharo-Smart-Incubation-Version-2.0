@@ -162,6 +162,7 @@ import { GlobalEventModal } from '@/components/modals/Events'
 import { appointmentOutcome, APPOINTMENT_OUTCOME_TEXT, APPOINTMENT_OUTCOME_TONE, type AppointmentOutcome } from '@/lib/appointmentOutcome'
 import { useCalendarItems, type CalendarItem } from './useCalendarItems'
 import { CalendarMonthGrid, type MonthGridEntry } from './CalendarMonthGrid'
+import { isCurrentSme } from '@/lib/applicationPopulation'
 
 const COVERAGE_ATTENDANCE_PAGE_SIZE = 5
 
@@ -2994,6 +2995,8 @@ const Appointments: React.FC<AppointmentsProps> = ({ calendarMode = false, canSc
                     applicationsSnap.docs
                         .map(applicationDoc => applicationDoc.data() as any)
                         .filter(application => norm(application?.applicationStatus) === 'accepted')
+                        // Exited SMEs (smePopulationLogic.ts) are not offered for new sessions.
+                        .filter(isCurrentSme)
                         .map(application => String(application?.participantId || '').trim())
                         .filter(Boolean)
                 )

@@ -1,4 +1,5 @@
 import * as logger from "firebase-functions/logger";
+import { isExitedApplication } from "./smePopulationLogic";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { APP_BASE_URL, admin, db, sendStatusChangeNotification } from "./emailShared";
 import { participantComplianceRecords, requirementStates } from "./complianceExpiry";
@@ -218,7 +219,7 @@ export function requirementsOf(opportunity: any): OpportunityRequirements {
   };
 }
 
-/** Accepted SMEs, one per participant; only the opportunity's programme when it has one. */
+/** Accepted SMEs still in the programme (smePopulationLogic.ts), one per participant; only the opportunity's programme when it has one. */
 async function acceptedParticipantIds(programId: string): Promise<string[]> {
   const snapshot = programId
     ? await db.collection("applications").where("programId", "==", programId).get()
@@ -226,7 +227,7 @@ async function acceptedParticipantIds(programId: string): Promise<string[]> {
   const ids = new Set<string>();
   snapshot.docs.forEach((doc) => {
     const data = doc.data() as any;
-    if (lower(data.applicationStatus) === "accepted" && clean(data.participantId)) ids.add(clean(data.participantId));
+    if (lower(data.applicationStatus) === "accepted" && !isExitedApplication(data) && clean(data.participantId)) ids.add(clean(data.participantId));
   });
   return [...ids];
 }

@@ -1,4 +1,5 @@
 import { scheduledJob } from "./cronHeartbeat";
+import { participantExited } from "./smePopulationLogic";
 import * as logger from "firebase-functions/logger";
 import { onDocumentUpdated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { suppressRecordNotifications, syntheticMetadata } from "./syntheticData";
@@ -157,9 +158,21 @@ export const outcomeFollowUpReminderCron = scheduledJob("outcomeFollowUpReminder
       .get();
 
     let reminded = 0;
+    // Exited SMEs (smePopulationLogic.ts) get no more check-backs, and nor do their facilitators.
+    const exitedCache = new Map<string, Promise<boolean>>();
+    const exited = (participantId: string, programId: string) => {
+      const key = `${participantId}|${programId}`;
+      if (!exitedCache.has(key)) {
+        exitedCache.set(key, participantId
+          ? db.collection("participants").doc(participantId).get().then(p => participantExited(p.data(), programId || null)).catch(() => false)
+          : Promise.resolve(false));
+      }
+      return exitedCache.get(key)!;
+    };
     for (const snap of snapshot.docs) {
       const f = snap.data() as any;
       if (suppressRecordNotifications(f, snap.id)) continue;
+      if (await exited(clean(f.participantId), clean(f.programId))) continue;
       const state = {
         status: f.status,
         dueAt: asDate(f.dueAt),

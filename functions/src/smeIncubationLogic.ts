@@ -62,9 +62,19 @@ export function incubationState(application: any, participant: any = {}, lastAct
   const days = baseline === null ? null : Math.max(0, Math.floor((now - baseline) / DAY));
   const changed = activityTime(application.incubationStatusChangedAt);
   const activityAtChange = activityTime(application.incubationStatusActivityAt);
+  // Department freezes (smeEngagementLogic.ts): enough of them hold the SME in
+  // Potential Exit whatever its participation; once lifted below the threshold
+  // it returns to the status it had before.
+  const freezeExit = application.departmentEngagement?.freezeExit === true;
+  const heldByFreezes = previous === 'Potential Exit' && application.incubationStatusSource === 'department_freezes';
   let status = previous;
   if (previous !== 'Exited') {
     if (days !== null && days >= POTENTIAL_EXIT_DAYS) status = 'Potential Exit';
+    else if (freezeExit) status = 'Potential Exit';
+    else if (heldByFreezes) {
+      const before = normalizeSmeStatus(application.statusBeforeFreezeExit);
+      status = before === 'Potential Exit' || before === 'Exited' ? 'Active' : before;
+    }
     else if (latest !== null && changed !== null && latest > (activityAtChange ?? changed)) status = 'Active';
   }
   return {

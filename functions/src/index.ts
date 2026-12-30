@@ -89,6 +89,8 @@ export * from './trainingProgress';
 export * from './trainingCertificates';
 
 export { setSmeIncubationStatus, onSmeAssignmentActivity, onSmeAppointmentActivity, smeIncubationStatusCron } from './smeIncubationStatus';
+export { freezeSmeServices, liftSmeServiceFreeze, saveSmeEngagementSettings } from './smeServiceFreeze';
+export { startSmeExit, sendSmeExitMessage, recordSmeExitUpload, signSmeExit, cancelSmeExit, getSmeExitPdf, onExitQuestionnaireAnswered } from './smeExit';
 export { listAgreementWitnessStaff, requestAgreementWitness, getAgreementWitnessRequest, signAgreementAsWitness } from "./agreementWitness";
 export { requestComplianceDocumentAccess, decideComplianceDocumentAccess, flagComplianceDocument, resolveComplianceFlag, logComplianceDocumentAccess, addDepartmentComplianceDocument, updateDepartmentComplianceDocument, removeDepartmentComplianceDocument, openComplianceFile, revokeComplianceFileLinks, complianceFileLinksStatus, complianceFileLinksCron } from "./complianceAccess";
 export { onUserSessionLastSeen } from "./lastSeen";

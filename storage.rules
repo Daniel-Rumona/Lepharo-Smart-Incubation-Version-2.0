@@ -75,6 +75,21 @@ service firebase.storage {
       allow delete: if false;
     }
 
+    // Exit case files (functions/src/smeExit.ts): the signed LEP QMS 112 F and
+    // the proof attached to a 160 F declaration. Staff only; never replaced.
+    match /smeExits/{caseId}/{fileName} {
+      function isExitStaff() {
+        let profile = firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+        return profile.get('role', '') != '' && profile.get('participantId', '') == '' &&
+          !(profile.get('role', '') in ['incubatee', 'applicant', 'participant', 'funder', 'government', 'investor', 'guest', 'learner', 'training_sme']) &&
+          !(profile.get('status', '').lower() in ['inactive', 'disabled', 'deleted']);
+      }
+      allow read: if request.auth != null && isExitStaff();
+      allow create: if request.auth != null && isExitStaff() && resource == null
+        && request.resource.size <= 15 * 1024 * 1024;
+      allow update, delete: if false;
+    }
+
     match /intervention-evidence/{programId}/{participantId}/{assignmentId}/{fileName} {
       allow read: if request.auth != null;
       allow create: if request.auth != null

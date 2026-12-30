@@ -82,6 +82,7 @@ import { buildComplianceModel } from "./complianceModel";
 import { loadComplianceSource, type ComplianceSource } from "./complianceData";
 import EngagementSnapshot from "./EngagementSnapshot";
 import { buildEngagementModel } from "./engagementModel";
+import { incubatingDuring } from "@/lib/applicationPopulation";
 
 dayjs.extend(isBetween);
 
@@ -623,7 +624,8 @@ const ProjectAdminReports: React.FC = () => {
         // intentionally not inferred from assignment rows, which can be incomplete.
         apps
             .filter(
-                (app) => normalize(app.applicationStatus) === "accepted"
+                // SMEs that exited before the period began have no work outstanding in it.
+                (app) => normalize(app.applicationStatus) === "accepted" && incubatingDuring(app, dateRange[0]?.toDate())
             )
             .forEach((app) => {
                 const required = Array.isArray(app.interventions?.required)
@@ -655,6 +657,7 @@ const ProjectAdminReports: React.FC = () => {
         );
     }, [
         apps,
+        dateRange,
         inRange,
         interventionDepartmentOptions,
         matchesDepartment,
@@ -666,8 +669,9 @@ const ProjectAdminReports: React.FC = () => {
     const [complianceSource, setComplianceSource] = useState<ComplianceSource | null>(null);
     const [complianceLoading, setComplianceLoading] = useState(false);
     const acceptedApps = useMemo(
-        () => apps.filter((a) => normalize(a.applicationStatus) === "accepted"),
-        [apps]
+        // Compliance for the period: an SME that exited before it began is left out.
+        () => apps.filter((a) => normalize(a.applicationStatus) === "accepted" && incubatingDuring(a, dateRange[0]?.toDate())),
+        [apps, dateRange]
     );
     const complianceLoadedFor = useRef<unknown>(null);
     useEffect(() => {

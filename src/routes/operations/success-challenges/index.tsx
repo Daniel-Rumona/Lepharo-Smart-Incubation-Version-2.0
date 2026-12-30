@@ -39,16 +39,13 @@ import {
     CheckCircleOutlined,
     ArrowLeftOutlined,
     ArrowRightOutlined,
-    ClearOutlined,
     CloseOutlined,
     ExclamationCircleOutlined,
-    LockOutlined,
-    SyncOutlined,
     EyeOutlined,
     FilePdfOutlined,
     PictureOutlined,
     PlusOutlined,
-    ProfileOutlined,
+    RightOutlined,
     TeamOutlined,
     RobotOutlined,
     SearchOutlined,
@@ -83,8 +80,9 @@ import ChallengeFormModal from './ChallengeFormModal'
 import StoryReaderModal from './StoryReaderModal'
 import ChallengeSummaryModal from './ChallengeSummaryModal'
 import './story-reader.css'
-import { DashboardFilterBar, MotionCard } from '@/components/dashboards/metrics/Header'
+import { MotionCard } from '@/components/dashboards/metrics/Header'
 import { MetricTile } from '@/components/dashboards/metrics/MetricTile'
+import { useIsMobile } from '@/hooks/useIsMobile'
 const { Paragraph } = Typography
 const { TextArea } = Input
 
@@ -487,6 +485,7 @@ const SuccessChallengesPage: React.FC = () => {
     const [searchParams, setSearchParams] = useSearchParams()
     const deepLinkHandled = useRef(false)
     const [segment, setSegment] = useState<PageSegment>('stories')
+    const isMobile = useIsMobile()
     const [storySearchText, setStorySearchText] = useState('')
     const [challengeSearchText, setChallengeSearchText] = useState('')
     const [storyKindFilter, setStoryKindFilter] = useState<'all' | 'SMME' | 'Event'>('all')
@@ -500,6 +499,8 @@ const SuccessChallengesPage: React.FC = () => {
     const [sendingFollowUp, setSendingFollowUp] = useState(false)
     const [storyDepartmentLabel, setStoryDepartmentLabel] = useState('My department')
     const [statusFilter, setStatusFilter] = useState<ChallengeStatus | 'all'>('all')
+    // Phones show challenges a page at a time with "Show more" (renderMobileChallenges).
+    const [mobileChallengeCount, setMobileChallengeCount] = useState(10)
     const [challengeTypeFilter, setChallengeTypeFilter] = useState<ChallengeType | 'all'>('all')
 
     useEffect(() => {
@@ -1196,6 +1197,157 @@ const SuccessChallengesPage: React.FC = () => {
         }
     }
 
+    const renderDueDate = (record: Challenge, inline = false) => {
+        const value: any = record.dueDate
+        if (!value?.toDate?.()) return '-'
+        const due = dayjs(value.toDate())
+        const open = !isClosedStatus(record.status)
+        return (
+            <Space direction={inline ? 'horizontal' : 'vertical'} size={inline ? 6 : 2} wrap>
+                <span>{due.format('YYYY-MM-DD')}</span>
+                {open && due.isBefore(dayjs(), 'day') && <Tag color='red'>Overdue</Tag>}
+                {open && due.isSame(dayjs(), 'day') && <Tag color='orange'>Due today</Tag>}
+            </Space>
+        )
+    }
+    const renderStatus = (value?: ChallengeStatus | string) =>
+        <Tag color={isClosedStatus(value) ? 'green' : value === 'In Progress' ? 'blue' : 'gold'}>{value || 'Open'}</Tag>
+    const renderChallengeActions = (record: Challenge) => (
+        <Space size={6} wrap>
+            <Button size='small' icon={<EyeOutlined />} onClick={() => setViewChallenge(record)}>View</Button>
+            {!isClosedStatus(record.status) && (ownsChallenge(record) ? (
+                <Button size='small' icon={<CheckCircleOutlined />} onClick={() => setCheckInChallenge(record)}>Check in</Button>
+            ) : followsUpOn(record) && (
+                <Tooltip title={record.lastFollowUpAt ? `Last followed up ${formatDateTime(record.lastFollowUpAt)}` : 'Ask the department whether this has been mitigated'}>
+                    <Button
+                        size='small'
+                        danger={isOverdue(record)}
+                        icon={<BellOutlined />}
+                        onClick={() => { setFollowUpNote(''); setFollowUpChallenge(record) }}
+                    >
+                        Follow up
+                    </Button>
+                </Tooltip>
+            ))}
+            {ownsChallenge(record) && <Button size='small' onClick={() => openChallengeModal(record)}>Update</Button>}
+        </Space>
+    )
+
+    const STATUS_COLORS: Record<string, string> = { Open: '#fa8c16', 'In Progress': '#1677ff', Resolved: '#52c41a', Closed: '#8c8c8c' }
+    const statusColor = (status?: string) => STATUS_COLORS[clean(status) || 'Open'] || STATUS_COLORS.Open
+    const smeSummary = (names?: string[]) =>
+        !names?.length ? '' : names.length === 1 ? names[0] : `${names[0]} +${names.length - 1}`
+
+    /** Due date as a short phrase, flagged when it has passed or is today. */
+    const dueBadge = (record: Challenge) => {
+        const value: any = record.dueDate
+        if (!value?.toDate?.()) return null
+        const due = dayjs(value.toDate())
+        const open = !isClosedStatus(record.status)
+        if (open && due.isBefore(dayjs(), 'day')) return <span className='challenge-due is-overdue'><CalendarOutlined /> Overdue · {due.format('D MMM')}</span>
+        if (open && due.isSame(dayjs(), 'day')) return <span className='challenge-due is-today'><CalendarOutlined /> Due today</span>
+        return <span className='challenge-due'><CalendarOutlined /> Due {due.format('D MMM YYYY')}</span>
+    }
+
+    /**
+     * The filter chips both segments use on phones, in place of the metric
+     * tiles: one chip per option with its count; tapping one filters the list.
+     */
+    const renderFilterChips = <K extends string>(
+        label: string,
+        items: Array<{ key: K; label: string; count: number; dot?: string }>,
+        active: K,
+        onSelect: (key: K) => void
+    ) => (
+        <div className='challenge-chips' role='group' aria-label={label} style={{ fontFamily: token.fontFamily }}>
+            {items.map(chip => (
+                <button
+                    key={chip.key}
+                    type='button'
+                    className={`challenge-chip${active === chip.key ? ' is-active' : ''}`}
+                    aria-pressed={active === chip.key}
+                    style={chip.dot ? { ['--chip-dot' as any]: chip.dot } : undefined}
+                    onClick={() => onSelect(chip.key)}
+                >
+                    {chip.dot && <span className='challenge-chip-dot' aria-hidden='true' />}
+                    {chip.label}
+                    <span className='challenge-chip-count'>{chip.count}</span>
+                </button>
+            ))}
+        </div>
+    )
+
+    /**
+     * Challenges on phones: status chips that filter, then one tappable card per
+     * challenge (tap opens it; Check in / Follow up / Update sit on the card).
+     */
+    const renderMobileChallenges = () => {
+        if (loading) return <Space direction='vertical' size={12} style={{ width: '100%' }}>{[0, 1, 2].map(i => <Skeleton key={i} active paragraph={{ rows: 2 }} />)}</Space>
+        const chips: Array<{ key: ChallengeStatus | 'all'; label: string; count: number; dot?: string }> = [
+            { key: 'all', label: 'All', count: totalChallenges },
+            ...(['Open', 'In Progress', 'Resolved', 'Closed'] as ChallengeStatus[])
+                .map(status => ({ key: status, label: status, count: statusCount(status), dot: statusColor(status) }))
+                .filter(chip => chip.count > 0 || chip.key === statusFilter)
+        ]
+        const visible = filteredChallenges.slice(0, mobileChallengeCount)
+        return (
+            <div className='challenge-mobile' style={{ fontFamily: token.fontFamily }}>
+                {totalChallenges > 0 && renderFilterChips('Filter by status', chips, statusFilter, key => { setStatusFilter(key); setMobileChallengeCount(10) })}
+                {visible.length === 0 ? (
+                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={totalChallenges ? 'No challenges match these filters' : 'No challenges recorded yet'} />
+                ) : (
+                    <div className='challenge-cards'>
+                        {visible.map(record => {
+                            const followUp = !isClosedStatus(record.status) && !ownsChallenge(record) && followsUpOn(record)
+                            const checkIn = !isClosedStatus(record.status) && ownsChallenge(record)
+                            const sme = smeSummary(record.smeNames)
+                            const steps = record.mitigationSteps?.length || 0
+                            const meta = [showDepartmentColumn ? record.departmentName : '', record.challengeType && record.challengeType !== 'General' && record.challengeType !== 'Unresponsive SMEs' ? record.challengeType : '']
+                                .map(clean).filter(Boolean)
+                            return (
+                                <article
+                                    key={record.id}
+                                    className={`challenge-mcard${isOverdue(record) ? ' is-overdue' : ''}`}
+                                    style={{ ['--status-color' as any]: statusColor(record.status) }}
+                                    role='button'
+                                    tabIndex={0}
+                                    aria-label={`${record.title}, ${record.status || 'Open'}. Open details`}
+                                    onClick={() => setViewChallenge(record)}
+                                    onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setViewChallenge(record) } }}
+                                >
+                                    <div className='challenge-mcard-head'>
+                                        <h3 className='challenge-mcard-title'>{record.title}</h3>
+                                        <span className='challenge-mcard-status'>{record.status || 'Open'}</span>
+                                    </div>
+                                    {meta.length > 0 && <div className='challenge-mcard-meta'>{meta.join(' · ')}</div>}
+                                    <div className='challenge-mcard-facts'>
+                                        {dueBadge(record)}
+                                        {record.challengeType === 'Unresponsive SMEs' && <span className='challenge-fact is-warn'>Unresponsive SMEs</span>}
+                                        {sme && <span className='challenge-fact' title={record.smeNames?.join(', ')}><TeamOutlined /> {sme}</span>}
+                                        {steps > 0 && <span className='challenge-fact'><CheckCircleOutlined /> {steps} mitigation {steps === 1 ? 'step' : 'steps'}</span>}
+                                    </div>
+                                    {(checkIn || followUp || ownsChallenge(record)) && (
+                                        <div className='challenge-mcard-actions' onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+                                            {checkIn && <Button size='small' type='primary' ghost icon={<CheckCircleOutlined />} onClick={() => setCheckInChallenge(record)}>Check in</Button>}
+                                            {followUp && <Button size='small' danger={isOverdue(record)} icon={<BellOutlined />} onClick={() => { setFollowUpNote(''); setFollowUpChallenge(record) }}>Follow up</Button>}
+                                            {ownsChallenge(record) && <Button size='small' onClick={() => openChallengeModal(record)}>Update</Button>}
+                                        </div>
+                                    )}
+                                    <RightOutlined className='challenge-mcard-chevron' aria-hidden='true' />
+                                </article>
+                            )
+                        })}
+                    </div>
+                )}
+                {filteredChallenges.length > visible.length && (
+                    <Button block style={{ marginTop: 12 }} onClick={() => setMobileChallengeCount(count => count + 10)}>
+                        Show more ({filteredChallenges.length - visible.length} left)
+                    </Button>
+                )}
+            </div>
+        )
+    }
+
     const challengeColumns: ColumnsType<Challenge> = [
         {
             title: 'Challenge',
@@ -1228,46 +1380,16 @@ const SuccessChallengesPage: React.FC = () => {
         {
             title: 'Due Date',
             dataIndex: 'dueDate',
-            render: (value: any, record) => {
-                if (!value?.toDate?.()) return '-'
-                const due = dayjs(value.toDate())
-                const open = !isClosedStatus(record.status)
-                return (
-                    <Space direction='vertical' size={2}>
-                        <span>{due.format('YYYY-MM-DD')}</span>
-                        {open && due.isBefore(dayjs(), 'day') && <Tag color='red'>Overdue</Tag>}
-                        {open && due.isSame(dayjs(), 'day') && <Tag color='orange'>Due today</Tag>}
-                    </Space>
-                )
-            }
+            render: (_: any, record) => renderDueDate(record)
         },
         {
             title: 'Status',
             dataIndex: 'status',
-            render: (value: ChallengeStatus) => <Tag color={isClosedStatus(value) ? 'green' : value === 'In Progress' ? 'blue' : 'gold'}>{value || 'Open'}</Tag>
+            render: (value: ChallengeStatus) => renderStatus(value)
         },
         {
             title: 'Action',
-            render: (_, record) => (
-                <Space size={6}>
-                    <Button size='small' icon={<EyeOutlined />} onClick={() => setViewChallenge(record)}>View</Button>
-                    {!isClosedStatus(record.status) && (ownsChallenge(record) ? (
-                        <Button size='small' icon={<CheckCircleOutlined />} onClick={() => setCheckInChallenge(record)}>Check in</Button>
-                    ) : followsUpOn(record) && (
-                        <Tooltip title={record.lastFollowUpAt ? `Last followed up ${formatDateTime(record.lastFollowUpAt)}` : 'Ask the department whether this has been mitigated'}>
-                            <Button
-                                size='small'
-                                danger={isOverdue(record)}
-                                icon={<BellOutlined />}
-                                onClick={() => { setFollowUpNote(''); setFollowUpChallenge(record) }}
-                            >
-                                Follow up
-                            </Button>
-                        </Tooltip>
-                    ))}
-                    {ownsChallenge(record) && <Button size='small' onClick={() => openChallengeModal(record)}>Update</Button>}
-                </Space>
-            )
+            render: (_, record) => renderChallengeActions(record)
         }
     ]
 
@@ -1313,11 +1435,6 @@ const SuccessChallengesPage: React.FC = () => {
         setStorySourceFilter('all')
     }
 
-    const resetChallengeFilters = () => {
-        setChallengeSearchText('')
-        setStatusFilter('all')
-        setChallengeTypeFilter('all')
-    }
 
 
 
@@ -1399,78 +1516,79 @@ const SuccessChallengesPage: React.FC = () => {
     }
 
     return (
-        <div className='success-challenges-page' style={{ padding: 24, minHeight: '100vh' }}>
+        <div className='success-challenges-page' style={{ padding: isMobile ? '16px 12px' : 24, minHeight: '100vh' }}>
             <Helmet>
                 <title>Success Stories & Challenges</title>
             </Helmet>
 
             <Space direction='vertical' size={16} style={{ width: '100%' }}>
-                <Row gutter={[16, 16]} style={{ marginBottom: 0 }}>
+                {/* Desktop: two headline tiles per segment. Phones use filter
+                    chips on both segments instead (renderFilterChips). */}
+                {!isMobile && <Row gutter={[12, 12]} style={{ marginBottom: 0 }}>
                     {(segment === 'stories' ? [
-                        { icon: <TrophyOutlined />, tone: 'accent' as const, title: 'Published Stories', value: stories.length, active: storyKindFilter === 'all' && storySourceFilter === 'all', onClick: () => { setStoryKindFilter('all'); setStorySourceFilter('all') } },
-                        { icon: <BankOutlined />, tone: 'info' as const, title: 'SMME Stories', value: stories.filter(item => (item.storyKind || 'SMME') === 'SMME').length, active: storyKindFilter === 'SMME', onClick: () => setStoryKindFilter(storyKindFilter === 'SMME' ? 'all' : 'SMME') },
-                        { icon: <CalendarOutlined />, tone: 'info' as const, title: 'Event Stories', value: stories.filter(item => item.storyKind === 'Event').length, active: storyKindFilter === 'Event', onClick: () => setStoryKindFilter(storyKindFilter === 'Event' ? 'all' : 'Event') }
+                        { icon: <BankOutlined />, tone: 'info' as const, title: 'SMME Stories', mobileTitle: 'SMME', value: stories.filter(item => (item.storyKind || 'SMME') === 'SMME').length, active: storyKindFilter === 'SMME', onClick: () => setStoryKindFilter(storyKindFilter === 'SMME' ? 'all' : 'SMME') },
+                        { icon: <CalendarOutlined />, tone: 'accent' as const, title: 'Event Stories', mobileTitle: 'Events', value: stories.filter(item => item.storyKind === 'Event').length, active: storyKindFilter === 'Event', onClick: () => setStoryKindFilter(storyKindFilter === 'Event' ? 'all' : 'Event') }
                     ] : [
-                        { icon: <ProfileOutlined />, tone: 'accent' as const, title: 'Total Challenges', value: challenges.length, active: statusFilter === 'all', onClick: () => setStatusFilter('all') },
-                        { icon: <ExclamationCircleOutlined />, tone: 'warning' as const, title: 'Open', value: statusCount('Open'), active: statusFilter === 'Open', onClick: () => setStatusFilter(statusFilter === 'Open' ? 'all' : 'Open') },
-                        { icon: <SyncOutlined />, tone: 'info' as const, title: 'In Progress', value: statusCount('In Progress'), active: statusFilter === 'In Progress', onClick: () => setStatusFilter(statusFilter === 'In Progress' ? 'all' : 'In Progress') },
-                        { icon: <CheckCircleOutlined />, tone: 'success' as const, title: 'Resolved', value: statusCount('Resolved'), active: statusFilter === 'Resolved', onClick: () => setStatusFilter(statusFilter === 'Resolved' ? 'all' : 'Resolved') },
-                        { icon: <LockOutlined />, tone: 'neutral' as const, title: 'Closed', value: statusCount('Closed'), active: statusFilter === 'Closed', onClick: () => setStatusFilter(statusFilter === 'Closed' ? 'all' : 'Closed') }
+                        { icon: <ExclamationCircleOutlined />, tone: 'warning' as const, title: 'Open Challenges', mobileTitle: 'Open', value: statusCount('Open'), active: statusFilter === 'Open', onClick: () => setStatusFilter(statusFilter === 'Open' ? 'all' : 'Open') },
+                        { icon: <CheckCircleOutlined />, tone: 'success' as const, title: 'Resolved Challenges', mobileTitle: 'Resolved', value: statusCount('Resolved'), active: statusFilter === 'Resolved', onClick: () => setStatusFilter(statusFilter === 'Resolved' ? 'all' : 'Resolved') }
                     ]).map(metric => (
-                        <Col xs={24} sm={12} xl={segment === 'stories' ? 8 : undefined} className={segment === 'stories' ? undefined : 'metric-col-5'} key={metric.title}>
-                            <MetricTile loading={loading} icon={metric.icon} tone={metric.tone} title={metric.title} value={metric.value} onClick={metric.onClick} wrapperStyle={metric.active ? { border: '1px solid var(--app-accent, #1677ff)', boxShadow: '0 4px 14px rgba(22,119,255,0.15)' } : undefined} />
+                        <Col xs={12} key={metric.title}>
+                            <MetricTile loading={loading} compact={isMobile} icon={metric.icon} tone={metric.tone} title={metric.title} mobileTitle={metric.mobileTitle} value={metric.value} onClick={metric.onClick} wrapperStyle={metric.active ? { border: '1px solid var(--app-accent, #1677ff)', boxShadow: '0 4px 14px rgba(22,119,255,0.15)' } : undefined} />
                         </Col>
                     ))}
-                </Row>
+                </Row>}
 
-                {/* The surrounding Space already spaces the sections. */}
-                <DashboardFilterBar marginBottom={0}>
-                    <Segmented<PageSegment>
-                        block
-                        value={segment}
-                        onChange={value => setSegment(value as PageSegment)}
-                        options={[
-                            { label: 'Success Stories', value: 'stories', icon: <TrophyOutlined /> },
-                            { label: 'Challenges', value: 'challenges', icon: <WarningOutlined /> }
-                        ]}
-                    />
-                </DashboardFilterBar>
+                <Segmented<PageSegment>
+                    block
+                    value={segment}
+                    onChange={value => setSegment(value as PageSegment)}
+                    options={[
+                        { label: 'Success Stories', value: 'stories', icon: <TrophyOutlined /> },
+                        { label: 'Challenges', value: 'challenges', icon: <WarningOutlined /> }
+                    ]}
+                />
+
+                {/* Toolbar sits on the page itself, not in a card. */}
+                {segment === 'stories' ? (
+                    <div className='success-page-toolbar'>
+                        <Input aria-label='Search success stories' allowClear prefix={<SearchOutlined />} placeholder='Search stories...' value={storySearchText} onChange={event => setStorySearchText(event.target.value)} />
+                        <Select aria-label='Story source' value={storySourceFilter} onChange={setStorySourceFilter} options={[{ value: 'all', label: 'All sources' }, { value: 'SME', label: 'SME submitted' }, { value: 'Department', label: 'Department submitted' }]} />
+                        <Button type='primary' icon={<PlusOutlined />} disabled={loading} onClick={openStoryModal}>{isMobile ? 'Add story' : 'Add Story or Event'}</Button>
+                    </div>
+                ) : (
+                    <div className='success-page-toolbar'>
+                        <Input aria-label='Search challenges' allowClear prefix={<SearchOutlined />} placeholder='Search challenges...' value={challengeSearchText} onChange={event => setChallengeSearchText(event.target.value)} />
+                        <Select aria-label='Nature of challenge' value={challengeTypeFilter} onChange={setChallengeTypeFilter} popupMatchSelectWidth={false} options={[{ value: 'all', label: isMobile ? 'All natures' : 'All natures of challenge' }, ...challengeTypes.map(type => ({ value: type, label: type }))]} />
+                        <Button type='primary' icon={<PlusOutlined />} onClick={() => openChallengeModal()}>Add Challenge</Button>
+                    </div>
+                )}
 
                 <div>
+                    {segment === 'stories' && isMobile && !loading && stories.length > 0 && renderFilterChips<'all' | 'SMME' | 'Event'>('Filter by story type', [
+                        { key: 'all', label: 'All', count: stories.length },
+                        { key: 'SMME', label: 'SMME', count: stories.filter(item => (item.storyKind || 'SMME') === 'SMME').length },
+                        { key: 'Event', label: 'Events', count: stories.filter(item => item.storyKind === 'Event').length }
+                    ], storyKindFilter, setStoryKindFilter)}
                     {segment === 'stories' ? (
-                        <MotionCard
-                            filterBar={
-                                <div className='success-page-filters story-library-filters'>
-                                    <Input aria-label='Search success stories' allowClear prefix={<SearchOutlined />} placeholder='Search stories...' value={storySearchText} onChange={event => setStorySearchText(event.target.value)} />
-                                    <Select aria-label='Story source' value={storySourceFilter} onChange={setStorySourceFilter} options={[{ value: 'all', label: 'All sources' }, { value: 'SME', label: 'SME submitted' }, { value: 'Department', label: 'Department submitted' }]} />
-                                    <Button block icon={<ClearOutlined />} onClick={resetStoryFilters}>Reset</Button>
-                                    <Button block type='primary' icon={<PlusOutlined />} disabled={loading} onClick={openStoryModal}>Add Story or Event</Button>
-                                </div>
-                            }
-                            filterBarProps={{ className: 'success-page-filter-container' }}
-                            loading={loading}
-                            skeleton={
-                                <Row gutter={[16, 16]}>
-                                    {[0, 1, 2].map(index => (
-                                        <Col xs={24} md={12} xl={8} key={index}>
-                                            <Card style={{ borderRadius: 14 }} styles={{ body: { padding: 16 } }}>
-                                                <Skeleton.Node active style={{ width: '100%', height: 160 }}><span /></Skeleton.Node>
-                                                <Skeleton active title paragraph={{ rows: 3 }} style={{ marginTop: 16 }} />
-                                            </Card>
-                                        </Col>
-                                    ))}
-                                </Row>
-                            }
-                        >
-                            {filteredStories.length ? (
-                                <Row gutter={[16, 16]}>{filteredStories.map(record => <Col xs={24} md={12} xl={8} key={record.id}>{renderStoryCard(record)}</Col>)}</Row>
-                            ) : (
-                                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description='No success stories match these filters'>
-                                    <Button type='primary' icon={<PlusOutlined />} disabled={loading} onClick={() => { resetStoryFilters(); openStoryModal() }}>Create the first story or event</Button>
-                                </Empty>
-                            )}
-                        </MotionCard>
-                    ) : (
+                        loading ? (
+                            <Row gutter={[16, 16]}>
+                                {[0, 1, 2].map(index => (
+                                    <Col xs={24} md={12} xl={8} key={index}>
+                                        <Card style={{ borderRadius: 14 }} styles={{ body: { padding: 16 } }}>
+                                            <Skeleton.Node active style={{ width: '100%', height: 160 }}><span /></Skeleton.Node>
+                                            <Skeleton active title paragraph={{ rows: 3 }} style={{ marginTop: 16 }} />
+                                        </Card>
+                                    </Col>
+                                ))}
+                            </Row>
+                        ) : filteredStories.length ? (
+                            <Row gutter={[16, 16]}>{filteredStories.map(record => <Col xs={24} md={12} xl={8} key={record.id}>{renderStoryCard(record)}</Col>)}</Row>
+                        ) : (
+                            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description='No success stories match these filters'>
+                                <Button type='primary' icon={<PlusOutlined />} onClick={() => { resetStoryFilters(); openStoryModal() }}>Create the first story or event</Button>
+                            </Empty>
+                        )
+                    ) : isMobile ? renderMobileChallenges() : (
                         <Row gutter={[16, 16]}>
                             {(loading || totalChallenges > 0) && (
                                 <Col xs={24} lg={7} xl={5}>
@@ -1493,15 +1611,6 @@ const SuccessChallengesPage: React.FC = () => {
                                     skeleton='table'
                                     skeletonRows={6}
                                     skeletonColumns={showDepartmentColumn ? 7 : 6}
-                                    filterBarProps={{ className: 'success-page-filter-container' }}
-                                    filterBar={
-                                        <div className='success-page-filters challenge-library-filters'>
-                                            <Input aria-label='Search challenges' allowClear prefix={<SearchOutlined />} placeholder='Search challenges...' value={challengeSearchText} onChange={event => setChallengeSearchText(event.target.value)} />
-                                            <Select aria-label='Nature of challenge' value={challengeTypeFilter} onChange={setChallengeTypeFilter} options={[{ value: 'all', label: 'All natures of challenge' }, ...challengeTypes.map(type => ({ value: type, label: type }))]} />
-                                            <Button block icon={<ClearOutlined />} onClick={resetChallengeFilters}>Reset</Button>
-                                            <Button block type='primary' icon={<PlusOutlined />} onClick={() => openChallengeModal()}>Add Challenge</Button>
-                                        </div>
-                                    }
                                 >
                                     <Table
                                         rowKey='id'

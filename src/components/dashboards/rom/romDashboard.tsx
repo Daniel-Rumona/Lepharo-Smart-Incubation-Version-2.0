@@ -1,4 +1,4 @@
-import { applicationProgramId, isAcceptedApplication } from "@/lib/applicationPopulation";
+import { applicationProgramId, isCurrentIncubatee } from "@/lib/applicationPopulation";
 import { isQuantilytixDomain } from "@/utils/quantilytixAccess";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -858,8 +858,9 @@ const ROMDashboard: React.FC = () => {
   }, [activeProgramId, isAllPrograms]);
 
   const acceptedApplications = useMemo(
+    // Exited SMEs are kept but not counted (smePopulationLogic.ts).
     () => applications.filter(app =>
-      isAcceptedApplication(app) &&
+      isCurrentIncubatee(app) &&
       (!isQuantilytixDomain(app.email) || isQuantilytixDomain(user?.email))
     ),
     [applications, user?.email]
@@ -1353,9 +1354,9 @@ const ROMDashboard: React.FC = () => {
           <MetricTile
             icon={<TeamOutlined style={{ fontSize: 18 }} />}
             tone='info'
-            title="Accepted SMEs"
+            title="Current SMEs"
             value={totalParticipants}
-            subtitle="Matches Applications and SME Overview"
+            subtitle="Accepted, not exited · matches SME Overview"
             loading={ownMetricsLoading}
           />
         </Col>

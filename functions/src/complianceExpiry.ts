@@ -1,4 +1,5 @@
 import { scheduledJob } from "./cronHeartbeat";
+import { isExitedApplication } from "./smePopulationLogic";
 import * as crypto from "crypto";
 import * as logger from "firebase-functions/logger";
 import { suppressRecordNotifications } from "./syntheticData";
@@ -558,6 +559,8 @@ export const complianceExpiryReminderCron = scheduledJob("complianceExpiryRemind
 
     for (const applicationSnapshot of applicationsSnapshot.docs) {
       const application = applicationSnapshot.data() as any;
+      // Exited SMEs (smePopulationLogic.ts) get no more expiry reminders.
+      if (isExitedApplication(application)) continue;
       if (suppressRecordNotifications(application, applicationSnapshot.id)) continue;
       // Embedded documents come from where the app reads them: the
       // participant's array when it has entries, else the application's.

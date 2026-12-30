@@ -44,6 +44,7 @@ import {
 } from '@/services/programmeSummaryService'
 import { PROGRAMME_SUMMARIES_COLLECTION } from '@twin/programmeSummary'
 import { readDoc, readDocs, type ReadSource } from '@/lib/cachedThenFresh'
+import { isCurrentSme } from '@/lib/applicationPopulation'
 import { MotionCard } from '@/components/dashboards/metrics/Header'
 import { MetricTile } from '@/components/dashboards/metrics/MetricTile'
 const { Text, Title } = Typography
@@ -293,7 +294,8 @@ const loadDirectorData = async (source: ReadSource): Promise<DirectorDashboardDa
         ...programDoc.data()
     }))
 
-    const nextIncubatees = participantSnap.docs.map(participantDoc => {
+    // Current SMEs only: exited SMEs are kept but not counted.
+    const nextIncubatees = participantSnap.docs.filter(participantDoc => isCurrentSme(participantDoc.data())).map(participantDoc => {
         const data = participantDoc.data() as any
         const documents = Array.isArray(data.complianceDocuments)
             ? data.complianceDocuments

@@ -8,6 +8,7 @@ import {
     type QueryConstraint
 } from 'firebase/firestore'
 import { db } from '@/firebase'
+import { exitedBetween } from '@/lib/applicationPopulation'
 import { departmentNameOf, loadDepartmentRoles } from '@/services/departmentRoles'
 import { getCanonicalInterventionStatus } from '@/routes/operations/reports/monitoring/interventionStatus'
 import { resolveInquiryAudience, resolveInquiryChannel } from '@/utils/inquirySource'
@@ -45,6 +46,8 @@ export type ProjectAdminStory = {
         months: { label: string; submitted: number; accepted: number }[]
         submittedInPeriod: number
         acceptedInPeriod: number
+        /** SMEs that exited (smeExit.ts) in the period; they stay in the to-date total. */
+        exitedInPeriod: number
     }
     demographics?: {
         total: number
@@ -209,7 +212,8 @@ export async function buildProjectAdminStory({ programId, branchId, range }: Sto
                 accepted: acceptedBy.get(month.format('YYYY-MM')) || 0
             })),
             submittedInPeriod: appRows.filter(app => inRange(toDate(app.submittedAt ?? app.createdAt), range)).length,
-            acceptedInPeriod: accepted.filter(app => inRange(toDate(app.acceptedAt ?? app.decision?.decidedAt ?? app.submittedAt), range)).length
+            acceptedInPeriod: accepted.filter(app => inRange(toDate(app.acceptedAt ?? app.decision?.decidedAt ?? app.submittedAt), range)).length,
+            exitedInPeriod: accepted.filter(app => exitedBetween(app, range[0].startOf('day').toDate(), range[1].endOf('day').toDate())).length
         }
         story.sections.push('smes')
 
