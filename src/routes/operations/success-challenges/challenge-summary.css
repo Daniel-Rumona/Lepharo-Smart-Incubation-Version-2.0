@@ -162,3 +162,11 @@
         height: 44px;
     }
 }
+
+/* Dark mode: tinted, not pastel. */
+[data-theme='dark'] .challenge-sheet-pill.tone-warning { color: #ffc069; background: rgba(250, 140, 22, 0.16); }
+[data-theme='dark'] .challenge-sheet-pill.tone-info { color: #69b1ff; background: rgba(22, 119, 255, 0.18); }
+[data-theme='dark'] .challenge-sheet-pill.tone-success { color: #95de64; background: rgba(82, 196, 26, 0.16); }
+[data-theme='dark'] .challenge-sheet-pill.tone-neutral { color: rgba(255, 255, 255, 0.75); background: rgba(255, 255, 255, 0.08); }
+[data-theme='dark'] .challenge-sheet-due.is-overdue { color: #ff7875; background: rgba(255, 77, 79, 0.14); }
+[data-theme='dark'] .challenge-sheet-due.is-today { color: #ffc069; background: rgba(250, 140, 22, 0.14); }

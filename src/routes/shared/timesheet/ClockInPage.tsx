@@ -41,7 +41,7 @@ import { useFullIdentity } from '@/hooks/useFullIdentity'
 import { useBranchOperatingHours } from '@/hooks/useBranchOperatingHours'
 import { BranchDayHours, LEGACY_SHIFT, getDayHours, plannedMinutes, lateMinutes, overtimeMinutes } from '@/utils/branchOperatingHours'
 import EmployeeAttendanceAnalytics from '@/components/attendance/EmployeeAttendanceAnalytics'
-import { DashboardHeaderCard, MotionCard } from '@/components/dashboards/metrics/Header'
+import { MotionCard } from '@/components/dashboards/metrics/Header'
 import { MetricTile } from '@/components/dashboards/metrics/MetricTile'
 import {
     CenterLocation,
@@ -1215,55 +1215,31 @@ const ClockinPage = () => {
     return (
         <div className='timesheet-page' style={{ padding: isMobile ? '12px 12px 16px' : 20, minHeight: '100vh' }}>
 
+            {/* No header: the view switch runs the full width (hub filter beside it on Team Analytics). */}
             {canSeeTeamAnalytics && (
-                <DashboardHeaderCard
-                    title='Clock-in'
-                    titleIcon={
-                        <ClockCircleOutlined style={{ color: '#1677ff' }} />
-                    }
-                    extraRight={
-                        <Space size='middle' wrap>
-                            {activeView === 'team_analytics' && isMainOperations && (
-                                <Select
-                                    value={hubFilter}
-                                    style={{ minWidth: 180 }}
-                                    suffixIcon={<BankOutlined />}
-                                    onChange={setHubFilter}
-                                    options={[
-                                        { label: 'All Hubs', value: 'all' },
-                                        ...(user?.hubOptions || user?.branchOptions || []).map(
-                                            (hub: any) => ({
-                                                label: hub.name,
-                                                value: hub.id
-                                            })
-                                        )
-                                    ]}
-                                />
-                            )}
-
-                            <Segmented
-                                value={activeView}
-                                onChange={value =>
-                                    setActiveView(
-                                        value as 'my_timesheet' | 'team_analytics'
-                                    )
-                                }
-                                options={[
-                                    {
-                                        label: 'My Timesheet',
-                                        value: 'my_timesheet',
-                                        icon: <UserOutlined />
-                                    },
-                                    {
-                                        label: 'Team Analytics',
-                                        value: 'team_analytics',
-                                        icon: <TeamOutlined />
-                                    }
-                                ]}
-                            />
-                        </Space>
-                    }
-                />
+                <div className='timesheet-view-switch'>
+                    <Segmented
+                        block
+                        value={activeView}
+                        onChange={value => setActiveView(value as 'my_timesheet' | 'team_analytics')}
+                        options={[
+                            { label: 'My Timesheet', value: 'my_timesheet', icon: <UserOutlined /> },
+                            { label: 'Team Analytics', value: 'team_analytics', icon: <TeamOutlined /> }
+                        ]}
+                    />
+                    {activeView === 'team_analytics' && isMainOperations && (
+                        <Select
+                            value={hubFilter}
+                            className='timesheet-hub-filter'
+                            suffixIcon={<BankOutlined />}
+                            onChange={setHubFilter}
+                            options={[
+                                { label: 'All Hubs', value: 'all' },
+                                ...(user?.hubOptions || user?.branchOptions || []).map((hub: any) => ({ label: hub.name, value: hub.id }))
+                            ]}
+                        />
+                    )}
+                </div>
             )}
 
             {activeView === 'team_analytics' && canSeeTeamAnalytics ? (

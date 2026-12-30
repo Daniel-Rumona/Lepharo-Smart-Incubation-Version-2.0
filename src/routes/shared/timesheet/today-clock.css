@@ -248,3 +248,35 @@
     .today-clock-status-dot::after { animation: none !important; }
     .today-clock-ring-bar { transition: none; }
 }
+
+/* Dark mode: tinted, not pastel. */
+[data-theme='dark'] .today-clock { box-shadow: none; }
+[data-theme='dark'] .today-clock-status.tone-live,
+[data-theme='dark'] .today-clock-pct.is-over,
+[data-theme='dark'] .today-clock-flag.tone-success,
+[data-theme='dark'] .today-clock-location.is-ready .today-clock-location-icon { color: #95de64; background: rgba(82, 196, 26, 0.16); }
+[data-theme='dark'] .today-clock-status.tone-warning,
+[data-theme='dark'] .today-clock-flag.tone-warning { color: #ffc069; background: rgba(250, 140, 22, 0.16); }
+[data-theme='dark'] .today-clock-status.tone-done,
+[data-theme='dark'] .today-clock-flag.tone-info { color: #69b1ff; background: rgba(22, 119, 255, 0.18); }
+[data-theme='dark'] .today-clock-flag.tone-error { color: #ff7875; background: rgba(255, 77, 79, 0.16); }
+[data-theme='dark'] .today-clock-location.is-problem { border-color: rgba(250, 140, 22, 0.45); background: rgba(250, 140, 22, 0.1); }
+[data-theme='dark'] .today-clock-location.is-problem .today-clock-location-icon { color: #ffc069; background: rgba(250, 140, 22, 0.18); }
+
+/* View switch (My Timesheet / Team Analytics): full width, no page header. */
+.timesheet-view-switch {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+.timesheet-view-switch .ant-segmented {
+    flex: 1 1 320px;
+}
+.timesheet-hub-filter {
+    flex: 0 1 220px;
+    min-width: 160px;
+}
+@media (max-width: 767px) {
+    .timesheet-hub-filter { flex: 1 1 100%; }
+}

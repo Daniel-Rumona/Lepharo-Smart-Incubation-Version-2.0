@@ -52,6 +52,7 @@ import { authProvider } from "@/providers";
 import { GuideProvider } from "@/components/guide-me";
 import { useColorMode } from "@/contexts/ThemeContext";
 import { getAntdTheme } from "@/config/antdTheme";
+import AntdTokenVariables from "@/components/shared/AntdTokenVariables";
 
 // ───────────────────────────────────────────────────────────
 // Layout
@@ -370,6 +371,8 @@ const App = () => {
                 <BrowserRouter>
                     {/* Every modal opens centred unless a page says otherwise. */}
                     <ConfigProvider theme={getAntdTheme(mode, accent)} modal={{ centered: true }}>
+                        {/* Theme colours as CSS variables for plain stylesheets. */}
+                        <AntdTokenVariables />
                         <AntdApp>
                             <LoginPromptProvider>
                                 <AuthSessionTracker />
