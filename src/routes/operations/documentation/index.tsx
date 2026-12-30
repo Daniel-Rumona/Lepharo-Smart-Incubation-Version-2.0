@@ -2444,7 +2444,6 @@ const DocumentationHub: React.FC = () => {
     const screens = Grid.useBreakpoint()
     const isMobile = screens.md === false
     // Internal Operations is a table on desktop and the same card design on mobile.
-    const showInternalCards = isInternalOps && isMobile
 
     const [remindingDeptId, setRemindingDeptId] = useState<string | null>(null)
     const [remindedKeys, setRemindedKeys] = useState<Set<string>>(new Set())
@@ -2917,7 +2916,7 @@ const DocumentationHub: React.FC = () => {
                         ((activeSegment === 'implementation_plan' ||
                             activeSegment === 'weekly_report') &&
                             isGlobalViewer) ||
-                        showInternalCards
+                        isMobile
                     }
                     isMobile={isMobile}
                     tiles={
@@ -3305,8 +3304,11 @@ const DocumentationHub: React.FC = () => {
                                 </div>
                             </>
                         )
-                    ) : showInternalCards ? (
-                        filteredDocs.length === 0 ? (
+                    ) : isMobile ? (
+                        // Phones: one card per document in every segment, never a table.
+                        loadingDocs && filteredDocs.length === 0 ? (
+                            <MotionCard loading skeletonRows={3}>{null}</MotionCard>
+                        ) : filteredDocs.length === 0 ? (
                             <MotionCard>
                                 <Empty description='No documents match these filters.' />
                             </MotionCard>
@@ -3317,17 +3319,22 @@ const DocumentationHub: React.FC = () => {
                                         return (
                                             <MotionCard key={record.id}>
                                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                                                    <a href={record.attachment?.url} target='_blank' rel='noreferrer'>
+                                                    <a href={record.attachment?.url} target='_blank' rel='noreferrer' style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
                                                         <FileTextOutlined /> {record.title || record.attachment?.name}
                                                     </a>
-                                                    <Space size={8} wrap>
-                                                        <Text type='secondary' style={{ fontSize: 12 }}>
-                                                            {record.createdAt?.toDate
-                                                                ? dayjs(record.createdAt.toDate()).format('DD MMM YYYY')
-                                                                : ''}
-                                                            {record.createdByName ? ` · ${record.createdByName}` : ''}
+                                                    <Text type='secondary' style={{ fontSize: 12 }}>
+                                                        {[
+                                                            !isInternalOps ? record.departmentName : '',
+                                                            record.createdAt?.toDate ? dayjs(record.createdAt.toDate()).format('DD MMM YYYY') : '',
+                                                            record.createdByName
+                                                        ].filter(Boolean).join(' · ')}
+                                                    </Text>
+                                                    {activeSegment === 'weekly_report' && record.overviewSummary && (
+                                                        <Text style={{ fontSize: 13 }} title={record.overviewSummary}>
+                                                            {record.overviewSummary.length > 140 ? `${record.overviewSummary.slice(0, 140)}…` : record.overviewSummary}
                                                         </Text>
-                                                    </Space>
+                                                    )}
+                                                    {!isInternalOps && <div>{documentStatus(record)}</div>}
                                                     <div className='doc-card-actions' style={{ width: '100%' }}>
                                                         {planCardActions(record)}
                                                     </div>
@@ -3361,10 +3368,16 @@ const DocumentationHub: React.FC = () => {
                     )}
 
                     <style>{`
+                        /* Phones: a card's actions share a row, wrapping to a
+                           second when there are many; an icon-only button
+                           (delete) stays square at the end. */
                         @media (max-width: 767.98px) {
-                            .doc-card-actions .ant-space { display: flex; flex-direction: column; width: 100%; }
-                            .doc-card-actions .ant-space-item { width: 100%; }
-                            .doc-card-actions .ant-btn { width: 100%; }
+                            .doc-card-actions .ant-space { display: flex; flex-wrap: wrap; width: 100%; }
+                            .doc-card-actions .ant-space-item { flex: 1 1 110px; min-width: 0; }
+                            .doc-card-actions .ant-space-item:has(> .ant-btn-icon-only) { flex: 0 0 auto; order: 99; }
+                            .doc-card-actions .ant-btn { width: 100%; height: 40px; overflow: hidden; }
+                            .doc-card-actions .ant-btn > span:not(.ant-btn-icon) { overflow: hidden; text-overflow: ellipsis; }
+                            .doc-card-actions .ant-btn-icon-only { width: 40px; }
                         }
                     `}</style>
 
