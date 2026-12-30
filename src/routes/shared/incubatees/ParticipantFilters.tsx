@@ -22,6 +22,8 @@ type Props = {
     /** Email the SMEs in view; only passed for roles that may send messages. */
     onMessageAll?: () => void
     messageCount?: number
+    /** Phones: shorter labels and an even two-column button grid. */
+    compact?: boolean
 }
 
 /** Search, status segments, additional filters and actions. Dates come from the topbar. */
@@ -35,7 +37,8 @@ export const ParticipantFilters: React.FC<Props> = ({
     onImport,
     onExport,
     onMessageAll,
-    messageCount = 0
+    messageCount = 0,
+    compact = false
 }) => {
     const advancedChoices = choices.filter(choice => choice.key !== 'incubationStatus')
     const statusChoices = choices.find(choice => choice.key === 'incubationStatus')?.values || ['Active', 'Inactive', 'Dormant', 'Potential Exit']
@@ -82,6 +85,7 @@ export const ParticipantFilters: React.FC<Props> = ({
                     options={[{ label: 'Current', value: 'Current' }, { label: 'All', value: 'all' }, ...statusChoices.map(status => ({ label: status, value: status }))]}
                 />
 
+                <div className='ptx-toolbar-actions'>
                 <Popover content={panel} trigger='click' placement='bottomLeft' title='Filters'>
                         <Badge className='ptx-filter-button' count={advancedCount} size='small' offset={[-6, 4]}>
                             <Button icon={<FilterOutlined />}>
@@ -110,18 +114,19 @@ export const ParticipantFilters: React.FC<Props> = ({
                             icon={<PlusOutlined />}
                             disabled={addDisabled}
                         >
-                            Add SME <DownOutlined />
+                            {compact ? 'Add' : 'Add SME'} <DownOutlined />
                         </Button>
                     </Dropdown>
                 )}
                 {onMessageAll && (
                     <Button className='ws-toolbar-button' icon={<MailOutlined />} onClick={onMessageAll} disabled={!messageCount}>
-                        Email SMEs ({messageCount})
+                        {compact ? `Email (${messageCount})` : `Email SMEs (${messageCount})`}
                     </Button>
                 )}
                 <Button data-guide='sme-export-all' className='ws-toolbar-button' icon={<DownloadOutlined />} onClick={onExport}>
-                    Export SMEs
+                    {compact ? 'Export' : 'Export SMEs'}
                 </Button>
+                </div>
             </div>
         </DashboardFilterBar>
     )

@@ -11,10 +11,12 @@ type DetailActionsProps = {
     statusAction?: React.ReactNode
     /** Email this SME; only passed for roles that may send messages. */
     onMessage?: (record: SmeRow) => void
+    /** Phones: an even row of icon-over-label buttons. */
+    quick?: boolean
 }
 
-export const DetailActions: React.FC<DetailActionsProps> = ({ record, canEdit, onEdit, statusAction, onMessage }) => (
-    <div className='ws-detail-actions'>
+export const DetailActions: React.FC<DetailActionsProps> = ({ record, canEdit, onEdit, statusAction, onMessage, quick }) => (
+    <div className={quick ? 'ptx-quick-actions' : 'ws-detail-actions'}>
         {canEdit && <Button icon={<EditOutlined />} onClick={() => onEdit(record)}>Edit</Button>}
         {onMessage && record.participantId && <Button icon={<MailOutlined />} onClick={() => onMessage(record)}>Message</Button>}
         {statusAction}

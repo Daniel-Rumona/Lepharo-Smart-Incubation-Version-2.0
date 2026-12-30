@@ -245,7 +245,6 @@ html[data-theme="dark"] .ws-sort.ant-select:hover {
 .ws-row.is-selected {
     border-color: var(--app-accent-border-strong);
     background: var(--app-accent-wash);
-    box-shadow: inset 3px 0 0 var(--app-accent);
 }
 
 .ws-row-main {
