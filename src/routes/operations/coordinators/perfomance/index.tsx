@@ -1,12 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Button, DatePicker, Empty, Grid, Input, Progress, Result, Skeleton, Table, Tag, Tooltip, theme } from 'antd'
+import { Button, Col, DatePicker, Empty, Grid, Input, Progress, Result, Row, Skeleton, Table, Tag, Tooltip, theme } from 'antd'
 import {
     ArrowLeftOutlined,
     CheckCircleOutlined,
     ClockCircleOutlined,
     FieldTimeOutlined,
     FlagOutlined,
-    ProfileOutlined,
     ReloadOutlined,
     SearchOutlined,
     StarFilled,
@@ -22,6 +21,7 @@ import HighchartsReact from 'highcharts-react-official'
 import dayjs, { Dayjs } from 'dayjs'
 import { db } from '@/firebase'
 import { EntityAvatar } from '@/components/workspace'
+import { MetricTile, type MetricTone } from '@/components/dashboards/metrics/MetricTile'
 import './performance.css'
 
 /**
@@ -53,6 +53,7 @@ interface AssignedIntervention {
 type Status = 'Completed' | 'In progress' | 'Overdue' | 'Not started'
 const STATUSES: Status[] = ['Completed', 'In progress', 'Overdue', 'Not started']
 const STATUS_TONE: Record<Status, string> = { Completed: 'success', 'In progress': 'info', Overdue: 'error', 'Not started': 'warning' }
+const METRIC_TONE: Record<Status, MetricTone> = { Completed: 'success', 'In progress': 'info', Overdue: 'danger', 'Not started': 'warning' }
 
 const toDate = (value: any): Date | null => {
     const date = value?.toDate?.() ?? value
@@ -330,6 +331,31 @@ const CoordinatorPerformance: React.FC = () => {
                 </div>
             ) : (
                 <>
+                    {/* The system's metric tiles; each filters the interventions below. */}
+                    <motion.div {...rise(0.08)}>
+                        <Row gutter={isMobile ? [10, 10] : [16, 16]}>
+                            {STATUSES.map(st => {
+                                const share = total ? Math.round((counts[st] / total) * 100) : 0
+                                const active = statusFilter === st
+                                return (
+                                    <Col xs={12} xl={6} key={st}>
+                                        <MetricTile
+                                            icon={statusIcon[st]}
+                                            tone={METRIC_TONE[st]}
+                                            title={st === 'Completed' ? 'Completed' : st}
+                                            value={counts[st]}
+                                            subtitle={st === 'Completed' ? `${completionRate}% completion rate` : `${share}% of ${total} assigned`}
+                                            mobileSubtitle={`${share}% of total`}
+                                            compact={isMobile}
+                                            onClick={() => setStatusFilter(active ? null : st)}
+                                            wrapperStyle={active ? { border: `1px solid ${token.colorPrimary}`, boxShadow: `0 4px 14px color-mix(in srgb, ${token.colorPrimary} 18%, transparent)` } : undefined}
+                                        />
+                                    </Col>
+                                )
+                            })}
+                        </Row>
+                    </motion.div>
+
                     <div className='perf-grid'>
                         {/* Completion at a glance */}
                         <motion.section className='perf-panel perf-summary' {...rise(0.1)}>
@@ -370,48 +396,15 @@ const CoordinatorPerformance: React.FC = () => {
                             </div>
                         </motion.section>
 
-                        {/* Status tiles double as the list filter. */}
-                        <motion.section className='perf-panel' {...rise(0.15)}>
+                        <motion.section className='perf-panel' {...rise(0.2)}>
                             <div className='perf-panel-head'>
-                                <h2>Assignments</h2>
-                                <span className='perf-muted'><ProfileOutlined /> {total} in this period</span>
+                                <h2>Assigned vs completed</h2>
+                                <span className='perf-muted'>Last 6 months</span>
                             </div>
-                            <div className='perf-tiles'>
-                                {STATUSES.map(s => {
-                                    const share = total ? Math.round((counts[s] / total) * 100) : 0
-                                    const active = statusFilter === s
-                                    return (
-                                        <button
-                                            key={s}
-                                            type='button'
-                                            className={`perf-tile tone-${STATUS_TONE[s]}${active ? ' is-active' : ''}`}
-                                            aria-pressed={active}
-                                            onClick={() => setStatusFilter(active ? null : s)}
-                                        >
-                                            <span className='perf-tile-icon'>{statusIcon[s]}</span>
-                                            <strong>{counts[s]}</strong>
-                                            <span>{s}</span>
-                                            <span className='perf-tile-bar' aria-hidden='true'>
-                                                <motion.span
-                                                    initial={reduceMotion ? false : { width: 0 }}
-                                                    animate={{ width: `${share}%` }}
-                                                    transition={{ duration: reduceMotion ? 0 : 0.7, ease: 'easeOut', delay: 0.25 }}
-                                                />
-                                            </span>
-                                        </button>
-                                    )
-                                })}
-                            </div>
+                            {total ? <HighchartsReact highcharts={Highcharts} options={chartOptions} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description='Nothing assigned in this period' />}
                         </motion.section>
                     </div>
 
-                    <motion.section className='perf-panel' {...rise(0.2)}>
-                        <div className='perf-panel-head'>
-                            <h2>Assigned vs completed</h2>
-                            <span className='perf-muted'>Last 6 months</span>
-                        </div>
-                        {total ? <HighchartsReact highcharts={Highcharts} options={chartOptions} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description='Nothing assigned in this period' />}
-                    </motion.section>
 
                     <motion.section className='perf-panel' {...rise(0.25)}>
                         <div className='perf-panel-head perf-list-head'>
