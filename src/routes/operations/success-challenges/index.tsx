@@ -1250,38 +1250,49 @@ const SuccessChallengesPage: React.FC = () => {
     }
 
     /**
+     * The filter chips both segments use on phones, in place of the metric
+     * tiles: one chip per option with its count; tapping one filters the list.
+     */
+    const renderFilterChips = <K extends string>(
+        label: string,
+        items: Array<{ key: K; label: string; count: number; dot?: string }>,
+        active: K,
+        onSelect: (key: K) => void
+    ) => (
+        <div className='challenge-chips' role='group' aria-label={label} style={{ fontFamily: token.fontFamily }}>
+            {items.map(chip => (
+                <button
+                    key={chip.key}
+                    type='button'
+                    className={`challenge-chip${active === chip.key ? ' is-active' : ''}`}
+                    aria-pressed={active === chip.key}
+                    style={chip.dot ? { ['--chip-dot' as any]: chip.dot } : undefined}
+                    onClick={() => onSelect(chip.key)}
+                >
+                    {chip.dot && <span className='challenge-chip-dot' aria-hidden='true' />}
+                    {chip.label}
+                    <span className='challenge-chip-count'>{chip.count}</span>
+                </button>
+            ))}
+        </div>
+    )
+
+    /**
      * Challenges on phones: status chips that filter, then one tappable card per
      * challenge (tap opens it; Check in / Follow up / Update sit on the card).
      */
     const renderMobileChallenges = () => {
         if (loading) return <Space direction='vertical' size={12} style={{ width: '100%' }}>{[0, 1, 2].map(i => <Skeleton key={i} active paragraph={{ rows: 2 }} />)}</Space>
-        const chips: Array<{ key: ChallengeStatus | 'all'; label: string; count: number }> = [
+        const chips: Array<{ key: ChallengeStatus | 'all'; label: string; count: number; dot?: string }> = [
             { key: 'all', label: 'All', count: totalChallenges },
             ...(['Open', 'In Progress', 'Resolved', 'Closed'] as ChallengeStatus[])
-                .map(status => ({ key: status, label: status, count: statusCount(status) }))
+                .map(status => ({ key: status, label: status, count: statusCount(status), dot: statusColor(status) }))
                 .filter(chip => chip.count > 0 || chip.key === statusFilter)
         ]
         const visible = filteredChallenges.slice(0, mobileChallengeCount)
         return (
             <div className='challenge-mobile' style={{ fontFamily: token.fontFamily }}>
-                {totalChallenges > 0 && (
-                    <div className='challenge-chips' role='group' aria-label='Filter by status'>
-                        {chips.map(chip => (
-                            <button
-                                key={chip.key}
-                                type='button'
-                                className={`challenge-chip${statusFilter === chip.key ? ' is-active' : ''}`}
-                                aria-pressed={statusFilter === chip.key}
-                                style={chip.key === 'all' ? undefined : { ['--chip-dot' as any]: statusColor(chip.key) }}
-                                onClick={() => { setStatusFilter(chip.key); setMobileChallengeCount(10) }}
-                            >
-                                {chip.key !== 'all' && <span className='challenge-chip-dot' aria-hidden='true' />}
-                                {chip.label}
-                                <span className='challenge-chip-count'>{chip.count}</span>
-                            </button>
-                        ))}
-                    </div>
-                )}
+                {totalChallenges > 0 && renderFilterChips('Filter by status', chips, statusFilter, key => { setStatusFilter(key); setMobileChallengeCount(10) })}
                 {visible.length === 0 ? (
                     <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={totalChallenges ? 'No challenges match these filters' : 'No challenges recorded yet'} />
                 ) : (
@@ -1511,10 +1522,9 @@ const SuccessChallengesPage: React.FC = () => {
             </Helmet>
 
             <Space direction='vertical' size={16} style={{ width: '100%' }}>
-                {/* Two headline counts per segment, side by side even on phones.
-                    On phones the challenge status chips already give these
-                    counts (renderMobileChallenges), so the tiles are left out. */}
-                {!(isMobile && segment === 'challenges') && <Row gutter={[12, 12]} style={{ marginBottom: 0 }}>
+                {/* Desktop: two headline tiles per segment. Phones use filter
+                    chips on both segments instead (renderFilterChips). */}
+                {!isMobile && <Row gutter={[12, 12]} style={{ marginBottom: 0 }}>
                     {(segment === 'stories' ? [
                         { icon: <BankOutlined />, tone: 'info' as const, title: 'SMME Stories', mobileTitle: 'SMME', value: stories.filter(item => (item.storyKind || 'SMME') === 'SMME').length, active: storyKindFilter === 'SMME', onClick: () => setStoryKindFilter(storyKindFilter === 'SMME' ? 'all' : 'SMME') },
                         { icon: <CalendarOutlined />, tone: 'accent' as const, title: 'Event Stories', mobileTitle: 'Events', value: stories.filter(item => item.storyKind === 'Event').length, active: storyKindFilter === 'Event', onClick: () => setStoryKindFilter(storyKindFilter === 'Event' ? 'all' : 'Event') }
@@ -1554,6 +1564,11 @@ const SuccessChallengesPage: React.FC = () => {
                 )}
 
                 <div>
+                    {segment === 'stories' && isMobile && !loading && stories.length > 0 && renderFilterChips<'all' | 'SMME' | 'Event'>('Filter by story type', [
+                        { key: 'all', label: 'All', count: stories.length },
+                        { key: 'SMME', label: 'SMME', count: stories.filter(item => (item.storyKind || 'SMME') === 'SMME').length },
+                        { key: 'Event', label: 'Events', count: stories.filter(item => item.storyKind === 'Event').length }
+                    ], storyKindFilter, setStoryKindFilter)}
                     {segment === 'stories' ? (
                         loading ? (
                             <Row gutter={[16, 16]}>
