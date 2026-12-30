@@ -169,8 +169,16 @@ export const listenToProposals = (
     return () => unsubscribers.forEach(unsubscribe => unsubscribe())
 }
 
+/**
+ * Staff who can own or contribute to a proposal. SME and external logins are
+ * left out in the query itself: reading every user (thousands of SME logins)
+ * held up the whole page on phones, where each document read is also written
+ * to the offline cache. The role check below still applies.
+ */
+const NON_CONTRIBUTOR_ROLES = ['incubatee', 'training_sme', 'applicant', 'participant', 'sme', 'funder', 'government', 'investor', 'Incubatee', 'user']
+
 export const listProposalContributors = async (): Promise<ProposalContributor[]> => {
-    const snapshot = await getDocs(collection(db, 'users'))
+    const snapshot = await getDocs(query(collection(db, 'users'), where('role', 'not-in', NON_CONTRIBUTOR_ROLES)))
     return snapshot.docs
         .map(userDoc => {
             const data = userDoc.data()

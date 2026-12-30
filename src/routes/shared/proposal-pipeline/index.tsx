@@ -94,8 +94,14 @@ export default function ProposalPipeline() {
         )
     }, [viewer, isIncubatee])
 
+    // Centres, departments and the staff list are only needed by the form, so
+    // they load the first time it opens, never in the way of the list.
+    const [referencesWanted, setReferencesWanted] = useState(false)
     useEffect(() => {
-        if (!viewer || isIncubatee) return
+        if (formOpen) setReferencesWanted(true)
+    }, [formOpen])
+    useEffect(() => {
+        if (!viewer || isIncubatee || !referencesWanted) return
         Promise.all([
             branchService.getAllBranches(),
             departmentService.getAllDepartments(),
@@ -114,7 +120,7 @@ export default function ProposalPipeline() {
             console.error('[ProposalPipeline] Reference data load failed', error)
             setReferenceWarning('Centres or departments could not be loaded. Existing proposals remain available.')
         })
-    }, [viewer, isIncubatee])
+    }, [viewer, isIncubatee, referencesWanted])
 
     // Archived proposals are kept out of the metrics, stages and "All", and are
     // listed only under the Archived filter so they can be restored.
