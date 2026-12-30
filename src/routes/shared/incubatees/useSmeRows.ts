@@ -9,7 +9,7 @@ import { collection, getDocs, query, where, doc, getDoc, documentId } from 'fire
 import { db } from '@/firebase'
 import { isQuantilytixDomain } from '@/utils/quantilytixAccess'
 import { hasSmeGapSubmission } from '@/utils/agreementStatus'
-import { Application, MonthlyPerfRow, OwnershipSummary, Participant, ProgramDoc, SmeRow, chunkArray, extractNearestHubFromProfile, getOnboardedAt, resolveSmePhoto } from './participantsData'
+import { Application, MonthlyPerfRow, OwnershipSummary, Participant, ProgramDoc, SmeRow, chunkArray, extractNearestHubFromProfile, getOnboardedAt } from './participantsData'
 
 type UseSmeRowsArgs = {
     user: any
@@ -98,6 +98,48 @@ export const useSmeRows = ({ user, activeProgramId, isAllPrograms, isQuantilytix
 
         run()
     }, [activeProgramId, user?.uid])
+
+    /**
+     * Profile photos for SMEs whose record has none, from their logins, in a
+     * few batched queries (by participant id, then email) after the list is
+     * already on screen. A failure leaves the initials avatar.
+     */
+    const fillPhotos = useCallback(async (loaded: SmeRow[]) => {
+        const missing = loaded.filter(row => !row.photoUrl)
+        if (!missing.length) return
+        const found = new Map<string, string>()
+        try {
+            const byParticipant = Array.from(new Set(missing.map(row => String(row.participantId || '').trim()).filter(Boolean)))
+            for (const ids of chunkArray(byParticipant, 30)) {
+                const snap = await getDocs(query(collection(db, 'users'), where('participantId', 'in', ids)))
+                snap.docs.forEach(userDoc => {
+                    const data = userDoc.data() as any
+                    if (data?.photoURL && data.participantId && !found.has(`p:${data.participantId}`)) found.set(`p:${data.participantId}`, data.photoURL)
+                })
+            }
+            // email fallback until Phase 4 (docs/sme-identity-migration-plan.md)
+            const byEmail = Array.from(new Set(missing
+                .filter(row => !found.has(`p:${row.participantId}`))
+                .map(row => String(row.email || '').trim().toLowerCase())
+                .filter(email => email.includes('@'))))
+            for (const emails of chunkArray(byEmail, 30)) {
+                const snap = await getDocs(query(collection(db, 'users'), where('email', 'in', emails)))
+                snap.docs.forEach(userDoc => {
+                    const data = userDoc.data() as any
+                    const email = String(data?.email || '').trim().toLowerCase()
+                    if (data?.photoURL && email && !found.has(`e:${email}`)) found.set(`e:${email}`, data.photoURL)
+                })
+            }
+        } catch (error) {
+            console.warn('Unable to load SME photos.', error)
+        }
+        if (!found.size) return
+        setRows(current => current.map(row => {
+            if (row.photoUrl) return row
+            const photo = found.get(`p:${row.participantId}`) || found.get(`e:${String(row.email || '').trim().toLowerCase()}`)
+            return photo ? { ...row, photoUrl: photo } : row
+        }))
+    }, [])
 
     const loadSMEs = useCallback(async () => {
         if (!activeProgramId && !isAllPrograms) return
@@ -226,7 +268,9 @@ export const useSmeRows = ({ user, activeProgramId, isAllPrograms, isQuantilytix
                         (app as any).beeLevel ||
                         (app as any).bbbEeLevel
 
-                    const photoUrl = await resolveSmePhoto(participant, app)
+                    // Only the photo already on the record here; the rest are
+                    // looked up in batches after the list shows (fillPhotos).
+                    const photoUrl = String((participant as any)?.photoURL || (app as any).photoURL || '').trim() || undefined
 
                     const derivedHub = String(app.hub || '').trim() || extractNearestHubFromProfile(app) || ''
                     const program = app.programId ? programMap.get(app.programId) : undefined
@@ -312,13 +356,14 @@ export const useSmeRows = ({ user, activeProgramId, isAllPrograms, isQuantilytix
             setSelectedAppId(current => current && smeRows.some(row => row.appId === current)
                 ? current
                 : null)
+            void fillPhotos(smeRows)
         } catch (err) {
             console.error(err)
             message.error('Failed to load SME overview.')
         } finally {
             setLoading(false)
         }
-    }, [activeProgramId, isAllPrograms, isQuantilytixViewer])
+    }, [activeProgramId, isAllPrograms, isQuantilytixViewer, fillPhotos])
 
     useEffect(() => {
         loadSMEs()
