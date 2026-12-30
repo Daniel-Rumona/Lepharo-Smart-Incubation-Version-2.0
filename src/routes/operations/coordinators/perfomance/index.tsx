@@ -1,202 +1,140 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import {
-    Card,
-    Row,
-    Col,
-    Typography,
-    Button,
-    DatePicker,
-    Space,
-    Table,
-    Tag,
-    Progress,
-    Statistic,
-    Tooltip,
-    Empty,
-    Modal
-} from 'antd'
+import { Button, DatePicker, Empty, Grid, Input, Progress, Result, Skeleton, Table, Tag, Tooltip, theme } from 'antd'
 import {
     ArrowLeftOutlined,
-    ReloadOutlined,
-    StarFilled,
-    ProfileOutlined,
     CheckCircleOutlined,
-    RiseOutlined,
-    DashboardOutlined,
-    FullscreenOutlined
+    ClockCircleOutlined,
+    FieldTimeOutlined,
+    FlagOutlined,
+    ProfileOutlined,
+    ReloadOutlined,
+    SearchOutlined,
+    StarFilled,
+    SyncOutlined,
+    WarningOutlined
 } from '@ant-design/icons'
-import { useNavigate, useParams } from 'react-router-dom'
-import {
-    collection,
-    getDocs,
-    query,
-    where,
-    doc,
-    getDoc
-} from 'firebase/firestore'
-import { db } from '@/firebase'
-import { useFullIdentity } from '@/hooks/src/useFullIdentity'
-import dayjs, { Dayjs } from 'dayjs'
-import { motion, AnimatePresence } from 'framer-motion'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore'
+import { Helmet } from 'react-helmet'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import Highcharts from 'highcharts'
 import HighchartsReact from 'highcharts-react-official'
+import dayjs, { Dayjs } from 'dayjs'
+import { db } from '@/firebase'
+import { EntityAvatar } from '@/components/workspace'
+import './performance.css'
 
-const { Title, Text } = Typography
-const { RangePicker } = DatePicker
+/**
+ * One coordinator's performance: completion at a glance, assignments by
+ * status (tap a status to filter), assigned vs completed per month, and the
+ * interventions themselves (a table on desktop, cards on phones).
+ */
 
-// ------- Shared card style -------
-const cardStyle: React.CSSProperties = {
-    boxShadow: '0 12px 32px rgba(0,0,0,0.10)',
-    transition: 'all 0.3s ease',
-    borderRadius: 14,
-    border: '1px solid #e6efff',
-    backdropFilter: 'blur(3px)'
-}
-
-const MotionCard: React.FC<React.ComponentProps<typeof Card>> = ({
-    children,
-    style,
-    ...rest
-}) => (
-    <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35 }}
-    >
-        <Card {...rest} style={{ ...cardStyle, ...(style || {}) }}>
-            {children}
-        </Card>
-    </motion.div>
-)
-
-// -------- Types --------
 interface AssignedIntervention {
     id: string
     assigneeId: string
     assigneeName?: string
-    participantId?: string
     beneficiaryName?: string
-    interventionId?: string
     interventionTitle?: string
-    status?: string // overall status
+    status?: string
     participantAcceptanceStatus?: string
     assigneeAcceptanceStatus?: string
     participantCompletionStatus?: string
     assigneeCompletionStatus?: string
-    targetMetric?: string
-    targetType?: string
-    targetValue?: number
-    type?: string
-    progress?: number // 0-100
-    timeSpent?: number // minutes
+    progress?: number
+    timeSpent?: number
     dueDate?: any
     createdAt?: any
     updatedAt?: any
-    feedback?: any // { rating?: number }
-
+    feedback?: any
     flaggedForReview?: boolean
 }
 
-// Dummy fallback
-const DUMMY: AssignedIntervention[] = [
-    {
-        id: 'dummy-1',
-        assigneeId: 'X1',
-        assigneeName: 'Coordinator X',
-        participantId: 'P1',
-        beneficiaryName: 'Acme Motors',
-        interventionTitle: 'Logo Refresh Campaign',
-        status: 'in-progress',
-        progress: 55,
-        dueDate: dayjs().add(7, 'day').toDate(),
-        createdAt: dayjs().subtract(10, 'day').toDate(),
-        feedback: { rating: 4.6 },
-        timeSpent: 420
-    },
-    {
-        id: 'dummy-2',
-        assigneeId: 'X1',
-        assigneeName: 'Coordinator X',
-        participantId: 'P2',
-        beneficiaryName: 'Bright Retail',
-        interventionTitle: 'Social Media Strategy',
-        status: 'completed',
-        assigneeCompletionStatus: 'completed',
-        progress: 100,
-        dueDate: dayjs().subtract(2, 'day').toDate(),
-        createdAt: dayjs().subtract(25, 'day').toDate(),
-        updatedAt: dayjs().subtract(1, 'day').toDate(),
-        feedback: { rating: 4.9 },
-        timeSpent: 780
-    }
+type Status = 'Completed' | 'In progress' | 'Overdue' | 'Not started'
+const STATUSES: Status[] = ['Completed', 'In progress', 'Overdue', 'Not started']
+const STATUS_TONE: Record<Status, string> = { Completed: 'success', 'In progress': 'info', Overdue: 'error', 'Not started': 'warning' }
+
+const toDate = (value: any): Date | null => {
+    const date = value?.toDate?.() ?? value
+    return date && dayjs(date).isValid() ? dayjs(date).toDate() : null
+}
+const norm = (value?: string) => String(value || '').trim().toLowerCase().replace(/[\s_]/g, '-')
+const isDone = (r: AssignedIntervention) =>
+    [r.status, r.assigneeCompletionStatus, r.participantCompletionStatus].some(v => ['completed', 'done', 'complete'].includes(norm(v))) ||
+    r.progress === 100
+
+/** One status per assignment, so the tiles, the filter and the list agree. */
+const statusOf = (r: AssignedIntervention): Status => {
+    if (isDone(r)) return 'Completed'
+    const due = toDate(r.dueDate)
+    if (due && dayjs(due).isBefore(dayjs(), 'day')) return 'Overdue'
+    const started = ['in-progress', 'inprogress', 'ongoing'].includes(norm(r.status || r.assigneeAcceptanceStatus || r.participantAcceptanceStatus)) ||
+        ((r.progress || 0) > 0)
+    return started ? 'In progress' : 'Not started'
+}
+const whenOf = (r: AssignedIntervention) => toDate(r.createdAt) ?? toDate(r.updatedAt) ?? toDate(r.dueDate)
+const timeSpentLabel = (minutes?: number) =>
+    typeof minutes === 'number' && minutes > 0 ? `${Math.floor(minutes / 60)}h ${Math.round(minutes % 60)}m` : null
+
+type PeriodKey = 'all' | '30' | '90' | 'year' | 'custom'
+const PERIODS: Array<{ key: PeriodKey; label: string }> = [
+    { key: 'all', label: 'All time' },
+    { key: '30', label: '30 days' },
+    { key: '90', label: '90 days' },
+    { key: 'year', label: 'This year' },
+    { key: 'custom', label: 'Custom' }
 ]
 
-// ------- Status helpers -------
-const normalizeStatus = (s?: string) => {
-    const v = (s || '').trim().toLowerCase().replace(/\s|_/g, '-')
-    if (['in-progress', 'inprogress', 'ongoing'].includes(v)) return 'In-Progress'
-    if (['completed', 'done', 'complete'].includes(v)) return 'Completed'
-    if (['assigned', 'new'].includes(v)) return 'Assigned'
-    if (['overdue', 'late', 'past-due'].includes(v)) return 'Overdue'
-    return (s && s[0]?.toUpperCase() + s.slice(1)) || '—'
-}
-const statusColor = (n: string) =>
-    n === 'Completed'
-        ? 'green'
-        : n === 'In-Progress'
-            ? 'blue'
-            : n === 'Overdue'
-                ? 'red'
-                : n === 'Assigned'
-                    ? 'gold'
-                    : 'default'
+/**
+ * Bars are coloured by meaning, never the accent: with a red accent, progress
+ * would read as a warning. The theme maps "info" to the accent in dark mode,
+ * so progress uses its own blue, readable in both modes.
+ */
+const PROGRESS_BLUE = '#3b82f6'
+const progressColour = (status: Status, token: { colorError: string; colorSuccess: string }) =>
+    status === 'Overdue' ? token.colorError : status === 'Completed' ? token.colorSuccess : PROGRESS_BLUE
+
+const RING_R = 52
+const RING_C = 2 * Math.PI * RING_R
 
 const CoordinatorPerformance: React.FC = () => {
     const navigate = useNavigate()
-    const { id: consultantId } = useParams<{ id: string }>()
-    const { user } = useFullIdentity()
+    const location = useLocation()
+    const { id: coordinatorId } = useParams<{ id: string }>()
+    const { token } = theme.useToken()
+    const screens = Grid.useBreakpoint()
+    const isMobile = !screens.md
+    const reduceMotion = useReducedMotion()
 
-    const [loading, setLoading] = useState(false)
+    const [loading, setLoading] = useState(true)
+    const [error, setError] = useState<string | null>(null)
     const [rows, setRows] = useState<AssignedIntervention[]>([])
-    const [range, setRange] = useState<[Dayjs, Dayjs] | null>(null)
-    const [consultantName, setConsultantName] = useState<string>('')
-
-    const [donutStatus, setDonutStatus] = useState<string | null>(null)
-
-    // modal state for chart expansion
-    const [expanded, setExpanded] = useState<null | 'status' | 'monthly'>(null)
+    const [name, setName] = useState<string>(String((location.state as any)?.coordinatorName || ''))
+    const [period, setPeriod] = useState<PeriodKey>('all')
+    const [customRange, setCustomRange] = useState<[Dayjs, Dayjs] | null>(null)
+    const [statusFilter, setStatusFilter] = useState<Status | null>(null)
+    const [search, setSearch] = useState('')
+    const [visibleCount, setVisibleCount] = useState(10)
 
     const fetchData = async () => {
-        if (!consultantId) return
+        if (!coordinatorId) return
         setLoading(true)
+        setError(null)
         try {
-            const base: any[] = [where('assigneeId', '==', consultantId)]
-            const snap = await getDocs(
-                query(collection(db, 'assignedInterventions'), ...base)
-            )
-            const data = snap.docs.map(d => ({
-                id: d.id,
-                ...(d.data() as any)
-            })) as AssignedIntervention[]
-            const effective = data.length
-                ? data
-                : DUMMY.map(x => ({ ...x, assigneeId: consultantId }))
-            setRows(effective)
-
-            // consultant name
-            const fromRow = effective.find(r => r.assigneeName)?.assigneeName
-            if (fromRow) {
-                setConsultantName(fromRow)
-            } else {
-                const c = await getDoc(doc(db, 'coordinators', consultantId))
-                if (c.exists())
-                    setConsultantName((c.data() as any).name || consultantId)
-                else setConsultantName(consultantId)
+            const snap = await getDocs(query(collection(db, 'assignedInterventions'), where('assigneeId', '==', coordinatorId)))
+            const data = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) })) as AssignedIntervention[]
+            setRows(data)
+            if (!name) {
+                const fromRow = data.find(r => r.assigneeName)?.assigneeName
+                if (fromRow) setName(fromRow)
+                else {
+                    const record = await getDoc(doc(db, 'coordinators', coordinatorId))
+                    setName(record.exists() ? String((record.data() as any).name || '') : '')
+                }
             }
         } catch (e) {
             console.error(e)
-            setRows(DUMMY.map(x => ({ ...x, assigneeId: consultantId })))
-            setConsultantName(DUMMY[0].assigneeName || consultantId)
+            setError('The assignments could not be loaded.')
         } finally {
             setLoading(false)
         }
@@ -205,520 +143,348 @@ const CoordinatorPerformance: React.FC = () => {
     useEffect(() => {
         fetchData()
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [consultantId])
+    }, [coordinatorId])
 
-    // -------- Range filter (no dayjs plugins; numeric compare) --------
-    const filtered = useMemo(() => {
+    const range = useMemo<[Dayjs, Dayjs] | null>(() => {
+        const today = dayjs()
+        if (period === '30') return [today.subtract(30, 'day'), today]
+        if (period === '90') return [today.subtract(90, 'day'), today]
+        if (period === 'year') return [today.startOf('year'), today]
+        if (period === 'custom') return customRange
+        return null
+    }, [period, customRange])
+
+    const inPeriod = useMemo(() => {
         if (!range) return rows
-        const [from, to] = range
-        const start = from.startOf('day').valueOf()
-        const end = to.endOf('day').valueOf()
+        const start = range[0].startOf('day').valueOf()
+        const end = range[1].endOf('day').valueOf()
         return rows.filter(r => {
-            const dt =
-                r.createdAt?.toDate?.() ??
-                r.createdAt ??
-                r.updatedAt?.toDate?.() ??
-                r.updatedAt ??
-                r.dueDate?.toDate?.() ??
-                r.dueDate
-            if (!dt) return false
-            const t = dayjs(dt).valueOf()
-            return t >= start && t <= end
+            const when = whenOf(r)
+            return when ? when.getTime() >= start && when.getTime() <= end : false
         })
     }, [rows, range])
 
-    const rowMatchesDonut = (r: AssignedIntervention, status: string) => {
-        const n = normalizeStatus(r.status || r.assigneeAcceptanceStatus || r.participantAcceptanceStatus)
-        const done =
-            normalizeStatus(
-                r.status || r.assigneeCompletionStatus || r.participantCompletionStatus
-            ) === 'Completed' || r.progress === 100
+    const counts = useMemo(() => {
+        const out: Record<Status, number> = { Completed: 0, 'In progress': 0, Overdue: 0, 'Not started': 0 }
+        inPeriod.forEach(r => { out[statusOf(r)] += 1 })
+        return out
+    }, [inPeriod])
+    const total = inPeriod.length
+    const completionRate = total ? Math.round((counts.Completed / total) * 100) : 0
+    const avgProgress = total ? Math.round(inPeriod.reduce((sum, r) => sum + Math.max(0, Math.min(100, r.progress || 0)), 0) / total) : 0
+    const ratings = inPeriod.map(r => r.feedback?.rating).filter((x: any): x is number => typeof x === 'number')
+    const avgRating = ratings.length ? +(ratings.reduce((a, v) => a + v, 0) / ratings.length).toFixed(1) : null
+    const totalMinutes = inPeriod.reduce((sum, r) => sum + (typeof r.timeSpent === 'number' ? r.timeSpent : 0), 0)
 
-        const due = r.dueDate?.toDate?.() ?? r.dueDate
-        const overdue = due ? dayjs(due).isBefore(dayjs(), 'day') && !done : false
+    const listRows = useMemo(() => {
+        const q = search.trim().toLowerCase()
+        return inPeriod
+            .filter(r => !statusFilter || statusOf(r) === statusFilter)
+            .filter(r => !q || [r.beneficiaryName, r.interventionTitle].some(v => String(v || '').toLowerCase().includes(q)))
+            .sort((a, b) => {
+                // Overdue first, then the soonest due.
+                const order = (r: AssignedIntervention) => ['Overdue', 'In progress', 'Not started', 'Completed'].indexOf(statusOf(r))
+                return order(a) - order(b) || (toDate(a.dueDate)?.getTime() ?? Infinity) - (toDate(b.dueDate)?.getTime() ?? Infinity)
+            })
+    }, [inPeriod, statusFilter, search])
 
-        if (status === 'Completed') return done
-        if (status === 'In-Progress')
-            return (
-                n === 'In-Progress' ||
-                ((r.progress || 0) > 0 && (r.progress || 0) < 100)
-            )
-        if (status === 'Overdue') return overdue
-        if (status === 'Pending')
-            return !done && !(r.progress || 0) && !overdue && n !== 'In-Progress'
-        return true
-    }
+    useEffect(() => setVisibleCount(10), [statusFilter, search, period, customRange])
 
-    const tableRows = useMemo(
-        () =>
-            donutStatus
-                ? filtered.filter(r => rowMatchesDonut(r, donutStatus))
-                : filtered,
-        [filtered, donutStatus]
-    )
+    const monthly = useMemo(() => {
+        const months = Array.from({ length: 6 }, (_, i) => dayjs().startOf('month').subtract(5 - i, 'month'))
+        return {
+            labels: months.map(m => m.format('MMM')),
+            assigned: months.map(m => inPeriod.filter(r => { const w = whenOf(r); return w ? dayjs(w).isSame(m, 'month') : false }).length),
+            completed: months.map(m => inPeriod.filter(r => {
+                const w = toDate(r.updatedAt) ?? toDate(r.dueDate)
+                return isDone(r) && (w ? dayjs(w).isSame(m, 'month') : false)
+            }).length)
+        }
+    }, [inPeriod])
 
-    const tableAnimKey = `rows-${donutStatus || 'all'}-${filtered.length}`
-
-    // ===== KPIs =====
-    const totalAssigned = filtered.length
-    const completedCount = filtered.filter(
-        r =>
-            normalizeStatus(
-                r.status || r.assigneeCompletionStatus || r.participantCompletionStatus
-            ) === 'Completed' || r.progress === 100
-    ).length
-
-    const inProgressCount = filtered.filter(
-        r =>
-            normalizeStatus(r.status || r.assigneeAcceptanceStatus || r.participantAcceptanceStatus) ===
-            'In-Progress' ||
-            ((r.progress || 0) > 0 && (r.progress || 0) < 100)
-    ).length
-
-    const overdueCount = filtered.filter(r => {
-        const due = r.dueDate?.toDate?.() ?? r.dueDate
-        const done =
-            normalizeStatus(
-                r.status || r.assigneeCompletionStatus || r.participantCompletionStatus
-            ) === 'Completed' || r.progress === 100
-        return due ? dayjs(due).isBefore(dayjs(), 'day') && !done : false
-    }).length
-
-    const completionRate = totalAssigned
-        ? Math.round((completedCount / totalAssigned) * 100)
-        : 0
-    const avgProgress = totalAssigned
-        ? Math.round(
-            filtered.reduce((a, r) => a + (r.progress || 0), 0) / totalAssigned
-        )
-        : 0
-
-    // Rating (avg of feedback.rating if present)
-    const avgRating: number | null = useMemo(() => {
-        const ratings = filtered
-            .map(r => r.feedback?.rating)
-            .filter((x: any) => typeof x === 'number') as number[]
-        if (!ratings.length) return null
-        return +(ratings.reduce((a, v) => a + v, 0) / ratings.length).toFixed(2)
-    }, [filtered])
-
-    // ===== Charts =====
-    const statusBreakdown = useMemo(
-        () => ({
-            completed: completedCount,
-            inProgress: inProgressCount,
-            overdue: overdueCount,
-            pending: Math.max(
-                totalAssigned - completedCount - inProgressCount - overdueCount,
-                0
-            )
-        }),
-        [completedCount, inProgressCount, overdueCount, totalAssigned]
-    )
-
-    const donutSeries = useMemo(
-        () =>
-            [
-                { name: 'Completed', y: statusBreakdown.completed, color: '#52c41a' },
-                {
-                    name: 'In-Progress',
-                    y: statusBreakdown.inProgress,
-                    color: '#1677ff'
-                },
-                { name: 'Overdue', y: statusBreakdown.overdue, color: '#ff4d4f' },
-                { name: 'Pending', y: statusBreakdown.pending, color: '#faad14' }
-            ].map(pt => ({
-                ...pt,
-                sliced: donutStatus === pt.name,
-                selected: donutStatus === pt.name
-            })),
-        [statusBreakdown, donutStatus]
-    )
-
-    const statusDonut: Highcharts.Options = {
-        chart: { type: 'pie', backgroundColor: 'transparent', height: 300 },
+    const chartOptions: Highcharts.Options = useMemo(() => ({
+        chart: { type: 'column', backgroundColor: 'transparent', height: isMobile ? 220 : 260, style: { fontFamily: token.fontFamily } },
         title: { text: undefined },
         credits: { enabled: false },
         exporting: { enabled: false },
-        legend: { enabled: true, align: 'center', verticalAlign: 'bottom' },
-        tooltip: {
-            pointFormat: '<b>{point.y}</b> assignments ({point.percentage:.1f}%)'
-        },
-        plotOptions: {
-            pie: {
-                innerSize: '60%',
-                showInLegend: true,
-                allowPointSelect: true,
-                cursor: 'pointer',
-                dataLabels: {
-                    enabled: false,
-                    distance: 12,
-                    style: { textOutline: 'none', fontWeight: '600' }
-                },
-                point: {
-                    events: {
-                        click: function () {
-                            const name = (this as any).name as string
-                            setDonutStatus(prev => (prev === name ? null : name))
-                        },
-                        legendItemClick: function () {
-                            const name = (this as any).name as string
-                            setDonutStatus(prev => (prev === name ? null : name))
-                            return false // prevent default toggle
-                        }
-                    }
-                }
-            }
-        },
-        series: [{ type: 'pie', name: 'Assignments', data: donutSeries }]
-    }
-
-    // Monthly assigned vs completed
-    const monthlySeries = useMemo(() => {
-        const months = Array.from({ length: 6 }, (_, i) =>
-            dayjs()
-                .startOf('month')
-                .subtract(5 - i, 'month')
-        )
-        const labels = months.map(m => m.format('MMM YYYY'))
-        const assignedCounts = months.map(
-            m =>
-                filtered.filter(r =>
-                    dayjs(
-                        r.createdAt?.toDate?.() ??
-                        r.createdAt ??
-                        r.updatedAt?.toDate?.() ??
-                        r.updatedAt ??
-                        new Date()
-                    ).isSame(m, 'month')
-                ).length
-        )
-        const completedCounts = months.map(
-            m =>
-                filtered.filter(r => {
-                    const done =
-                        normalizeStatus(
-                            r.status || r.assigneeCompletionStatus || r.participantCompletionStatus
-                        ) === 'Completed' || r.progress === 100
-                    const dt =
-                        r.updatedAt?.toDate?.() ??
-                        r.updatedAt ??
-                        r.dueDate?.toDate?.() ??
-                        r.dueDate
-                    return done && (dt ? dayjs(dt).isSame(m, 'month') : false)
-                }).length
-        )
-        return { labels, assignedCounts, completedCounts }
-    }, [filtered])
-
-    const assignedVsCompleted: Highcharts.Options = {
-        chart: { type: 'column', backgroundColor: 'transparent', height: 300 },
-        title: { text: undefined },
-        credits: { enabled: false },
-        exporting: { enabled: false }, // 🔕 no menu
-        xAxis: { categories: monthlySeries.labels, lineColor: '#e5e7eb' },
-        yAxis: {
-            title: { text: 'Count' },
-            gridLineColor: '#f1f5f9',
-            allowDecimals: false
-        },
+        legend: { itemStyle: { color: token.colorTextSecondary, fontWeight: '500' }, itemHoverStyle: { color: token.colorText } },
+        xAxis: { categories: monthly.labels, lineColor: token.colorBorderSecondary, labels: { style: { color: token.colorTextSecondary } } },
+        yAxis: { title: { text: undefined }, gridLineColor: token.colorBorderSecondary, allowDecimals: false, labels: { style: { color: token.colorTextSecondary } } },
         tooltip: { shared: true },
-        plotOptions: { column: { borderRadius: 4, dataLabels: { enabled: true } } },
+        plotOptions: { column: { borderRadius: 4, borderWidth: 0, groupPadding: 0.18, pointPadding: 0.06, animation: reduceMotion ? false : { duration: 600 } } },
         series: [
-            {
-                type: 'column',
-                name: 'Assigned',
-                data: monthlySeries.assignedCounts,
-                color: '#1677ff'
-            },
-            {
-                type: 'column',
-                name: 'Completed',
-                data: monthlySeries.completedCounts,
-                color: '#52c41a'
-            }
+            { type: 'column', name: 'Assigned', data: monthly.assigned, color: PROGRESS_BLUE },
+            { type: 'column', name: 'Completed', data: monthly.completed, color: token.colorSuccess }
         ]
+    }), [monthly, token, isMobile, reduceMotion])
+
+    const rise = (delay: number) => reduceMotion ? {} : {
+        initial: { opacity: 0, y: 12 },
+        animate: { opacity: 1, y: 0 },
+        transition: { duration: 0.35, ease: 'easeOut' as const, delay }
     }
 
-    // Expanded-chart options (bigger height)
-    const expandedOptions = (opts: Highcharts.Options): Highcharts.Options => ({
-        ...opts,
-        chart: { ...(opts.chart || {}), height: 520 }
-    })
+    const statusIcon: Record<Status, React.ReactNode> = {
+        Completed: <CheckCircleOutlined />,
+        'In progress': <SyncOutlined />,
+        Overdue: <WarningOutlined />,
+        'Not started': <ClockCircleOutlined />
+    }
 
-    // ===== Table =====
+    const dueLabel = (r: AssignedIntervention) => {
+        const due = toDate(r.dueDate)
+        if (!due) return null
+        const status = statusOf(r)
+        if (status === 'Overdue') return <span className='perf-due is-overdue'>Overdue · {dayjs(due).format('D MMM')}</span>
+        return <span className='perf-due'>{status === 'Completed' ? 'Was due' : 'Due'} {dayjs(due).format('D MMM YYYY')}</span>
+    }
+
     const columns = [
         {
-            title: 'Beneficiary',
-            dataIndex: 'beneficiaryName',
-            key: 'beneficiaryName'
-        },
-        {
             title: 'Intervention',
-            dataIndex: 'interventionTitle',
-            key: 'interventionTitle'
-        },
-        {
-            title: 'Status',
-            key: 'status',
-            render: (_: any, r: AssignedIntervention) => {
-                const n = normalizeStatus(
-                    r.status || r.participantAcceptanceStatus || r.assigneeAcceptanceStatus
-                )
-                return <Tag color={statusColor(n)}>{n}</Tag>
-            }
-        },
-        {
-            title: 'Due Date',
-            dataIndex: 'dueDate',
-            key: 'dueDate',
-            render: (d: any, r: AssignedIntervention) => {
-                const dt = d?.toDate?.() ?? d
-                const overdue = dt
-                    ? dayjs(dt).isBefore(dayjs(), 'day') &&
-                    (r.progress || 0) < 100 &&
-                    normalizeStatus(r.status) !== 'Completed'
-                    : false
-                return (
-                    <span style={{ color: overdue ? '#ff4d4f' : undefined }}>
-                        {dt ? dayjs(dt).format('MMM D, YYYY') : '—'}
-                        {overdue ? ' • Overdue' : ''}
-                    </span>
-                )
-            }
-        },
-        {
-            title: 'Progress',
-            dataIndex: 'progress',
-            key: 'progress',
-            render: (p: number = 0) => (
-                <div style={{ minWidth: 220 }}>
-                    <Progress percent={Math.max(0, Math.min(100, p || 0))} />
+            key: 'intervention',
+            render: (_: unknown, r: AssignedIntervention) => (
+                <div className='perf-cell-title'>
+                    <strong>{r.interventionTitle || 'Untitled intervention'}</strong>
+                    <span>{r.beneficiaryName || '—'}</span>
                 </div>
             )
         },
         {
-            title: 'Time Spent',
-            dataIndex: 'timeSpent',
-            key: 'timeSpent',
-            render: (m?: number) =>
-                typeof m === 'number' ? `${Math.round(m / 60)}h ${m % 60 | 0}m` : '—'
+            title: 'Status',
+            key: 'status',
+            width: 130,
+            render: (_: unknown, r: AssignedIntervention) => {
+                const s = statusOf(r)
+                return <span className={`perf-pill tone-${STATUS_TONE[s]}`}>{statusIcon[s]} {s}</span>
+            }
         },
+        { title: 'Due', key: 'due', width: 170, render: (_: unknown, r: AssignedIntervention) => dueLabel(r) || '—' },
         {
-            title: 'Flags',
+            title: 'Progress',
+            key: 'progress',
+            width: 200,
+            render: (_: unknown, r: AssignedIntervention) => (
+                <Progress percent={Math.max(0, Math.min(100, r.progress || 0))} size='small' strokeColor={progressColour(statusOf(r), token)} />
+            )
+        },
+        { title: 'Time spent', key: 'time', width: 110, render: (_: unknown, r: AssignedIntervention) => timeSpentLabel(r.timeSpent) || '—' },
+        {
+            title: '',
             key: 'flags',
-            render: (_: any, r: AssignedIntervention) =>
-                r.flaggedForReview ? <Tag color='red'>Review</Tag> : null
+            width: 90,
+            render: (_: unknown, r: AssignedIntervention) => r.flaggedForReview ? <Tag color='red' icon={<FlagOutlined />}>Review</Tag> : null
         }
     ]
 
-    // ===== Render =====
+    const periodControl = (
+        <div className='perf-periods' role='group' aria-label='Period'>
+            {PERIODS.map(p => (
+                <button
+                    key={p.key}
+                    type='button'
+                    className={`perf-chip${period === p.key ? ' is-active' : ''}`}
+                    aria-pressed={period === p.key}
+                    onClick={() => setPeriod(p.key)}
+                >
+                    {p.label}
+                </button>
+            ))}
+            {period === 'custom' && (
+                <DatePicker.RangePicker
+                    className='perf-range'
+                    value={customRange as any}
+                    inputReadOnly={isMobile}
+                    allowClear={false}
+                    onChange={value => value?.[0] && value?.[1] && setCustomRange([value[0], value[1]])}
+                />
+            )}
+        </div>
+    )
+
     return (
-        <div style={{ padding: 24, minHeight: '100vh' }}>
-            {/* Header */}
-            <MotionCard
-                style={{ background: 'linear-gradient(90deg,#eef4ff,#f9fbff)' }}
-            >
-                <Row align='middle' justify='space-between'>
-                    <Col>
-                        <Space>
-                            <Button
-                                icon={<ArrowLeftOutlined />}
-                                onClick={() => navigate('/operations/consultants')}
-                            >
-                                Back
-                            </Button>
-                            <div>
-                                <Title level={4} style={{ margin: 0 }}>
-                                    Consultant Performance
-                                </Title>
-                                <Text type='secondary'>{consultantName || consultantId}</Text>
+        <div className='perf-page' style={{ fontFamily: token.fontFamily, padding: isMobile ? '12px 12px 24px' : 24 }}>
+            <Helmet><title>{name ? `${name} · Performance` : 'Coordinator performance'} | Smart Incubation</title></Helmet>
+
+            <motion.header className='perf-head' {...rise(0)}>
+                <Button className='perf-back' shape='circle' icon={<ArrowLeftOutlined />} aria-label='Back to coordinators'
+                    onClick={() => navigate('/operations/coordinators')} />
+                <EntityAvatar name={name || 'Coordinator'} size={isMobile ? 44 : 52} />
+                <div className='perf-who'>
+                    <h1>{name || 'Coordinator'}</h1>
+                    <span>Coordinator performance{range ? ` · ${range[0].format('D MMM YYYY')} – ${range[1].format('D MMM YYYY')}` : ' · all time'}</span>
+                </div>
+                <Tooltip title='Refresh'>
+                    <Button shape='circle' icon={<ReloadOutlined spin={loading} />} aria-label='Refresh' onClick={fetchData} />
+                </Tooltip>
+            </motion.header>
+
+            <motion.div {...rise(0.05)}>{periodControl}</motion.div>
+
+            {error ? (
+                <Result status='warning' title={error} extra={<Button onClick={fetchData}>Try again</Button>} />
+            ) : loading && !rows.length ? (
+                <div className='perf-grid'>
+                    <div className='perf-panel'><Skeleton active paragraph={{ rows: 5 }} /></div>
+                    <div className='perf-panel'><Skeleton active paragraph={{ rows: 5 }} /></div>
+                </div>
+            ) : (
+                <>
+                    <div className='perf-grid'>
+                        {/* Completion at a glance */}
+                        <motion.section className='perf-panel perf-summary' {...rise(0.1)}>
+                            <div className='perf-ring'>
+                                <svg viewBox='0 0 120 120' role='img' aria-label={`${completionRate}% completed`}>
+                                    <circle cx='60' cy='60' r={RING_R} className='perf-ring-track' />
+                                    <motion.circle
+                                        cx='60' cy='60' r={RING_R}
+                                        className='perf-ring-bar'
+                                        stroke={token.colorSuccess}
+                                        strokeDasharray={RING_C}
+                                        initial={reduceMotion ? false : { strokeDashoffset: RING_C }}
+                                        animate={{ strokeDashoffset: RING_C * (1 - completionRate / 100) }}
+                                        transition={reduceMotion ? { duration: 0 } : { duration: 1, ease: 'easeOut', delay: 0.2 }}
+                                    />
+                                </svg>
+                                <div className='perf-ring-centre'>
+                                    <strong>{completionRate}%</strong>
+                                    <span>completed</span>
+                                </div>
                             </div>
-                        </Space>
-                    </Col>
-                    <Col>
-                        <Space>
-                            <RangePicker
-                                allowEmpty={[false, false]}
-                                value={range as any}
-                                onChange={v => setRange(v as any)}
-                                placeholder={['From', 'To']}
-                            />
-                            <Tooltip title='Refresh'>
-                                <Button icon={<ReloadOutlined />} onClick={fetchData} />
-                            </Tooltip>
-                        </Space>
-                    </Col>
-                </Row>
-            </MotionCard>
+                            <div className='perf-summary-facts'>
+                                <div>
+                                    <span className='perf-label'>Average progress</span>
+                                    <Progress percent={avgProgress} size='small' showInfo={false} strokeColor={PROGRESS_BLUE} />
+                                    <strong>{avgProgress}%</strong>
+                                </div>
+                                <div>
+                                    <span className='perf-label'>Average rating</span>
+                                    {avgRating != null ? (
+                                        <strong className='perf-rating'><StarFilled /> {avgRating} <small>/ 5 · {ratings.length} {ratings.length === 1 ? 'rating' : 'ratings'}</small></strong>
+                                    ) : <span className='perf-muted'>No ratings yet</span>}
+                                </div>
+                                <div>
+                                    <span className='perf-label'>Time logged</span>
+                                    {totalMinutes > 0 ? <strong><FieldTimeOutlined /> {timeSpentLabel(totalMinutes)}</strong> : <span className='perf-muted'>None logged</span>}
+                                </div>
+                            </div>
+                        </motion.section>
 
-            {/* KPIs */}
-            <Row gutter={[16, 16]} style={{ marginTop: 12 }}>
-                <Col xs={24} sm={12} md={6}>
-                    <MotionCard style={{ padding: '16px 20px' }}>
-                        <Statistic
-                            title='Assigned'
-                            value={totalAssigned}
-                            prefix={<ProfileOutlined />}
-                        />
-                    </MotionCard>
-                </Col>
-                <Col xs={24} sm={12} md={6}>
-                    <MotionCard style={{ padding: '16px 20px' }}>
-                        <Statistic
-                            title='Completed'
-                            value={completedCount}
-                            prefix={<CheckCircleOutlined style={{ color: '#52c41a' }} />}
-                        />
-                    </MotionCard>
-                </Col>
-                <Col xs={24} sm={12} md={6}>
-                    <MotionCard style={{ padding: '16px 20px' }}>
-                        <Statistic
-                            title='Completion Rate'
-                            value={`${completionRate}%`}
-                            prefix={<RiseOutlined />}
-                        />
-                    </MotionCard>
-                </Col>
-                <Col xs={24} sm={12} md={6}>
-                    <MotionCard style={{ padding: '16px 20px' }}>
-                        <Statistic
-                            title='Avg Progress'
-                            value={`${avgProgress}%`}
-                            prefix={<DashboardOutlined />}
-                        />
-                    </MotionCard>
-                </Col>
-            </Row>
+                        {/* Status tiles double as the list filter. */}
+                        <motion.section className='perf-panel' {...rise(0.15)}>
+                            <div className='perf-panel-head'>
+                                <h2>Assignments</h2>
+                                <span className='perf-muted'><ProfileOutlined /> {total} in this period</span>
+                            </div>
+                            <div className='perf-tiles'>
+                                {STATUSES.map(s => {
+                                    const share = total ? Math.round((counts[s] / total) * 100) : 0
+                                    const active = statusFilter === s
+                                    return (
+                                        <button
+                                            key={s}
+                                            type='button'
+                                            className={`perf-tile tone-${STATUS_TONE[s]}${active ? ' is-active' : ''}`}
+                                            aria-pressed={active}
+                                            onClick={() => setStatusFilter(active ? null : s)}
+                                        >
+                                            <span className='perf-tile-icon'>{statusIcon[s]}</span>
+                                            <strong>{counts[s]}</strong>
+                                            <span>{s}</span>
+                                            <span className='perf-tile-bar' aria-hidden='true'>
+                                                <motion.span
+                                                    initial={reduceMotion ? false : { width: 0 }}
+                                                    animate={{ width: `${share}%` }}
+                                                    transition={{ duration: reduceMotion ? 0 : 0.7, ease: 'easeOut', delay: 0.25 }}
+                                                />
+                                            </span>
+                                        </button>
+                                    )
+                                })}
+                            </div>
+                        </motion.section>
+                    </div>
 
-            {/* Charts */}
-            <Row gutter={16} style={{ marginTop: 12 }}>
-                <Col xs={24} md={12}>
-                    <MotionCard
-                        title='Assignments by Status'
-                        extra={
-                            <Space>
-                                <Button
-                                    size='small'
-                                    disabled={!donutStatus}
-                                    onClick={() => setDonutStatus(null)}
-                                >
-                                    Clear
-                                </Button>
-                                <Button
-                                    type='text'
-                                    icon={<FullscreenOutlined />}
-                                    onClick={() => setExpanded('status')}
-                                >
-                                    Expand
-                                </Button>
-                            </Space>
-                        }
-                    >
-                        {loading && !filtered.length ? (
-                            <Empty description='Loading…' />
-                        ) : (
-                            <HighchartsReact highcharts={Highcharts} options={statusDonut} />
-                        )}
-                    </MotionCard>
-                </Col>
+                    <motion.section className='perf-panel' {...rise(0.2)}>
+                        <div className='perf-panel-head'>
+                            <h2>Assigned vs completed</h2>
+                            <span className='perf-muted'>Last 6 months</span>
+                        </div>
+                        {total ? <HighchartsReact highcharts={Highcharts} options={chartOptions} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description='Nothing assigned in this period' />}
+                    </motion.section>
 
-                <Col xs={24} md={12}>
-                    <MotionCard
-                        title='Assigned vs Completed (Monthly)'
-                        extra={
-                            <Button
-                                type='text'
-                                icon={<FullscreenOutlined />}
-                                onClick={() => setExpanded('monthly')}
-                            >
-                                Expand
-                            </Button>
-                        }
-                    >
-                        {loading && !filtered.length ? (
-                            <Empty description='Loading…' />
-                        ) : (
-                            <>
-                                <HighchartsReact
-                                    highcharts={Highcharts}
-                                    options={assignedVsCompleted}
-                                />
-                                {avgRating != null && (
-                                    <div
-                                        style={{
-                                            marginTop: 12,
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            gap: 8
-                                        }}
-                                    >
-                                        <StarFilled style={{ color: '#faad14' }} />
-                                        <Text strong>Avg Rating:</Text> <Text>{avgRating} / 5</Text>
-                                    </div>
+                    <motion.section className='perf-panel' {...rise(0.25)}>
+                        <div className='perf-panel-head perf-list-head'>
+                            <h2>
+                                Interventions
+                                {statusFilter && (
+                                    <button type='button' className={`perf-pill tone-${STATUS_TONE[statusFilter]} perf-filter-pill`} onClick={() => setStatusFilter(null)}>
+                                        {statusFilter} ✕
+                                    </button>
                                 )}
-                            </>
-                        )}
-                    </MotionCard>
-                </Col>
-            </Row>
+                            </h2>
+                            <Input
+                                allowClear
+                                prefix={<SearchOutlined />}
+                                placeholder='Search SME or intervention'
+                                value={search}
+                                onChange={e => setSearch(e.target.value)}
+                                className='perf-search'
+                            />
+                        </div>
 
-            {/* Table */}
-            <Row style={{ marginTop: 16 }}>
-                <Col span={24}>
-                    <MotionCard title='Current Interventions'>
-                        <AnimatePresence mode='wait'>
+                        <AnimatePresence mode='wait' initial={false}>
                             <motion.div
-                                key={tableAnimKey}
-                                initial={{ opacity: 0, y: 8 }}
+                                key={`${statusFilter || 'all'}-${period}`}
+                                initial={reduceMotion ? false : { opacity: 0, y: 6 }}
                                 animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0, y: -8 }}
-                                transition={{ duration: 0.25 }}
+                                exit={reduceMotion ? undefined : { opacity: 0, y: -6 }}
+                                transition={{ duration: 0.2 }}
                             >
-                                <Table
-                                    columns={columns as any}
-                                    dataSource={tableRows}
-                                    rowKey='id'
-                                    pagination={{ pageSize: 8 }}
-                                    size='small'
-                                    loading={loading}
-                                />
-                                {!loading && tableRows.length === 0 && (
-                                    <Empty style={{ marginTop: 12 }} />
+                                {!listRows.length ? (
+                                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
+                                        description={rows.length ? 'No interventions match' : 'No interventions assigned to this coordinator yet'} />
+                                ) : isMobile ? (
+                                    <div className='perf-cards'>
+                                        {listRows.slice(0, visibleCount).map(r => {
+                                            const s = statusOf(r)
+                                            return (
+                                                <article key={r.id} className='perf-card'>
+                                                    <div className='perf-card-head'>
+                                                        <div className='perf-cell-title'>
+                                                            <strong>{r.interventionTitle || 'Untitled intervention'}</strong>
+                                                            <span>{r.beneficiaryName || '—'}</span>
+                                                        </div>
+                                                        <span className={`perf-pill tone-${STATUS_TONE[s]}`}>{s}</span>
+                                                    </div>
+                                                    <Progress percent={Math.max(0, Math.min(100, r.progress || 0))} size='small'
+                                                        strokeColor={progressColour(s, token)} />
+                                                    <div className='perf-card-meta'>
+                                                        {dueLabel(r)}
+                                                        {timeSpentLabel(r.timeSpent) && <span><FieldTimeOutlined /> {timeSpentLabel(r.timeSpent)}</span>}
+                                                        {r.flaggedForReview && <span className='perf-due is-overdue'><FlagOutlined /> Review</span>}
+                                                    </div>
+                                                </article>
+                                            )
+                                        })}
+                                        {listRows.length > visibleCount && (
+                                            <Button block onClick={() => setVisibleCount(c => c + 10)}>Show more ({listRows.length - visibleCount} left)</Button>
+                                        )}
+                                    </div>
+                                ) : (
+                                    <Table
+                                        columns={columns as any}
+                                        dataSource={listRows}
+                                        rowKey='id'
+                                        size='middle'
+                                        pagination={{ pageSize: 10, hideOnSinglePage: true, showSizeChanger: false }}
+                                    />
                                 )}
                             </motion.div>
                         </AnimatePresence>
-                    </MotionCard>
-                </Col>
-            </Row>
-
-            {/* Expanded chart modal */}
-            <Modal
-                open={!!expanded}
-                onCancel={() => setExpanded(null)}
-                footer={null}
-                width={1000}
-                title={
-                    expanded === 'status'
-                        ? 'Assignments by Status'
-                        : 'Assigned vs Completed (Monthly)'
-                }
-                destroyOnClose
-            >
-                {expanded === 'status' && (
-                    <HighchartsReact
-                        highcharts={Highcharts}
-                        options={expandedOptions(statusDonut)}
-                    />
-                )}
-                {expanded === 'monthly' && (
-                    <HighchartsReact
-                        highcharts={Highcharts}
-                        options={expandedOptions(assignedVsCompleted)}
-                    />
-                )}
-            </Modal>
+                    </motion.section>
+                </>
+            )}
         </div>
     )
 }
