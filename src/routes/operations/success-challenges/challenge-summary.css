@@ -2,9 +2,6 @@
 .challenge-sheet .ant-modal-body {
     padding-top: 4px;
 }
-.challenge-sheet-head {
-    padding-right: 28px; /* clear of the close button */
-}
 .challenge-sheet-kicker {
     display: flex;
     flex-wrap: wrap;
@@ -140,13 +137,28 @@
     justify-content: flex-end;
     gap: 8px;
 }
+/* The close button sits in line with the status row, as a round button. */
+.challenge-sheet .ant-modal-close {
+    top: 22px;
+    inset-inline-end: 18px;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--ant-color-fill-tertiary, rgba(0, 0, 0, 0.04));
+}
+.challenge-sheet-kicker {
+    min-height: 32px;
+    padding-right: 44px; /* clear of the close button */
+}
+.challenge-sheet-actions .ant-btn {
+    margin: 0 !important;
+}
 @media (max-width: 767px) {
     .challenge-sheet-title { font-size: 20px; }
-    .challenge-sheet-actions {
-        flex-direction: column-reverse;
-    }
+    /* Side by side, sharing the width. */
     .challenge-sheet-actions .ant-btn {
+        flex: 1 1 0;
+        min-width: 0;
         height: 44px;
-        margin: 0 !important;
     }
 }

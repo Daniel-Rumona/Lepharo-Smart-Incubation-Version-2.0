@@ -3,7 +3,6 @@ import { Button, Modal, Timeline, Typography, theme } from 'antd'
 import { BellOutlined, CalendarOutlined, CheckCircleOutlined, EditOutlined, ExclamationCircleOutlined, FlagOutlined, SyncOutlined, TeamOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
-import { useIsMobile } from '@/hooks/useIsMobile'
 import './challenge-summary.css'
 
 dayjs.extend(relativeTime)
@@ -79,7 +78,6 @@ const checkInDetail = (entry: CheckIn) =>
  * viewer's actions in the footer. Mitigated challenges get the story view.
  */
 const ChallengeSummaryModal: React.FC<Props> = ({ challenge, onClose, onCheckIn, onFollowUp, onUpdate }) => {
-    const isMobile = useIsMobile()
     const { token } = theme.useToken()
     const checkIns = [...(challenge?.checkIns || [])].sort((a, b) => (toDate(a.answeredAt)?.getTime() || 0) - (toDate(b.answeredAt)?.getTime() || 0))
     const latest = checkIns[checkIns.length - 1]
@@ -107,10 +105,11 @@ const ChallengeSummaryModal: React.FC<Props> = ({ challenge, onClose, onCheckIn,
         }))
     ].sort((a, b) => (a.at?.getTime() || 0) - (b.at?.getTime() || 0)) : []
 
+    // Secondary first, the main action last (on the right, nearest the thumb).
     const actions = [
-        onCheckIn && <Button key='check-in' type='primary' icon={<CheckCircleOutlined />} onClick={onCheckIn} block={isMobile}>Check in</Button>,
-        onFollowUp && <Button key='follow-up' danger={overdue} icon={<BellOutlined />} onClick={onFollowUp} block={isMobile}>Follow up</Button>,
-        onUpdate && <Button key='update' icon={<EditOutlined />} onClick={onUpdate} block={isMobile}>Update</Button>
+        onUpdate && <Button key='update' icon={<EditOutlined />} onClick={onUpdate}>Update</Button>,
+        onFollowUp && <Button key='follow-up' type={onCheckIn ? 'default' : 'primary'} danger={overdue} icon={<BellOutlined />} onClick={onFollowUp}>Follow up</Button>,
+        onCheckIn && <Button key='check-in' type='primary' icon={<CheckCircleOutlined />} onClick={onCheckIn}>Check in</Button>
     ].filter(Boolean)
 
     return (
