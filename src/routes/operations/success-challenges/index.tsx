@@ -45,6 +45,7 @@ import {
     FilePdfOutlined,
     PictureOutlined,
     PlusOutlined,
+    RightOutlined,
     TeamOutlined,
     RobotOutlined,
     SearchOutlined,
@@ -498,6 +499,8 @@ const SuccessChallengesPage: React.FC = () => {
     const [sendingFollowUp, setSendingFollowUp] = useState(false)
     const [storyDepartmentLabel, setStoryDepartmentLabel] = useState('My department')
     const [statusFilter, setStatusFilter] = useState<ChallengeStatus | 'all'>('all')
+    // Phones show challenges a page at a time with "Show more" (renderMobileChallenges).
+    const [mobileChallengeCount, setMobileChallengeCount] = useState(10)
     const [challengeTypeFilter, setChallengeTypeFilter] = useState<ChallengeType | 'all'>('all')
 
     useEffect(() => {
@@ -1230,6 +1233,110 @@ const SuccessChallengesPage: React.FC = () => {
         </Space>
     )
 
+    const STATUS_COLORS: Record<string, string> = { Open: '#fa8c16', 'In Progress': '#1677ff', Resolved: '#52c41a', Closed: '#8c8c8c' }
+    const statusColor = (status?: string) => STATUS_COLORS[clean(status) || 'Open'] || STATUS_COLORS.Open
+    const smeSummary = (names?: string[]) =>
+        !names?.length ? '' : names.length === 1 ? names[0] : `${names[0]} +${names.length - 1}`
+
+    /** Due date as a short phrase, flagged when it has passed or is today. */
+    const dueBadge = (record: Challenge) => {
+        const value: any = record.dueDate
+        if (!value?.toDate?.()) return null
+        const due = dayjs(value.toDate())
+        const open = !isClosedStatus(record.status)
+        if (open && due.isBefore(dayjs(), 'day')) return <span className='challenge-due is-overdue'><CalendarOutlined /> Overdue · {due.format('D MMM')}</span>
+        if (open && due.isSame(dayjs(), 'day')) return <span className='challenge-due is-today'><CalendarOutlined /> Due today</span>
+        return <span className='challenge-due'><CalendarOutlined /> Due {due.format('D MMM YYYY')}</span>
+    }
+
+    /**
+     * Challenges on phones: status chips that filter, then one tappable card per
+     * challenge (tap opens it; Check in / Follow up / Update sit on the card).
+     */
+    const renderMobileChallenges = () => {
+        if (loading) return <Space direction='vertical' size={12} style={{ width: '100%' }}>{[0, 1, 2].map(i => <Skeleton key={i} active paragraph={{ rows: 2 }} />)}</Space>
+        const chips: Array<{ key: ChallengeStatus | 'all'; label: string; count: number }> = [
+            { key: 'all', label: 'All', count: totalChallenges },
+            ...(['Open', 'In Progress', 'Resolved', 'Closed'] as ChallengeStatus[])
+                .map(status => ({ key: status, label: status, count: statusCount(status) }))
+                .filter(chip => chip.count > 0 || chip.key === statusFilter)
+        ]
+        const visible = filteredChallenges.slice(0, mobileChallengeCount)
+        return (
+            <div className='challenge-mobile' style={{ fontFamily: token.fontFamily }}>
+                {totalChallenges > 0 && (
+                    <div className='challenge-chips' role='group' aria-label='Filter by status'>
+                        {chips.map(chip => (
+                            <button
+                                key={chip.key}
+                                type='button'
+                                className={`challenge-chip${statusFilter === chip.key ? ' is-active' : ''}`}
+                                aria-pressed={statusFilter === chip.key}
+                                style={chip.key === 'all' ? undefined : { ['--chip-dot' as any]: statusColor(chip.key) }}
+                                onClick={() => { setStatusFilter(chip.key); setMobileChallengeCount(10) }}
+                            >
+                                {chip.key !== 'all' && <span className='challenge-chip-dot' aria-hidden='true' />}
+                                {chip.label}
+                                <span className='challenge-chip-count'>{chip.count}</span>
+                            </button>
+                        ))}
+                    </div>
+                )}
+                {visible.length === 0 ? (
+                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={totalChallenges ? 'No challenges match these filters' : 'No challenges recorded yet'} />
+                ) : (
+                    <div className='challenge-cards'>
+                        {visible.map(record => {
+                            const followUp = !isClosedStatus(record.status) && !ownsChallenge(record) && followsUpOn(record)
+                            const checkIn = !isClosedStatus(record.status) && ownsChallenge(record)
+                            const sme = smeSummary(record.smeNames)
+                            const steps = record.mitigationSteps?.length || 0
+                            const meta = [showDepartmentColumn ? record.departmentName : '', record.challengeType && record.challengeType !== 'General' && record.challengeType !== 'Unresponsive SMEs' ? record.challengeType : '']
+                                .map(clean).filter(Boolean)
+                            return (
+                                <article
+                                    key={record.id}
+                                    className={`challenge-mcard${isOverdue(record) ? ' is-overdue' : ''}`}
+                                    style={{ ['--status-color' as any]: statusColor(record.status) }}
+                                    role='button'
+                                    tabIndex={0}
+                                    aria-label={`${record.title}, ${record.status || 'Open'}. Open details`}
+                                    onClick={() => setViewChallenge(record)}
+                                    onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setViewChallenge(record) } }}
+                                >
+                                    <div className='challenge-mcard-head'>
+                                        <h3 className='challenge-mcard-title'>{record.title}</h3>
+                                        <span className='challenge-mcard-status'>{record.status || 'Open'}</span>
+                                    </div>
+                                    {meta.length > 0 && <div className='challenge-mcard-meta'>{meta.join(' · ')}</div>}
+                                    <div className='challenge-mcard-facts'>
+                                        {dueBadge(record)}
+                                        {record.challengeType === 'Unresponsive SMEs' && <span className='challenge-fact is-warn'>Unresponsive SMEs</span>}
+                                        {sme && <span className='challenge-fact' title={record.smeNames?.join(', ')}><TeamOutlined /> {sme}</span>}
+                                        {steps > 0 && <span className='challenge-fact'><CheckCircleOutlined /> {steps} mitigation {steps === 1 ? 'step' : 'steps'}</span>}
+                                    </div>
+                                    {(checkIn || followUp || ownsChallenge(record)) && (
+                                        <div className='challenge-mcard-actions' onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+                                            {checkIn && <Button size='small' type='primary' ghost icon={<CheckCircleOutlined />} onClick={() => setCheckInChallenge(record)}>Check in</Button>}
+                                            {followUp && <Button size='small' danger={isOverdue(record)} icon={<BellOutlined />} onClick={() => { setFollowUpNote(''); setFollowUpChallenge(record) }}>Follow up</Button>}
+                                            {ownsChallenge(record) && <Button size='small' onClick={() => openChallengeModal(record)}>Update</Button>}
+                                        </div>
+                                    )}
+                                    <RightOutlined className='challenge-mcard-chevron' aria-hidden='true' />
+                                </article>
+                            )
+                        })}
+                    </div>
+                )}
+                {filteredChallenges.length > visible.length && (
+                    <Button block style={{ marginTop: 12 }} onClick={() => setMobileChallengeCount(count => count + 10)}>
+                        Show more ({filteredChallenges.length - visible.length} left)
+                    </Button>
+                )}
+            </div>
+        )
+    }
+
     const challengeColumns: ColumnsType<Challenge> = [
         {
             title: 'Challenge',
@@ -1465,7 +1572,7 @@ const SuccessChallengesPage: React.FC = () => {
                                 <Button type='primary' icon={<PlusOutlined />} onClick={() => { resetStoryFilters(); openStoryModal() }}>Create the first story or event</Button>
                             </Empty>
                         )
-                    ) : (
+                    ) : isMobile ? renderMobileChallenges() : (
                         <Row gutter={[16, 16]}>
                             {(loading || totalChallenges > 0) && (
                                 <Col xs={24} lg={7} xl={5}>
@@ -1489,32 +1596,6 @@ const SuccessChallengesPage: React.FC = () => {
                                     skeletonRows={6}
                                     skeletonColumns={showDepartmentColumn ? 7 : 6}
                                 >
-                                    {isMobile ? (
-                                        <List
-                                            className='challenge-card-list'
-                                            dataSource={filteredChallenges}
-                                            locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description='No challenges match' /> }}
-                                            pagination={filteredChallenges.length > 8 ? { pageSize: 8, size: 'small', align: 'center' } : false}
-                                            renderItem={record => (
-                                                <List.Item key={record.id} className='challenge-card'>
-                                                    <div style={{ width: '100%' }}>
-                                                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'flex-start' }}>
-                                                            <Typography.Text strong style={{ fontSize: 15, minWidth: 0, overflowWrap: 'anywhere' }}>{record.title}</Typography.Text>
-                                                            {renderStatus(record.status)}
-                                                        </div>
-                                                        {record.challengeType === 'Unresponsive SMEs' && <Tag color='volcano' style={{ marginTop: 6 }}>Unresponsive SMEs</Tag>}
-                                                        <dl className='challenge-card-meta'>
-                                                            {showDepartmentColumn && <><dt>Department</dt><dd>{record.departmentName || '-'}</dd></>}
-                                                            <dt>SMEs</dt><dd>{record.smeNames?.length ? record.smeNames.join(', ') : '-'}</dd>
-                                                            <dt>Due</dt><dd>{renderDueDate(record, true)}</dd>
-                                                            <dt>Mitigation steps</dt><dd>{record.mitigationSteps?.length || 0}</dd>
-                                                        </dl>
-                                                        {renderChallengeActions(record)}
-                                                    </div>
-                                                </List.Item>
-                                            )}
-                                        />
-                                    ) : (
                                     <Table
                                         rowKey='id'
                                         columns={challengeColumns}
@@ -1555,7 +1636,6 @@ const SuccessChallengesPage: React.FC = () => {
                                         }}
                                         pagination={{ pageSize: 8 }}
                                     />
-                                    )}
                                 </MotionCard>
                             </Col>
                         </Row>

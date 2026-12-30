@@ -404,25 +404,141 @@ html[data-theme="dark"] .story-card-slim .ant-card-actions {
 
 /* Rounded corners for every non-circular button on this page and its modals */
 
-/* Challenges on phones: one card per challenge instead of the wide table. */
-.challenge-card-list .challenge-card {
-    padding: 14px 0;
+/* Challenges on phones (renderMobileChallenges): status chips, then one
+   tappable card per challenge with a strip in its status colour. */
+.challenge-chips {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 2px 2px 10px;
+    margin: 0 -2px 4px;
+    scrollbar-width: none;
 }
-.challenge-card-list .challenge-card:first-child {
-    padding-top: 0;
-}
-.challenge-card-meta {
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: 4px 12px;
-    margin: 10px 0 12px;
+.challenge-chips::-webkit-scrollbar { display: none; }
+.challenge-chip {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 16px;
+    border: 1px solid var(--ant-color-border, #d9d9d9);
+    background: var(--ant-color-bg-container, #fff);
+    color: var(--ant-color-text, rgba(0, 0, 0, 0.88));
+    font: inherit;
     font-size: 13px;
+    cursor: pointer;
 }
-.challenge-card-meta dt {
-    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+.challenge-chip.is-active {
+    border-color: var(--app-accent, #1677ff);
+    background: color-mix(in srgb, var(--app-accent, #1677ff) 10%, transparent);
+    color: var(--app-accent, #1677ff);
+    font-weight: 600;
 }
-.challenge-card-meta dd {
+.challenge-chip-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--chip-dot);
+}
+.challenge-chip-count {
+    min-width: 20px;
+    padding: 0 6px;
+    border-radius: 10px;
+    background: var(--ant-color-fill-secondary, rgba(0, 0, 0, 0.06));
+    font-size: 12px;
+    font-weight: 600;
+    text-align: center;
+}
+.challenge-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.challenge-mcard {
+    position: relative;
+    padding: 12px 32px 12px 18px;
+    border-radius: 12px;
+    background: var(--ant-color-bg-container, #fff);
+    border: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    cursor: pointer;
+    overflow: hidden;
+    -webkit-tap-highlight-color: transparent;
+}
+.challenge-mcard::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 4px;
+    background: var(--status-color);
+}
+.challenge-mcard:active { background: var(--ant-color-fill-quaternary, rgba(0, 0, 0, 0.02)); }
+.challenge-mcard:focus-visible { outline: 2px solid var(--app-accent, #1677ff); outline-offset: 2px; }
+.challenge-mcard-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+}
+.challenge-mcard-title {
     margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.35;
     min-width: 0;
     overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.challenge-mcard-status {
+    flex: 0 0 auto;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 20px;
+    padding: 0 8px;
+    border-radius: 10px;
+    color: var(--status-color);
+    background: color-mix(in srgb, var(--status-color) 12%, transparent);
+}
+.challenge-mcard-meta {
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+}
+.challenge-mcard-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    margin-top: 8px;
+    font-size: 12.5px;
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.65));
+}
+.challenge-mcard-facts:empty { display: none; }
+.challenge-fact, .challenge-due {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+}
+.challenge-fact.is-warn { color: #d4380d; }
+.challenge-due.is-overdue { color: #cf1322; font-weight: 600; }
+.challenge-due.is-today { color: #d46b08; font-weight: 600; }
+.challenge-mcard-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+}
+/* Tapping the card opens it: a chevron on the right edge says so. */
+.challenge-mcard-chevron {
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 12px;
+    color: var(--ant-color-text-quaternary, rgba(0, 0, 0, 0.3));
 }
