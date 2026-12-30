@@ -4,7 +4,6 @@ import {
     Col,
     Row,
     Space,
-    Tag,
     Typography,
     Segmented,
     message,
@@ -16,14 +15,9 @@ import {
 } from 'antd'
 import {
     ClockCircleOutlined,
-    EnvironmentOutlined,
-    CoffeeOutlined,
-    PlayCircleOutlined,
-    StopOutlined,
     CheckCircleOutlined,
     ExclamationCircleOutlined,
     HourglassOutlined,
-    ReloadOutlined,
     BankOutlined,
     DownloadOutlined,
     UserOutlined,
@@ -71,6 +65,8 @@ import {
 } from './timesheetUtils'
 import AttendanceHeatmapCard from './AttendanceHeatmapCard'
 import AttendanceDensityCard from './AttendanceDensityCard'
+import TodayClockCard from './TodayClockCard'
+import { useIsMobile } from '@/hooks/useIsMobile'
 import './clock-in.css'
 
 dayjs.extend(quarterOfYear)
@@ -221,6 +217,8 @@ const ClockinPage = () => {
     const [leaveRequests, setLeaveRequests] = useState<LeaveRequestEntry[]>([])
     const [loading, setLoading] = useState(true)
     const [nowTick, setNowTick] = useState(Date.now())
+    const isMobile = useIsMobile()
+    const [customRangeOpen, setCustomRangeOpen] = useState(false)
 
     const [overtimeModalOpen, setOvertimeModalOpen] = useState(false)
     const [overtimeReasonDraft, setOvertimeReasonDraft] = useState('')
@@ -1149,19 +1147,6 @@ const ClockinPage = () => {
         }
     }
 
-    const getStatusTag = (status: string) => {
-        switch (status) {
-            case 'checked_in':
-                return <Tag color='green'>Checked In</Tag>
-            case 'checked_out':
-                return <Tag color='default'>Checked Out</Tag>
-            case 'on_break':
-                return <Tag color='orange'>On Break</Tag>
-            default:
-                return <Tag>{status}</Tag>
-        }
-    }
-
     if (loading || identityLoading || branchSchedule.loading) {
         return (
             <div style={{ padding: 24 }}>
@@ -1170,11 +1155,65 @@ const ClockinPage = () => {
         )
     }
 
-    const locationNeedsAttention = ['denied', 'error', 'unsupported'].includes(locationState.status)
-    const isWorking = currentStatus === 'checked_in' || currentStatus === 'on_break'
+    const todayFlags: Array<{ label: string; tone: 'warning' | 'info' | 'success' | 'error' }> = [
+        ...(todayEntry?.lateBy && todayEntry.lateBy !== '0m' ? [{ label: `Late ${todayEntry.lateBy}`, tone: 'warning' as const }] : []),
+        ...(todayEntry?.autoClockedOut ? [{ label: 'Auto clocked out', tone: 'warning' as const }] : []),
+        ...(todayEntry?.overtimeApprovalStatus === 'pending' ? [{ label: 'Overtime pending', tone: 'warning' as const }] : []),
+        ...(todayEntry?.overtimeApprovalStatus === 'approved' ? [{ label: 'Overtime approved', tone: 'success' as const }] : []),
+        ...(todayEntry?.overtimeApprovalStatus === 'rejected' ? [{ label: 'Overtime rejected', tone: 'error' as const }] : [])
+    ]
+    const todayCard = (
+        <TodayClockCard
+            firstName={String(user?.name || '').trim().split(/\s+/)[0] || undefined}
+            status={currentStatus}
+            elapsed={currentElapsed}
+            workedMinutes={todayMinutesWorked}
+            shift={todayHours}
+            checkIn={todayEntry?.checkIn}
+            checkOut={currentStatus === 'checked_out' ? todayEntry?.checkOut : null}
+            dayEnded={pastClosingTimeToday}
+            canClockIn={canClockIn}
+            location={{
+                status: locationState.status,
+                label: displayLocationLabel,
+                accuracy: locationState.accuracy,
+                atCenter: centerLocation && locationState.status === 'ready' ? isAtConfiguredCenter : null
+            }}
+            onRefreshLocation={requestBrowserLocation}
+            breakInfo={{ running: currentBreakElapsed, startedAt: activeBreakStart, minutesToday: todayBreakMinutes }}
+            flags={todayFlags}
+            onAction={action => handleClockAction(action)}
+        />
+    )
+
+    // Work history periods: quick chips, or a custom range.
+    const periodPresets: Array<{ key: string; label: string; range: [Dayjs, Dayjs] }> = [
+        { key: 'week', label: 'This week', range: getCurrentWorkWeekRange() },
+        { key: 'month', label: 'This month', range: [dayjs().startOf('month'), dayjs().endOf('month')] },
+        { key: 'quarter', label: 'This quarter', range: [dayjs().startOf('quarter'), dayjs().endOf('quarter')] }
+    ]
+    const activePreset = periodPresets.find(preset =>
+        preset.range[0].isSame(dateRange[0], 'day') && preset.range[1].isSame(dateRange[1], 'day'))?.key || 'custom'
+    const rangePicker = (
+        <DatePicker.RangePicker
+            value={dateRange}
+            allowClear={false}
+            inputReadOnly={isMobile}
+            presets={periodPresets.map(preset => ({ label: preset.label, value: preset.range }))}
+            disabledDate={(current, info) => {
+                if (!current || !info?.from) return false
+                return Math.abs(current.diff(info.from, 'day')) > MAX_DATE_RANGE_DAYS
+            }}
+            onChange={value => {
+                if (!value?.[0] || !value?.[1]) return
+                setDateRange([value[0], value[1]])
+            }}
+            style={isMobile ? { width: '100%' } : undefined}
+        />
+    )
 
     return (
-        <div style={{ padding: 20, minHeight: '100vh' }}>
+        <div className='timesheet-page' style={{ padding: isMobile ? '12px 12px 16px' : 20, minHeight: '100vh' }}>
 
             {canSeeTeamAnalytics && (
                 <DashboardHeaderCard
@@ -1248,303 +1287,63 @@ const ClockinPage = () => {
                             action={<Button onClick={branchSchedule.retry}>Retry</Button>}
                         />
                     )}
-                    <Row gutter={[16, 16]} className='timesheet-metrics'>
-                        <Col xs={24} sm={12} xl={6}>
+                    {isMobile && <div style={{ marginBottom: 12 }}>{todayCard}</div>}
+                    <Row gutter={isMobile ? [10, 10] : [16, 16]} className='timesheet-metrics'>
+                        <Col xs={12} sm={12} xl={6}>
                             <MetricTile
                                 icon={<ClockCircleOutlined />}
                                 tone='info'
                                 title='Planned hours'
+                                mobileTitle='Planned'
+                                compact={isMobile}
                                 value={branchSchedule.error ? 'Unavailable' : formatMinutes(filteredExpectedMinutes)}
                                 subtitle={`Days worked: ${filteredWorkedDaysCount}/${filteredExpectedDays}`}
                             />
                         </Col>
-                        <Col xs={24} sm={12} xl={6}>
+                        <Col xs={12} sm={12} xl={6}>
                             <MetricTile
                                 icon={<CheckCircleOutlined />}
                                 tone='success'
                                 title='Worked hours'
+                                mobileTitle='Worked'
+                                compact={isMobile}
                                 value={formatMinutes(filteredWorkedMinutes)}
                                 subtitle='Recorded in selected period'
+                                mobileSubtitle='In this period'
                             />
                         </Col>
-                        <Col xs={24} sm={12} xl={6}>
+                        <Col xs={12} sm={12} xl={6}>
                             <MetricTile
                                 icon={<HourglassOutlined />}
                                 tone='warning'
                                 title='Late in period'
+                                mobileTitle='Late'
+                                compact={isMobile}
                                 value={`${filteredLateMinutes}m`}
                                 subtitle='Accumulated late minutes'
+                                mobileSubtitle='Minutes late'
                             />
                         </Col>
-                        <Col xs={24} sm={12} xl={6}>
+                        <Col xs={12} sm={12} xl={6}>
                             <MetricTile
                                 icon={<ExclamationCircleOutlined />}
                                 tone='info'
                                 title='Overtime'
+                                mobileTitle='Overtime'
+                                compact={isMobile}
                                 value={formatMinutes(filteredOvertimeMinutes)}
                                 subtitle='In the selected period'
+                                mobileSubtitle='In this period'
                             />
                         </Col>
                     </Row>
 
                     <Row gutter={[16, 16]}>
-                        <Col xs={24} lg={8}>
-                            <MotionCard
-                                className='clock-panel'
-                                styles={{ body: { padding: 16 } }}
-                            >
-                                <div
-                                    className='clock-panel__topline'
-                                    style={{ marginBottom: 4 }}
-                                >
-                                    <span className={`clock-panel__dot clock-panel__dot--${currentStatus}`} />
-                                    <Text strong>
-                                        {currentStatus === 'checked_in'
-                                            ? 'You are clocked in'
-                                            : currentStatus === 'on_break'
-                                                ? 'You are on a break'
-                                                : 'Ready to start your day'}
-                                    </Text>
-                                    <span className='clock-panel__status'>
-                                        {getStatusTag(currentStatus)}
-                                    </span>
-                                </div>
-
-                                <div
-                                    style={{
-                                        textAlign: 'center',
-                                        padding: '6px 0 8px'
-                                    }}
-                                >
-                                    <div
-                                        style={{
-                                            fontSize: 28,
-                                            lineHeight: 1.05,
-                                            fontWeight: 800,
-                                            letterSpacing: '.04em',
-                                            fontVariantNumeric: 'tabular-nums'
-                                        }}
-                                    >
-                                        {isWorking ? currentElapsed : '00:00:00'}
-                                    </div>
-                                    <Text type='secondary' style={{ fontSize: 12 }}>
-                                        {isWorking
-                                            ? `Current session${todayEntry?.checkIn ? ` • checked in ${todayEntry.checkIn}` : ''}`
-                                            : 'Clock in when you are ready'}
-                                    </Text>
-                                </div>
-
-                                {(isWorking || !pastClosingTimeToday) && (
-                                    <>
-                                        <div
-                                            className={`location-check location-check--${locationState.status}`}
-                                            style={{
-                                                marginTop: 4,
-                                                padding: '9px 10px',
-                                                gap: 10,
-                                                alignItems: 'center'
-                                            }}
-                                        >
-                                            <EnvironmentOutlined className='location-check__icon' />
-
-                                            <div
-                                                className='location-check__copy'
-                                                style={{ minWidth: 0, flex: 1 }}
-                                            >
-                                                <Space size={6} wrap>
-                                                    <Text strong style={{ fontSize: 12 }}>
-                                                        {locationState.status === 'ready'
-                                                            ? 'Location confirmed'
-                                                            : locationState.status === 'detecting'
-                                                                ? 'Confirming location…'
-                                                                : 'Location required'}
-                                                    </Text>
-
-                                                    {centerLocation && locationState.status === 'ready' ? (
-                                                        <Tag
-                                                            color={isAtConfiguredCenter ? 'green' : 'orange'}
-                                                            style={{ marginInlineEnd: 0 }}
-                                                        >
-                                                            {isAtConfiguredCenter ? 'At Center' : 'Outside Center'}
-                                                        </Tag>
-                                                    ) : null}
-
-                                                    {locationState.status === 'ready' &&
-                                                        typeof locationState.accuracy === 'number' &&
-                                                        locationState.accuracy > 150 ? (
-                                                        <Tag color='gold' style={{ marginInlineEnd: 0 }}>
-                                                            GPS ±{Math.round(locationState.accuracy)}m
-                                                        </Tag>
-                                                    ) : null}
-                                                </Space>
-
-                                                {!locationNeedsAttention && (
-                                                    <Text
-                                                        type='secondary'
-                                                        ellipsis={{ tooltip: displayLocationLabel }}
-                                                        style={{
-                                                            display: 'block',
-                                                            fontSize: 11,
-                                                            marginTop: 1
-                                                        }}
-                                                    >
-                                                        {displayLocationLabel}
-                                                    </Text>
-                                                )}
-                                            </div>
-
-                                            <Button
-                                                size='small'
-                                                shape='circle'
-                                                aria-label={locationNeedsAttention ? 'Request location' : 'Refresh location'}
-                                                icon={<ReloadOutlined spin={locationState.status === 'detecting'} />}
-                                                loading={locationState.status === 'detecting'}
-                                                onClick={requestBrowserLocation}
-                                            />
-                                        </div>
-
-                                        {locationNeedsAttention && (
-                                            <Alert
-                                                style={{ marginTop: 8 }}
-                                                type='warning'
-                                                showIcon
-                                                message={
-                                                    locationState.status === 'denied'
-                                                        ? 'Allow location to clock in'
-                                                        : 'We could not confirm your location'
-                                                }
-                                                description={
-                                                    locationState.status === 'denied'
-                                                        ? 'Allow Location in your browser, then request it again.'
-                                                        : 'Turn on device location, move near a window, and retry.'
-                                                }
-                                            />
-                                        )}
-                                    </>
-                                )}
-
-                                <div
-                                    className='clock-panel__actions'
-                                    style={{ gap: 8, marginTop: 10 }}
-                                >
-                                    <button
-                                        type='button'
-                                        className={`clock-orb ${isWorking ? 'clock-orb--active' : ''}`}
-                                        style={{
-                                            width: 156,
-                                            height: 156,
-                                            minWidth: 156,
-                                            minHeight: 156,
-                                            margin: '0 auto'
-                                        }}
-                                        disabled={!isWorking && (!canClockIn || pastClosingTimeToday)}
-                                        onClick={() =>
-                                            handleClockAction(isWorking ? 'check_out' : 'check_in')
-                                        }
-                                        aria-label={isWorking ? 'Clock out' : 'Clock in'}
-                                    >
-                                        <span className='clock-orb__icon'>
-                                            {isWorking ? <StopOutlined /> : <PlayCircleOutlined />}
-                                        </span>
-                                        <span className='clock-orb__label'>
-                                            {isWorking ? 'Clock out' : 'Clock in'}
-                                        </span>
-                                        <span className='clock-orb__hint'>
-                                            {!isWorking && pastClosingTimeToday
-                                                ? `Ended at ${todayHours.closes}`
-                                                : !isWorking && !canClockIn
-                                                    ? 'Location required'
-                                                    : 'Tap to confirm'}
-                                        </span>
-                                    </button>
-
-                                    {pastClosingTimeToday ? (
-                                        <div className='clock-day-ended'>
-                                            <ClockCircleOutlined />
-                                            <span>
-                                                Today&rsquo;s window closed at {todayHours.closes}. Clock in opens again tomorrow.
-                                            </span>
-                                        </div>
-                                    ) : isWorking ? (
-                                        <div
-                                            className={`clock-break ${currentStatus === 'on_break' ? 'clock-break--active' : ''}`}
-                                        >
-                                            <div className='clock-break__info'>
-                                                <span className='clock-break__icon'>
-                                                    <CoffeeOutlined />
-                                                </span>
-                                                <div className='clock-break__copy'>
-                                                    <Text strong style={{ fontSize: 13 }}>
-                                                        {currentStatus === 'on_break'
-                                                            ? `On break${currentBreakElapsed ? ` • ${currentBreakElapsed}` : ''}`
-                                                            : 'Taking a break?'}
-                                                    </Text>
-                                                    <Text type='secondary' style={{ fontSize: 11, display: 'block' }}>
-                                                        {currentStatus === 'on_break'
-                                                            ? `Started at ${activeBreakStart}`
-                                                            : todayBreakMinutes > 0
-                                                                ? `${formatMinutes(todayBreakMinutes)} on break today`
-                                                                : 'Pause your session anytime'}
-                                                    </Text>
-                                                </div>
-                                            </div>
-                                            <Button
-                                                shape='round'
-                                                type={currentStatus === 'on_break' ? 'primary' : 'default'}
-                                                danger={currentStatus === 'on_break'}
-                                                icon={currentStatus === 'on_break' ? <PlayCircleOutlined /> : <CoffeeOutlined />}
-                                                onClick={() =>
-                                                    handleClockAction(
-                                                        currentStatus === 'on_break'
-                                                            ? 'break_end'
-                                                            : 'break_start'
-                                                    )
-                                                }
-                                            >
-                                                {currentStatus === 'on_break'
-                                                    ? 'End break'
-                                                    : 'Start break'}
-                                            </Button>
-                                        </div>
-                                    ) : null}
-                                </div>
-
-                                {(todayEntry?.lateBy && todayEntry.lateBy !== '0m') ||
-                                    todayEntry?.autoClockedOut ||
-                                    (currentStatus === 'checked_out' && todayBreakMinutes > 0) ||
-                                    todayEntry?.overtimeApprovalStatus ? (
-                                    <Space
-                                        size={[4, 4]}
-                                        wrap
-                                        style={{ marginTop: 8 }}
-                                    >
-                                        {todayEntry?.lateBy &&
-                                            todayEntry.lateBy !== '0m' && (
-                                                <Tag color='orange'>
-                                                    Late {todayEntry.lateBy}
-                                                </Tag>
-                                            )}
-                                        {currentStatus === 'checked_out' && todayBreakMinutes > 0 && (
-                                            <Tag color='blue'>
-                                                Break {formatMinutes(todayBreakMinutes)}
-                                            </Tag>
-                                        )}
-                                        {todayEntry?.autoClockedOut && (
-                                            <Tag color='orange'>Auto clocked out</Tag>
-                                        )}
-                                        {todayEntry?.overtimeApprovalStatus === 'pending' && (
-                                            <Tag color='gold'>Overtime pending</Tag>
-                                        )}
-                                        {todayEntry?.overtimeApprovalStatus === 'approved' && (
-                                            <Tag color='green'>Overtime approved</Tag>
-                                        )}
-                                        {todayEntry?.overtimeApprovalStatus === 'rejected' && (
-                                            <Tag color='red'>Overtime rejected</Tag>
-                                        )}
-                                    </Space>
-                                ) : null}
-                            </MotionCard>
-                        </Col>
+                        {!isMobile && (
+                            <Col xs={24} lg={8}>
+                                {todayCard}
+                            </Col>
+                        )}
 
                         <Col xs={24} lg={16}>
                             <MotionCard
@@ -1567,39 +1366,49 @@ const ClockinPage = () => {
                                             </Space>
                                         </Col>
 
-                                        <Col>
-                                            <Space
-                                                size={8}
-                                                wrap
-                                                className='timesheet-chart-card__controls'
-                                            >
-                                                <DatePicker.RangePicker
-                                                    value={dateRange}
-                                                    allowClear={false}
-                                                    presets={[
-                                                        { label: 'This week', value: getCurrentWorkWeekRange() },
-                                                        { label: 'This month', value: [dayjs().startOf('month'), dayjs().endOf('month')] },
-                                                        { label: 'This quarter', value: [dayjs().startOf('quarter'), dayjs().endOf('quarter')] }
-                                                    ]}
-                                                    disabledDate={(current, info) => {
-                                                        if (!current || !info?.from) return false
-                                                        return Math.abs(current.diff(info.from, 'day')) > MAX_DATE_RANGE_DAYS
-                                                    }}
-                                                    onChange={value => {
-                                                        if (!value?.[0] || !value?.[1]) return
-                                                        setDateRange([value[0], value[1]])
-                                                    }}
-                                                />
-
-                                                <Button
-                                                    shape='round'
-                                                    icon={<DownloadOutlined />}
-                                                    onClick={handleDownloadCurrentView}
+                                        {isMobile ? (
+                                            <Col>
+                                                <Button shape='circle' icon={<DownloadOutlined />} aria-label='Download' onClick={handleDownloadCurrentView} />
+                                            </Col>
+                                        ) : (
+                                            <Col>
+                                                <Space
+                                                    size={8}
+                                                    wrap
+                                                    className='timesheet-chart-card__controls'
                                                 >
-                                                    Download
-                                                </Button>
-                                            </Space>
-                                        </Col>
+                                                    {rangePicker}
+                                                    <Button
+                                                        shape='round'
+                                                        icon={<DownloadOutlined />}
+                                                        onClick={handleDownloadCurrentView}
+                                                    >
+                                                        Download
+                                                    </Button>
+                                                </Space>
+                                            </Col>
+                                        )}
+                                        {isMobile && (
+                                            <Col span={24}>
+                                                <div className='timesheet-period-chips' role='group' aria-label='Period'>
+                                                    {[...periodPresets, { key: 'custom', label: 'Custom', range: dateRange }].map(preset => (
+                                                        <button
+                                                            key={preset.key}
+                                                            type='button'
+                                                            className={`timesheet-period-chip${activePreset === preset.key ? ' is-active' : ''}`}
+                                                            aria-pressed={activePreset === preset.key}
+                                                            onClick={() => {
+                                                                if (preset.key === 'custom') setCustomRangeOpen(true)
+                                                                else { setCustomRangeOpen(false); setDateRange(preset.range) }
+                                                            }}
+                                                        >
+                                                            {preset.label}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                                {(customRangeOpen || activePreset === 'custom') && <div style={{ marginTop: 8 }}>{rangePicker}</div>}
+                                            </Col>
+                                        )}
                                     </Row>
                                 }
                             >
