@@ -2625,7 +2625,9 @@ const Appointments: React.FC = () => {
         getMemberAttendanceOutcome(appt, member),
         typeof appt.sessionCoverage?.latest?.held === 'boolean'
             ? appt.sessionCoverage.latest.held
-            : null
+            : null,
+        // Once it has ended there is nothing left to wait for.
+        hasEnded(appt)
     )
 
     const memberRsvpTag = (appt: Appt, member: Appt, includeOutcome = false) => {
@@ -5708,6 +5710,7 @@ const Appointments: React.FC = () => {
                             fullWidth
                             value={detailModalTab}
                             onChange={value => setDetailModalTab(value)}
+                            // Phones drop the icons so the tabs share the width evenly.
                             options={[
                                 { label: 'Overview', value: 'overview' as const, icon: <AppstoreOutlined /> },
                                 {
@@ -5720,7 +5723,7 @@ const Appointments: React.FC = () => {
                                 ...(hasConfiguredFoodMenu(selectedAppt)
                                     ? [{ label: 'Food Menu', value: 'food' as const, icon: <BookOutlined /> }]
                                     : [])
-                            ]}
+                            ].map(option => (screens.md ? option : { ...option, icon: undefined }))}
                         />
                     </div>
 
@@ -6906,6 +6909,10 @@ const Appointments: React.FC = () => {
         return day.isBefore(clockNow, 'day') ? `Past · ${fullDate}` : fullDate
     }
 
+    // Phones show the list and the open appointment straight on the page or
+    // sheet: the card's own border, shadow and fill only cost space there.
+    const PHONE_FLAT_CARD: React.CSSProperties = { border: 0, boxShadow: 'none', background: 'transparent', borderRadius: 0 }
+
     const renderAgenda = () => {
         const pageRows = agendaRows.slice((agendaPage - 1) * AGENDA_PAGE_SIZE, agendaPage * AGENDA_PAGE_SIZE)
         const days: { key: string; day: Dayjs; rows: Appt[] }[] = []
@@ -6917,8 +6924,13 @@ const Appointments: React.FC = () => {
             else days.push({ key, day, rows: [row] })
         })
         return (
-            <div data-guide="appointment-table">
-                <MotionCard loading={isInitialPageLoading} skeleton='list' skeletonRows={6}>
+            <div data-guide="appointment-table" className="ap-agenda">
+                <MotionCard
+                    loading={isInitialPageLoading}
+                    skeleton='list'
+                    skeletonRows={6}
+                    {...(isPhone ? { style: PHONE_FLAT_CARD, styles: { body: { padding: 0 } } } : {})}
+                >
                     {agendaRows.length === 0 ? (
                         <Empty
                             className="ws-list-empty"
@@ -6983,11 +6995,11 @@ const Appointments: React.FC = () => {
         const start = apptStart(row)
         return (
             <div className="ws-detail">
-                <MotionCard>
-                    <header className="ws-detail-head">
+                <MotionCard {...(isPhone ? { style: PHONE_FLAT_CARD } : {})}>
+                    <header className="ws-detail-head ap-detail-head">
                         {row._displayType === 'group'
-                            ? <Avatar size={52} icon={<TeamOutlined />} className="ap-avatar" />
-                            : <Avatar size={52} src={participantPhotos[row.participantId] || undefined} icon={<UserOutlined />} className="ap-avatar" />}
+                            ? <Avatar size={isPhone ? 44 : 52} icon={<TeamOutlined />} className="ap-avatar" />
+                            : <Avatar size={isPhone ? 44 : 52} src={participantPhotos[row.participantId] || undefined} icon={<UserOutlined />} className="ap-avatar" />}
                         <div className="ws-detail-identity">
                             <h2 className="ws-detail-name">{(row as any).sessionTitle || (row as any).title || row.interventionTitle || 'Appointment'}</h2>
                             <div className="ws-detail-sub">
@@ -7014,9 +7026,6 @@ const Appointments: React.FC = () => {
                                 ))}
                             </div>
                         )}
-                        {reason === 'Record coverage' && (
-                            <Alert type="warning" showIcon message="This meeting has ended" description="Record whether it took place (and who attended) within 48 hours of the end. If it didn’t, choose the reason." />
-                        )}
                         {(reason === 'New time proposed' || reason === 'SME declined') && (
                             <Alert type="warning" showIcon message={reason === 'New time proposed' ? 'The SME proposed a new time' : 'The SME declined this time'} description="Open the members or overview below to see their response, then choose a new time." />
                         )}
@@ -7029,12 +7038,17 @@ const Appointments: React.FC = () => {
 
 
     return (
-        <div className="ws-page">
+        <div className={`ws-page${isPhone ? ' ap-page-phone' : ''}`}>
             <Helmet>
                 <title>Appointments | Smart Incubation</title>
             </Helmet>
 
-            <DashboardFilterBar>
+            {/* On a phone the toolbar and the list sit straight on the page, without cards. */}
+            <DashboardFilterBar
+                {...(isPhone
+                    ? { padding: 0, background: 'transparent', borderColor: 'transparent', boxShadow: 'none', marginBottom: 12, style: { overflow: 'visible' } }
+                    : {})}
+            >
 
                 <div className="ws-toolbar" data-guide="appointment-filters">
                     <Segmented
@@ -7097,6 +7111,7 @@ const Appointments: React.FC = () => {
                         }}
                     />
 
+                    <div className="ap-toolbar-actions">
                     <Popover
                         trigger="click"
                         placement="bottomLeft"
@@ -7257,6 +7272,7 @@ const Appointments: React.FC = () => {
                     >
                         Schedule
                     </Button>
+                    </div>
                 </div>
 
             </DashboardFilterBar>
@@ -7279,11 +7295,16 @@ const Appointments: React.FC = () => {
             {isPhone && (
                 <Drawer
                     className="ws-drawer ws-sheet"
+                    rootClassName="ap-sheet"
                     open={detailModalOpen && !!selectedAppt}
                     onClose={() => setDetailModalOpen(false)}
                     placement="bottom"
-                    height="92vh"
-                    title={selectedAppt ? (selectedAppt as any).sessionTitle || selectedAppt.interventionTitle : 'Appointment'}
+                    // Sized to what's in it (up to 92% of the screen), so a short tab
+                    // doesn't leave an empty band below it.
+                    height="auto"
+                    // No title: the panel's own header names the appointment just below.
+                    title={null}
+                    aria-label={selectedAppt ? (selectedAppt as any).sessionTitle || selectedAppt.interventionTitle : 'Appointment'}
                 >
                     {selectedAppt && renderAppointmentPanel(selectedAppt)}
                 </Drawer>

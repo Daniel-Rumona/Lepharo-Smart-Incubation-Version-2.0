@@ -37,6 +37,7 @@ import { useFullIdentity } from "@/hooks/useFullIdentity";
 import { DashboardFilterBar } from "@/components/dashboards/metrics/Header";
 import { MetricTile } from "@/components/dashboards/metrics/MetricTile";
 import { useActiveProgramId } from "@/lib/useActiveProgramId";
+import { useIsMobile } from "@/hooks/useIsMobile";
 import DepartmentReportExport from "@/components/reports/DepartmentReportExport";
 import PageSkeleton from "@/components/shared/PageSkeleton";
 import { dedupeAssignments } from "@/utils/reportGroupAssignments";
@@ -51,6 +52,7 @@ import { rollupReportAssignments } from "@/utils/reportGroupAssignments";
 import BottlenecksReportView from "./components/BottlenecksReportView";
 import FacilitatorsReportView from "./components/FacilitatorsReportView";
 import OverviewReportView from "./components/OverviewReportView";
+import "./reporting-mobile.css";
 import type {
     AssignedIntervention,
     DepartmentScopeOption,
@@ -73,7 +75,15 @@ dayjs.extend(isoWeek);
 
 
 
+const VIEW_OPTIONS: Array<{ label: string; value: ReportingView; icon: React.ReactNode }> = [
+    { label: "Overview", value: "Overview", icon: <AppstoreOutlined /> },
+    { label: "Facilitators", value: "Facilitators", icon: <TeamOutlined /> },
+    { label: "Reach", value: "Reach", icon: <RadarChartOutlined /> },
+    { label: "Bottlenecks", value: "Bottlenecks", icon: <WarningOutlined /> },
+];
+
 const ReportingDashboard: React.FC = () => {
+    const isMobile = useIsMobile();
     const {
         user,
         loading: identityLoading,
@@ -706,7 +716,7 @@ const ReportingDashboard: React.FC = () => {
 
     if (identityLoading) {
         return (
-            <div style={{ padding: "10px 24px" }}>
+            <div style={{ padding: isMobile ? "8px 12px" : "10px 24px" }}>
                 <PageSkeleton variant="analytics" tiles={5} />
             </div>
         );
@@ -718,24 +728,26 @@ const ReportingDashboard: React.FC = () => {
 
     return (
         <div
+            className={isMobile ? "reporting-dashboard reporting-dashboard-mobile" : "reporting-dashboard"}
             style={{
-                padding: '10px 24px',
+                padding: isMobile ? "8px 12px" : "10px 24px",
             }}
         >
 
 
             <Row
-                gutter={[16, 16]}
+                gutter={isMobile ? [10, 10] : [16, 16]}
                 wrap
                 style={{
                     marginBottom: 16,
-                    marginTop: 16,
+                    marginTop: isMobile ? 8 : 16,
                     width: "100%",
                 }}
             >
                 {[
                     {
                         title: "SMEs Reached",
+                        mobileTitle: "SMEs reached",
                         value:
                             uniqueSmesHelped,
                         icon: (
@@ -746,6 +758,7 @@ const ReportingDashboard: React.FC = () => {
                     {
                         title:
                             "Completion Rate",
+                        mobileTitle: "Completion",
                         value: `${completionRate}%`,
                         icon: (
                             <RiseOutlined />
@@ -755,6 +768,7 @@ const ReportingDashboard: React.FC = () => {
                     {
                         title:
                             "Avg Turnaround",
+                        mobileTitle: "Turnaround",
                         value:
                             avgTurnaround
                                 ? `${avgTurnaround} days`
@@ -767,6 +781,7 @@ const ReportingDashboard: React.FC = () => {
                     {
                         title:
                             "Avg Feedback",
+                        mobileTitle: "Feedback",
                         value:
                             avgFeedback
                                 ? `${avgFeedback}/5`
@@ -779,6 +794,7 @@ const ReportingDashboard: React.FC = () => {
                     {
                         title:
                             "Overdue Carryover",
+                        mobileTitle: "Overdue",
                         value:
                             overdueTotal,
                         icon: (
@@ -786,15 +802,20 @@ const ReportingDashboard: React.FC = () => {
                         ),
                         tone: METRIC_TONES.overdue,
                     },
-                ].map((metric) => (
+                ].map((metric, index, all) => (
+                    // Phones: two tiles a row, the odd one out spans the row.
                     <Col
-                        flex="1 1 210px"
+                        {...(isMobile
+                            ? { span: index === all.length - 1 && all.length % 2 ? 24 : 12 }
+                            : { flex: "1 1 210px" })}
                         key={
                             metric.title
                         }
                     >
                         <MetricTile
                             loading={busy}
+                            compact={isMobile}
+                            mobileTitle={metric.mobileTitle}
                             title={
                                 metric.title
                             }
@@ -823,53 +844,48 @@ const ReportingDashboard: React.FC = () => {
                 >
                     {/* View */}
                     <Col
-                        flex="2 1 460px"
+                        {...(isMobile ? { span: 24 } : { flex: "2 1 460px" })}
                         style={{
                             minWidth: 0,
                         }}
                     >
                         <Segmented
                             block
+                            className="reporting-view-segmented"
                             value={view}
                             onChange={(value) =>
                                 setView(value as ReportingView)
                             }
-                            options={[
-                                {
-                                    label: "Overview",
-                                    value: "Overview",
-                                    icon: <AppstoreOutlined />,
-                                },
-                                {
-                                    label: "Facilitators",
-                                    value: "Facilitators",
-                                    icon: <TeamOutlined />,
-                                },
-                                {
-                                    label: "Reach",
-                                    value: "Reach",
-                                    icon: <RadarChartOutlined />,
-                                },
-                                {
-                                    label: "Bottlenecks",
-                                    value: "Bottlenecks",
-                                    icon: <WarningOutlined />,
-                                },
-                            ]}
+                            // Phones: icon over the word, so all four names
+                            // fit instead of being cut to "Ove...".
+                            options={VIEW_OPTIONS.map((option) => ({
+                                value: option.value,
+                                label: isMobile ? (
+                                    <span className="reporting-view-option">
+                                        {option.icon}
+                                        <span>{option.label}</span>
+                                    </span>
+                                ) : (
+                                    option.label
+                                ),
+                                icon: isMobile ? undefined : option.icon,
+                            }))}
                             style={{
                                 width: "100%",
                             }}
                         />
                     </Col>
                     {/* Department report */}
-                    <Col flex="0 0 auto">
-                        <DepartmentReportExport range={dateRange} />
+                    <Col {...(isMobile ? { span: 12 } : { flex: "0 0 auto" })}>
+                        <DepartmentReportExport range={dateRange} block={isMobile} />
                     </Col>
 
                     {/* Department */}
                     {childDepartments.length > 0 && (
                         <Col
-                            flex="1 1 180px"
+                            {...(isMobile
+                                ? { span: 24, order: 3 }
+                                : { flex: "1 1 180px" })}
                             style={{
                                 minWidth: 0,
                             }}
@@ -909,7 +925,7 @@ const ReportingDashboard: React.FC = () => {
 
                     {/* Milestone Journey */}
                     <Col
-                        flex="0 0 auto"
+                        {...(isMobile ? { span: 12 } : { flex: "0 0 auto" })}
                         style={{
                             minWidth: 0,
                         }}

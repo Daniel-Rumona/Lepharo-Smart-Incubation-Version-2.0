@@ -44,6 +44,9 @@ const makeIdentity = (
     uid,
     email: String(profile.email || authEmail || '').trim(),
     name: String(profile.name || profile.fullName || displayName || 'Unknown User'),
+    // The role exactly as stored: the layout normalises it its own way, and used
+    // to read the whole users document a second time just to get it.
+    rawRole: profile.role,
     role: normalizeRole(profile.role || 'guest'),
     phone: profile.phone || ''
 })

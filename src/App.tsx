@@ -52,7 +52,6 @@ import { authProvider } from "@/providers";
 import { GuideProvider } from "@/components/guide-me";
 import { useColorMode } from "@/contexts/ThemeContext";
 import { getAntdTheme } from "@/config/antdTheme";
-import { applyHighchartsTheme } from "@/lib/highchartsTheme";
 
 // ───────────────────────────────────────────────────────────
 // Layout
@@ -118,14 +117,19 @@ import { ChatSessionProvider } from "@/routes/chat/ChatSessionContext";
 // ───────────────────────────────────────────────────────────
 import { AuthSessionTracker } from "./components/AuthSessionTracker";
 import { UsageTracker } from "./components/UsageTracker";
-import MandatoryDailyClockIn from "./components/attendance/MandatoryDailyClockIn";
 import { LoginPromptProvider } from "./contexts/LoginPromptContext";
-import { WhatsNewModal } from "./components/shared/WhatsNewModal";
 import { UpdatePrompt } from "@/components/pwa/UpdatePrompt";
 import { OfflineIndicator } from "@/components/pwa/OfflineIndicator";
 import { IdleSignOut } from "@/components/auth/IdleSignOut";
-import MandatoryMeetingCoverage from "./components/appointments/MandatoryMeetingCoverage";
-import InvoiceRequestPrompt from "./components/shared/InvoiceRequestPrompt";
+// Prompts that sit over every page but apply to some roles only (each one decides
+// for itself and releases its gate in LoginPromptContext when it does not apply).
+// Loaded as their own chunks, in parallel, instead of inside the start-up bundle.
+const MandatoryDailyClockIn = lazy(() => import("./components/attendance/MandatoryDailyClockIn"));
+const MandatoryMeetingCoverage = lazy(() => import("./components/appointments/MandatoryMeetingCoverage"));
+const InvoiceRequestPrompt = lazy(() => import("./components/shared/InvoiceRequestPrompt"));
+const WhatsNewModal = lazy(() =>
+    import("./components/shared/WhatsNewModal").then((module) => ({ default: module.WhatsNewModal }))
+);
 
 // ───────────────────────────────────────────────────────────
 // Route components, loaded on demand
@@ -334,8 +338,18 @@ const App = () => {
 
     // Highcharts colours are inline SVG attributes, so they need a real theme
     // rather than CSS. Applied here so every dashboard picks it up centrally.
+    // Loaded on demand: a static import put the whole Highcharts library in the
+    // startup bundle, though only chart pages (all lazily loaded) use it. The
+    // import starts on first render, well before any chart page's code arrives,
+    // and applyHighchartsTheme also restyles charts already on screen.
     useEffect(() => {
-        applyHighchartsTheme(mode);
+        let cancelled = false;
+        void import("@/lib/highchartsTheme").then(({ applyHighchartsTheme }) => {
+            if (!cancelled) applyHighchartsTheme(mode);
+        });
+        return () => {
+            cancelled = true;
+        };
     }, [mode]);
 
     // The static APIs — message.success(), Modal.confirm(), notification.open() —
@@ -360,11 +374,13 @@ const App = () => {
                             <LoginPromptProvider>
                                 <AuthSessionTracker />
                                 <UsageTracker />
-                                <MandatoryDailyClockIn />
-                                <MandatoryMeetingCoverage />
-                                {/* HODs: finance has asked for a MOV pack invoice */}
-                                <InvoiceRequestPrompt />
-                                <WhatsNewModal />
+                                <Suspense fallback={null}>
+                                    <MandatoryDailyClockIn />
+                                    <MandatoryMeetingCoverage />
+                                    {/* HODs: finance has asked for a MOV pack invoice */}
+                                    <InvoiceRequestPrompt />
+                                    <WhatsNewModal />
+                                </Suspense>
                                 <UpdatePrompt />
                                 <OfflineIndicator />
                                 <IdleSignOut />

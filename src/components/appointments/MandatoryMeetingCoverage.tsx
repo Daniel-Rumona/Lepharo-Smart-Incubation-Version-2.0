@@ -645,6 +645,9 @@ const isWithinCoverageWindow = (
     )
 }
 
+const FOCUS_RECHECK_MS =
+    5 * 60 * 1000
+
 const MandatoryMeetingCoverage:
     React.FC = () => {
         const {
@@ -694,6 +697,9 @@ const MandatoryMeetingCoverage:
 
         const requestId =
             useRef(0)
+
+        const lastFocusCheckAt =
+            useRef(Date.now())
 
         const role =
             String(
@@ -1024,10 +1030,26 @@ const MandatoryMeetingCoverage:
                         return
                     }
 
+                    /*
+                     * Switching tabs or windows fires focus and visibilitychange
+                     * constantly; meetings do not end that often. Recheck at most
+                     * every few minutes instead of on every switch.
+                     */
+                    if (
+                        Date.now() -
+                        lastFocusCheckAt.current <
+                        FOCUS_RECHECK_MS
+                    ) {
+                        return
+                    }
+
                     if (
                         document.visibilityState ===
                         'visible'
                     ) {
+                        lastFocusCheckAt.current =
+                            Date.now()
+
                         void checkCoverage()
                     }
                 }

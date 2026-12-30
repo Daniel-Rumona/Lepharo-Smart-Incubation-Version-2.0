@@ -167,6 +167,8 @@ export type MonthlyReportData = {
 
     /** Delivery totals by department, for a per-department summary rather than a raw row list. */
     interventionsByDepartment?: Array<{ department: string; count: number }>
+    /** MOVs captured (a MOV document on the intervention) per department, in the period. */
+    movsCapturedByDepartment?: Array<{ department: string; count: number }>
 
     /** Present only when a report spans every program at once (report-player only, currently). */
     programsBreakdown?: Array<{ programId: string; programName: string; count: number }>
@@ -229,11 +231,12 @@ export async function exportMonthlyDepartmentReportDocx(
     if (data.movTracker) {
         try {
             const { renderMovTrackerCharts } = await import('@/utils/movTrackerCharts')
-            const gapRows = [...movGap(data.movTracker, data.interventionsByDepartment).rows].sort((a, b) => b.recorded - a.recorded)
+            const gapRows = [...movGap(data.movTracker, data.interventionsByDepartment, data.movsCapturedByDepartment).rows].sort((a, b) => b.recorded - a.recorded)
             trackerCharts = await renderMovTrackerCharts(data.movTracker, {
                 labels: gapRows.map(r => r.department),
                 series: [
                     { name: 'Interventions recorded', values: gapRows.map(r => r.recorded) },
+                    { name: 'MOVs captured', values: gapRows.map(r => r.captured) },
                     { name: 'MOVs sent to M&E', values: gapRows.map(r => r.sent) }
                 ]
             })
@@ -358,12 +361,12 @@ export async function exportMonthlyDepartmentReportDocx(
                     ...(includeSmeLists && data.engagementsWithoutMOV?.length
                         ? [
                             heading('6.4 Engagements Without MOV', 2),
-                            ...buildInterventionsTable(data.engagementsWithoutMOV)
+                            ...buildInterventionsTable(data.engagementsWithoutMOV, 'Status')
                         ]
                         : []),
 
                     ...(data.movTracker
-                        ? [spacer(4), ...buildMovTrackerBlock(data.movTracker, trackerCharts, trackerNum, data.interventionsByDepartment)]
+                        ? [spacer(4), ...buildMovTrackerBlock(data.movTracker, trackerCharts, trackerNum, data.interventionsByDepartment, data.movsCapturedByDepartment)]
                         : []),
 
                     ...(data.systemUsage
@@ -929,7 +932,7 @@ function buildServicesCatalogueTable(
 /** -----------------------------
  * Intervention tracker table
  * ------------------------------ */
-function buildInterventionsTable(rows: InterventionRow[]) {
+function buildInterventionsTable(rows: InterventionRow[], stageLabel = 'Stage') {
     return [
         new DTable({
             width: { size: 100, type: WidthType.PERCENTAGE },
@@ -939,7 +942,7 @@ function buildInterventionsTable(rows: InterventionRow[]) {
                     children: [
                         headerCell('SMME'),
                         headerCell('Contact'),
-                        headerCell('Stage'),
+                        headerCell(stageLabel),
                         headerCell('Sector'),
                         headerCell('Intervention'),
                         headerCell('MOV'),
@@ -1300,11 +1303,12 @@ function buildMovTrackerBlock(
     t: MovTracker,
     charts: TrackerCharts | null,
     num: string,
-    recorded: MonthlyReportData['interventionsByDepartment'] = []
+    recorded: MonthlyReportData['interventionsByDepartment'] = [],
+    captured: MonthlyReportData['movsCapturedByDepartment'] = []
 ) {
     const regionWord = t.regionLabel.toLowerCase()
     const c = t.comparison
-    const gap = movGap(t, recorded)
+    const gap = movGap(t, recorded, captured)
     const out: Array<Paragraph | DTable> = []
     let sub = 0
     const h3 = (text: string) => heading(`${num}.${++sub} ${text}`, 3)
@@ -1322,6 +1326,7 @@ function buildMovTrackerBlock(
         ...(gap.statement ? [new Paragraph({ children: [new TextRun({ text: gap.statement, bold: true, size: 22 })], spacing: { after: 180 } })] : []),
         ...buildKeyValueTable([
             ...(gap.totals.recorded ? [{ label: 'Interventions recorded', value: nf(gap.totals.recorded) }] : []),
+            ...(gap.totals.recorded ? [{ label: 'MOVs captured', value: `${nf(gap.totals.captured)} (${Math.round((gap.totals.captured / gap.totals.recorded) * 100)}% of recorded)` }] : []),
             {
                 label: 'MOVs sent to M&E',
                 value: gap.totals.recorded ? `${nf(t.totals.received)} (${gap.share}% of recorded)` : nf(t.totals.received)
@@ -1339,19 +1344,20 @@ function buildMovTrackerBlock(
         spacer(4)
     )
 
-    if (charts?.recordedVsSent) out.push(h3('Interventions recorded vs MOVs sent'), fitChart(charts.recordedVsSent, 480))
+    if (charts?.recordedVsSent) out.push(h3('Interventions recorded, MOVs captured and sent'), fitChart(charts.recordedVsSent, 480))
 
     if (gap.rows.length) {
         const acc = (sent: number, approved: number) => (sent ? `${Math.round((approved / sent) * 100)}%` : '—')
         out.push(
             h3('MOVs by department'),
             gridTable(
-                ['Department', 'Interventions recorded', 'MOVs sent', 'Approved', 'Accuracy', 'Not sent'],
+                ['Department', 'Recorded', 'MOVs captured', 'Sent to M&E', 'Approved', 'Accuracy', 'Not sent'],
                 [
-                    ...gap.rows.map(r => [r.department, nf(r.recorded), nf(r.sent), nf(r.approved), acc(r.sent, r.approved), nf(Math.max(0, r.recorded - r.sent))]),
+                    ...gap.rows.map(r => [r.department, nf(r.recorded), nf(r.captured), nf(r.sent), nf(r.approved), acc(r.sent, r.approved), nf(Math.max(0, r.recorded - r.sent))]),
                     [
                         'Total',
                         nf(gap.totals.recorded),
+                        nf(gap.totals.captured),
                         nf(gap.totals.sent),
                         nf(gap.totals.approved),
                         acc(gap.totals.sent, gap.totals.approved),

@@ -1358,8 +1358,33 @@ const UpcomingAppointmentsCard: React.FC<Props> = ({
                     }
                 }}
                 title={title}
-                extra={cardExtra}
+                // On a phone the buttons squeeze the title out of the header, so
+                // they get their own full-width row at the top of the body.
+                extra={isMobile ? null : cardExtra}
             >
+                {isMobile && (showAddEvent || onViewCalendar) && (
+                    <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+                        {showAddEvent && (
+                            <Button
+                                type="primary"
+                                icon={<PlusOutlined />}
+                                onClick={() => setEventModalOpen(true)}
+                                style={{ flex: 1 }}
+                            >
+                                Add Event
+                            </Button>
+                        )}
+                        {onViewCalendar && (
+                            <Button
+                                icon={<ArrowRightOutlined />}
+                                onClick={onViewCalendar}
+                                style={{ flex: 1 }}
+                            >
+                                Calendar
+                            </Button>
+                        )}
+                    </div>
+                )}
                 {loading ? (
                     <Space direction="vertical" size={14} style={{ width: '100%' }}>
                         <div

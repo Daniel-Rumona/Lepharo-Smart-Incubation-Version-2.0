@@ -63,8 +63,6 @@ import { FilterPanel } from '@/components/workspace'
 // The tab / period / Filters / Report bar is shared with the project admin reports.
 import '@/routes/projectadmin/reports/projectReports.css'
 import { PageSkeleton } from '@/components/shared/PageSkeleton'
-import { assignedInterventionService } from '@/services/assignedInterventionService'
-import { filterReportRecords } from '@/utils/reportVisibility'
 
 // DOCX export + Programme Summary builder
 import { exportMonthlyDepartmentReportDocx } from '@/utils/monthlyReportDocx'
@@ -101,16 +99,6 @@ const MOV_COMPARISON_LABELS: Record<MovComparisonMode, string> = {
 const EXPORT_MAX_SPAN_MONTHS = 24
 
 
-type Intervention = {
-    id: string
-    programId?: string
-    departmentId?: string
-    departmentName?: string
-    branchName?: string
-    status?: string
-    interventionDate?: any
-}
-
 const asDate = (v: any) =>
     v?.toDate?.() ??
     (v instanceof Date ? v : typeof v === 'string' ? new Date(v) : undefined)
@@ -123,7 +111,6 @@ const MonitoringReports: React.FC = () => {
     // use the hook properly
     const { programId, activeProgramId, isAllPrograms } = useActiveProgramId()
 
-    const [interventions, setInterventions] = useState<Intervention[]>([])
     const [departments, setDepartments] = useState<Record<string, string>>({})
     const [initialLoading, setInitialLoading] = useState(true)
     const hasLoadedRef = useRef(false)
@@ -146,7 +133,6 @@ const MonitoringReports: React.FC = () => {
     const [selectedDepartmentId, setSelectedDepartmentId] = useState<'all' | string>('all')
     const [incubateeFilters, setIncubateeFilters] = useState<IncubateeFilters>(EMPTY_INCUBATEE_FILTERS)
     const [incubateeFilterOptions, setIncubateeFilterOptions] = useState<IncubateeFilterOptions | null>(null)
-    const [isMultiBranch, setIsMultiBranch] = useState(false)
     const [playerOpen, setPlayerOpen] = useState(false)
     const [playerData, setPlayerData] = useState<MonthlyReportData | null>(null)
     const [playerLoading, setPlayerLoading] = useState(false)
@@ -177,28 +163,8 @@ const MonitoringReports: React.FC = () => {
                         setIsMainDept(false)
                     }
 
-                    // Completed interventions are sourced from the canonical
-                    // assignedInterventions records, specifically after SME
-                    // completion confirmation.
-                    const completedRows = await assignedInterventionService.listCompleted(
-                        activeProgramId ? { programId: activeProgramId } : {}
-                    )
-                    const rows: Intervention[] = filterReportRecords(completedRows as Record<string, unknown>[], user?.email).map((raw: any) => {
-                        return {
-                            id: raw.id,
-                            programId: raw.programId,
-                            departmentId: raw.departmentId ?? undefined,
-                            departmentName: raw.departmentName ?? undefined,
-                            branchName: raw.branchName ?? raw.branch ?? undefined,
-                            status: raw.status,
-                            interventionDate: raw.interventionDate ?? raw.date
-                        }
-                    })
-
-                    if (!mounted) return
-                    setInterventions(rows)
-
-                    // departments
+                    // Department filter options. Each tab loads its own records;
+                    // this runs again on a programme change to reset the filter.
                     const depSnap = await getDocs(
                         query(
                             collection(db, 'departments'),
@@ -215,31 +181,6 @@ const MonitoringReports: React.FC = () => {
 
                     if (!mounted) return
                     setDepartments(depMap)
-
-                    // multi-branch logic
-                    if (activeProgramId) {
-                        try {
-                            const progRef = doc(db, 'programs', activeProgramId)
-                            const progSnap = await getDoc(progRef)
-
-                            if (mounted) {
-                                if (progSnap.exists()) {
-                                    const pdata: any = progSnap.data()
-                                    setIsMultiBranch(!!pdata.isMultiBranch)
-                                } else {
-                                    setIsMultiBranch(false)
-                                }
-                            }
-                        } catch {
-                            if (mounted) setIsMultiBranch(false)
-                        }
-                    } else {
-                        // all programs selected
-                        // enable branch filter if any returned intervention already has a branch
-                        if (mounted) {
-                            setIsMultiBranch(rows.some(r => !!r.branchName))
-                        }
-                    }
 
                     if (mounted) {
                         setSelectedDepartmentId('all')

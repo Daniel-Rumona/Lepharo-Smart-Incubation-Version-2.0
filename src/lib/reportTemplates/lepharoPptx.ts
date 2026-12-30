@@ -14,7 +14,7 @@
 
 import PptxGenJS from "pptxgenjs";
 import {
-  LEPHARO_CHART_SERIES,
+  seriesColors,
   LEPHARO_COLORS as C,
   LEPHARO_LOGO_RATIO,
   LEPHARO_ORG,
@@ -48,6 +48,8 @@ export type DeckChart = {
   valueFormat?: string;
   /** Pie/doughnut: label slices with their values instead of percentages. */
   roundShowsValues?: boolean;
+  /** Hex colours (no #), one per series (or slice); overrides the status/brand colours. */
+  colors?: string[];
 };
 
 const FONT = "Arial";
@@ -471,9 +473,12 @@ export class LepharoDeck {
         ? this.pptx.ChartType.doughnut
         : this.pptx.ChartType.bar;
     const round = chart.type === "pie" || chart.type === "doughnut";
-    const colors = round
-      ? LEPHARO_CHART_SERIES.slice(0, chart.labels.length)
-      : LEPHARO_CHART_SERIES.slice(0, chart.series.length);
+    // Status names (Completed, In progress, Assigned…) get status colours.
+    const colors = chart.colors?.length
+      ? chart.colors
+      : round
+      ? seriesColors(chart.labels)
+      : seriesColors(chart.series.map((s) => s.name));
     slide.addChart(
       pptxType,
       chart.series.map((s) => ({ name: s.name, labels: chart.labels, values: s.values })),

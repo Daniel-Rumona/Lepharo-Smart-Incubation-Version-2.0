@@ -1,4 +1,6 @@
 import React, { useMemo } from "react";
+import { useIsMobile } from "@/hooks/useIsMobile";
+import MobileCardList from "@/components/shared/MobileCardList";
 import { Card, Col, Empty, Row, Table, Tag } from "antd";
 import Highcharts from "highcharts";
 import HighchartsReact from "highcharts-react-official";
@@ -28,6 +30,7 @@ interface BottlenecksReportViewProps {
 const BottlenecksReportView: React.FC<
     BottlenecksReportViewProps
 > = ({ filteredRows, dateRange }) => {
+    const isMobile = useIsMobile();
     const bottleneckRows =
         useMemo<BottleneckRow[]>(() => {
             const grouped: Record<
@@ -125,10 +128,14 @@ const BottlenecksReportView: React.FC<
                 type: "bar",
                 backgroundColor:
                     "transparent",
-                height: 360,
+                // Phones: grow with the number of bars so names stay readable.
+                height: isMobile
+                    ? Math.max(260, bottleneckRows.length * 48 + 90)
+                    : 360,
+                ...(isMobile ? { spacing: [8, 4, 8, 4] } : {}),
             },
             title: {
-                text: "Bottlenecks by Intervention",
+                text: isMobile ? undefined : "Bottlenecks by Intervention",
             },
             credits: {
                 enabled: false,
@@ -139,12 +146,15 @@ const BottlenecksReportView: React.FC<
                         (row) =>
                             row.intervention
                     ),
+                ...(isMobile
+                    ? { labels: { style: { width: 110, textOverflow: "ellipsis" } } }
+                    : {}),
             },
             yAxis: {
                 min: 0,
                 allowDecimals: false,
                 title: {
-                    text: "Open interventions",
+                    text: isMobile ? undefined : "Open interventions",
                 },
             },
             tooltip: {
@@ -203,6 +213,26 @@ const BottlenecksReportView: React.FC<
                     style={cardStyle}
                     title="Open Work by Intervention"
                 >
+                    {isMobile ? (
+                        <MobileCardList
+                            data={bottleneckRows}
+                            getKey={(row) => row.key}
+                            pageSize={6}
+                            emptyText="No open work in this period"
+                            renderCard={(row) => ({
+                                title: row.intervention,
+                                badge: (
+                                    <Tag color={row.overdue > 0 ? "red" : "green"} style={{ marginInlineEnd: 0 }}>
+                                        {row.overdue} overdue
+                                    </Tag>
+                                ),
+                                fields: [
+                                    { label: "Pending", value: row.pending },
+                                    { label: "Avg open", value: `${row.avgOpenDays || 0} days` },
+                                ],
+                            })}
+                        />
+                    ) : (
                     <Table
                         rowKey="key"
                         size="small"
@@ -258,6 +288,7 @@ const BottlenecksReportView: React.FC<
                             },
                         ]}
                     />
+                    )}
                 </Card>
             </Col>
         </Row>

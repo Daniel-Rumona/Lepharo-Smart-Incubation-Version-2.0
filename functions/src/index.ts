@@ -48,6 +48,7 @@ export * from "./challengeDueReminders";
 export * from "./revenueMetricsSync";
 export { getQuantNowFinanceToken } from "./quantNowAuth";
 export { digitalTwinNightly, recalculateDigitalTwin } from "./digitalTwin";
+export { programmeSummaryRefresh, refreshProgrammeSummaries } from "./programmeSummary";
 export * from "./workflowQueryReminders";
 export * from "./movStageReminders";
 export * from "./movReminders";
@@ -91,3 +92,4 @@ export { freezeSmeServices, liftSmeServiceFreeze, saveSmeEngagementSettings } fr
 export { startSmeExit, sendSmeExitMessage, recordSmeExitUpload, signSmeExit, cancelSmeExit, getSmeExitPdf, onExitQuestionnaireAnswered } from './smeExit';
 export { listAgreementWitnessStaff, requestAgreementWitness, getAgreementWitnessRequest, signAgreementAsWitness } from "./agreementWitness";
 export { requestComplianceDocumentAccess, decideComplianceDocumentAccess, flagComplianceDocument, resolveComplianceFlag, logComplianceDocumentAccess, addDepartmentComplianceDocument, updateDepartmentComplianceDocument, removeDepartmentComplianceDocument, openComplianceFile, revokeComplianceFileLinks, complianceFileLinksStatus, complianceFileLinksCron } from "./complianceAccess";
+export { onUserSessionLastSeen } from "./lastSeen";

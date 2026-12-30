@@ -235,11 +235,6 @@ const LandingPageContent = () => {
 
             <main className='lx-hero'>
                 <section className='lx-copy'>
-                    <motion.span className='lx-eyebrow' {...rise(0.05)}>
-                        <span className='lx-eyebrow-dot' />
-                        One platform for the whole incubation journey
-                    </motion.span>
-
                     <h1 className='lx-title'>
                         {[...HEADLINE, ...HEADLINE_ACCENT].map((word, i) => (
                             <motion.span

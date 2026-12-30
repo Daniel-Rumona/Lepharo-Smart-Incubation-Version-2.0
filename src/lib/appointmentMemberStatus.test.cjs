@@ -39,3 +39,9 @@ test('future pending RSVP remains awaiting and confirmed or declined are retaine
 test('a not-held meeting is distinct from SME non-attendance', () => {
     assert.equal(appointmentMemberStatus('pending', 'unverified', false).attendance.label, 'Meeting not held')
 })
+
+test('an unanswered invitation is no longer awaited once the appointment has ended', () => {
+    assert.equal(appointmentMemberStatus('pending', 'unverified', null, true).rsvp.label, 'No RSVP')
+    assert.equal(appointmentMemberStatus('pending', 'unverified', null, false).rsvp.label, 'Awaiting RSVP')
+    assert.equal(appointmentMemberStatus('confirmed', 'unverified', null, true).rsvp.label, 'Confirmed')
+})

@@ -25,6 +25,31 @@
    surfaces live in styles/dark-mode.css section 5.
    ------------------------------------------------------------------------- */
 
+/* --- Shape --------------------------------------------------------------- */
+/* Softly rounded corners, the same as the inputs, never a pill. This also
+   wins over shape="round" and inline pill radii left on individual buttons.
+   Icon-only buttons stay circles, and joined (compact) buttons keep antd's
+   squared inner edges. */
+
+html .ant-btn:not(.ant-btn-icon-only):not(.ant-btn-circle):not(.ant-btn-compact-item) {
+    border-radius: 8px !important;
+}
+html .ant-btn.ant-btn-sm:not(.ant-btn-icon-only):not(.ant-btn-circle):not(.ant-btn-compact-item) {
+    border-radius: 6px !important;
+}
+html .ant-btn.ant-btn-icon-only:not(.ant-btn-compact-item) {
+    border-radius: 999px;
+}
+/* Joined buttons: the same outer corners, inner edges left square. */
+html .ant-btn.ant-btn-compact-item.ant-btn-compact-first-item:not(.ant-btn-compact-last-item) {
+    border-start-start-radius: 8px;
+    border-end-start-radius: 8px;
+}
+html .ant-btn.ant-btn-compact-item.ant-btn-compact-last-item:not(.ant-btn-compact-first-item) {
+    border-start-end-radius: 8px;
+    border-end-end-radius: 8px;
+}
+
 html .ant-btn {
     transition:
         color 160ms ease,

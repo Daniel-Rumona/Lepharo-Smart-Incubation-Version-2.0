@@ -97,6 +97,7 @@ import {
     AlertOutlined,
 } from "@ant-design/icons";
 import { useFullIdentity } from "@/hooks/useFullIdentity";
+import { preloadHomePageChunk } from "@/lib/routePreload";
 import { DepartmentRoleKey, useDepartmentRoles } from "@/services/departmentRoles";
 import { safeLocal } from "@/utils/safeStorage";
 import { RouteFallback } from "@/components/layout/RouteFallback";
@@ -508,6 +509,18 @@ export const CustomLayout: React.FC = () => {
     const [programsLoaded, setProgramsLoaded] = useState(false);
     const [activeProgramId, setActiveProgramId] =
         useState<ActiveProgramId>("all");
+    // True once step 3 below has chosen the programme. Pages are held behind the
+    // workspace loader until then: they used to mount on "all", run their
+    // biggest unfiltered queries, and run them all again a moment later when
+    // the real programme arrived.
+    const [programScopeReady, setProgramScopeReady] = useState(false);
+
+    // While the workspace is being prepared (role, programmes, programme scope),
+    // start downloading the landing page's code so it can render as soon as the
+    // loader goes, instead of only then asking for its chunk.
+    useEffect(() => {
+        preloadHomePageChunk(location.pathname);
+    }, [location.pathname]);
 
     const SESSION_STORAGE_KEY = "activeSessionId";
 
@@ -687,14 +700,33 @@ export const CustomLayout: React.FC = () => {
         ensureLockedProgramLoaded();
     }, [hardLock, scopedProgramIds, programById]);
 
+    // The fields below come from the users document IdentityContext already
+    // loaded (it spreads the whole document into `user`); reading it again here
+    // put one more round trip in front of the workspace. Re-run only when one of
+    // the fields used here changes.
+    const layoutProfileKey = [
+        user?.id,
+        user?.email,
+        user?.participantId,
+        (user as any)?.rawRole,
+        JSON.stringify((user as any)?.assignedBranch ?? (user as any)?.branchId ?? null),
+        (user as any)?.departmentId,
+        JSON.stringify((user as any)?.assignedPrograms ?? (user as any)?.assignedProgramId ?? null),
+        (user as any)?.trainingId,
+        (user as any)?.trainingRole,
+    ].join("|");
+
     useEffect(() => {
         const run = async () => {
             if (!user?.id) return;
-            const snap = await getDoc(doc(db, "users", String(user.id)));
-            if (!snap.exists()) return;
-            const data = snap.data() as any;
+            const data = user as any;
+            // A View As session stored before rawRole existed only has the
+            // underscored role; spaces and underscores both normalise away.
+            const storedRole = data.rawRole ?? String(data.role || "").replace(/_/g, " ");
+            // No users document: identity falls back to "guest"; the layout never had a role then.
+            if (!storedRole || (data.rawRole === undefined && data.role === "guest")) return;
 
-            const cleanRole = data.role?.toLowerCase()?.replace(/\s+/g, "") as
+            const cleanRole = String(storedRole).toLowerCase().replace(/\s+/g, "") as
                 | UserRole
                 | undefined;
 
@@ -802,7 +834,8 @@ export const CustomLayout: React.FC = () => {
         };
 
         run().finally(() => setProfileLoaded(true));
-    }, [user?.id, user?.email, user?.participantId]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [layoutProfileKey]);
 
     // ─────────────────────────────────────────────────────
     // 2) Load programs
@@ -895,6 +928,9 @@ export const CustomLayout: React.FC = () => {
             next = visiblePrograms[0].id;
         } else if (hardLock) {
             if (!visiblePrograms.length) {
+                // The locked programme may still be loading (ensureLockedProgramLoaded);
+                // don't hold the workspace for it.
+                setProgramScopeReady(true);
                 return;
             }
             const only = scopedProgramIds[0];
@@ -916,7 +952,12 @@ export const CustomLayout: React.FC = () => {
             else next = "all";
         }
 
+        // Pages read this when they first render, which happens before the
+        // broadcast effect below runs (child effects run before parent effects),
+        // so set it now: they start on the right programme instead of "all".
+        if (typeof window !== "undefined") (window as any).__ACTIVE_PROGRAM_ID__ = next;
         setActiveProgramId((prev) => (prev === next ? prev : next));
+        setProgramScopeReady(true);
     }, [
         programsLoaded,
         profileLoaded,
@@ -938,6 +979,9 @@ export const CustomLayout: React.FC = () => {
     const lastBroadcastRef = useRef<ActiveProgramId | undefined>(undefined);
 
     useEffect(() => {
+        // Wait for step 3: in its first render this effect still sees the initial
+        // "all" and used to broadcast it before the real programme.
+        if (!programScopeReady) return;
         if (!programsLoaded || !profileLoaded || departmentRolesLoading) return;
         if (activeProgramId === lastBroadcastRef.current) return;
 
@@ -973,6 +1017,7 @@ export const CustomLayout: React.FC = () => {
         }
     }, [
         activeProgramId,
+        programScopeReady,
         programsLoaded,
         profileLoaded,
         departmentRolesLoading,
@@ -2359,24 +2404,24 @@ export const CustomLayout: React.FC = () => {
             .trim()
             .toLowerCase();
         if (email) {
-            for (const collectionName of [
-                "coordinators",
-                "consultants",
-                "operationsStaff",
-            ]) {
-                try {
-                    const snap = await getDocs(
+            // Independent lookups: ask all three at once, not one after another.
+            // Best-effort - a failed lookup just skips that source for the badge count.
+            const results = await Promise.allSettled(
+                ["coordinators", "consultants", "operationsStaff"].map((collectionName) =>
+                    getDocs(
                         query(
                             collection(db, collectionName),
                             where("email", "==", email),
                             limit(1)
                         )
-                    );
-                    if (!snap.empty) ids.add(snap.docs[0].id);
-                } catch {
-                    // Best-effort - a missed identity just skips that source for the badge count.
+                    )
+                )
+            );
+            results.forEach((result) => {
+                if (result.status === "fulfilled" && !result.value.empty) {
+                    ids.add(result.value.docs[0].id);
                 }
-            }
+            });
         }
 
         return Array.from(ids);
@@ -2433,21 +2478,24 @@ export const CustomLayout: React.FC = () => {
                     ...emails.map((email) => where("assigneeEmail", "==", email)),
                 ];
 
-                for (const constraint of probes) {
-                    try {
-                        const snap = await getDocs(
+                // All probes at once; any hit means "yes".
+                const results = await Promise.allSettled(
+                    probes.map((constraint) =>
+                        getDocs(
                             query(
                                 collection(db, "assignedInterventions"),
                                 constraint,
                                 limit(1)
                             )
-                        );
-                        if (!snap.empty) {
-                            if (!cancelled) setHasOwnAssignments(true);
-                            return;
-                        }
-                    } catch {
+                        )
+                    )
+                );
+                for (const result of results) {
+                    if (result.status === "rejected") {
                         lookupFailed = true;
+                    } else if (!result.value.empty) {
+                        if (!cancelled) setHasOwnAssignments(true);
+                        return;
                     }
                 }
 
@@ -3156,7 +3204,7 @@ export const CustomLayout: React.FC = () => {
       Routes that read the reporting period directly rather than through a
       department dashboard.
     */
-    const ROUTES_WITH_PERIOD_FILTER = ["/projectadmin", "/operations", "/projectadmin/reports", "/system_admin", "/system_admin/usage", "/system_admin/email", "/finance", "/participants", "/metrics/incidents"];
+    const ROUTES_WITH_PERIOD_FILTER = ["/projectadmin", "/operations", "/projectadmin/reports", "/system_admin", "/system_admin/usage", "/system_admin/email", "/finance", "/participants", "/metrics/incidents", "/funder/analytics"];
 
     /*
       Extend one of these lists as each page is migrated. A page that consumes
@@ -3417,14 +3465,20 @@ export const CustomLayout: React.FC = () => {
 
     // Incubatees also wait for the acceptance check, so an applicant never
     // sees the workspace flash before the redirect.
-    const layoutReady = !!role && programsLoaded && (role !== "incubatee" || profileLoaded);
+    const layoutReady =
+        !!role && programsLoaded && programScopeReady && (role !== "incubatee" || profileLoaded);
     if (!layoutReady) {
         // The overlay paints its own theme-aware full-screen ground; a wrapper
         // here used to hard-code white and flash on dark mode.
         return <DashboardLoader overlay label="Preparing your workspace" />;
     }
 
-    const ProgramControl = () => {
+    // Called as a function, not mounted as <ProgramControl />: a component
+    // defined inside render is a new type on every render, so the Select was
+    // remounted whenever the layout re-rendered. On iPhone, focusing its search
+    // opened the keyboard, the window resize re-rendered the layout, and the
+    // remount closed the dropdown before a programme could be picked.
+    const renderProgramControl = () => {
         if (hardLock && !visiblePrograms.length) {
             return (
                 <div className="workspace-program-control workspace-program-control-error">
@@ -3500,7 +3554,9 @@ export const CustomLayout: React.FC = () => {
                 <Select
                     aria-label="Select programme"
                     allowClear={false}
-                    showSearch
+                    // No typing on phones: the list is short, and a search
+                    // box only brings up the keyboard over it.
+                    showSearch={!isMobile}
                     size="middle"
                     variant="borderless"
                     loading={loadingPrograms}
@@ -3552,7 +3608,13 @@ export const CustomLayout: React.FC = () => {
                             role="tab"
                             aria-selected={isActive}
                             aria-current={isBottom && isActive ? "page" : undefined}
-                            aria-label={isBottom ? label : undefined}
+                            aria-label={
+                                isBottom
+                                    ? attentionCount > 0
+                                        ? `${label}, ${attentionCount} need${attentionCount === 1 ? "s" : ""} attention`
+                                        : label
+                                    : undefined
+                            }
                             aria-haspopup={isGroupDropdown ? "menu" : undefined}
                             className={`${base} ${isActive ? activeClass : ""}`}
                             onClick={isGroupDropdown
@@ -3563,7 +3625,14 @@ export const CustomLayout: React.FC = () => {
                                     navigate(route);
                                 }}
                         >
-                            <span className={iconClass}>{destination.icon}</span>
+                            <span className={iconClass}>
+                                {destination.icon}
+                                {/* The bottom bar only flags that something needs attention;
+                                    the count is on the page's own tabs and lists. */}
+                                {isBottom && attentionCount > 0 && (
+                                    <span className="workspace-bottom-nav-dot" aria-hidden="true" />
+                                )}
+                            </span>
                             <span className={labelClass}>{label}</span>
                             {isGroupDropdown && !isBottom && (
                                 <DownOutlined
@@ -3573,7 +3642,7 @@ export const CustomLayout: React.FC = () => {
                                         }`}
                                 />
                             )}
-                            {attentionCount > 0 && (
+                            {!isBottom && attentionCount > 0 && (
                                 <Badge
                                     count={attentionCount}
                                     size="small"
@@ -3704,7 +3773,7 @@ export const CustomLayout: React.FC = () => {
                                     </button>
 
                                     <div className="workspace-incubatee-mobile-program">
-                                        <ProgramControl />
+                                        {renderProgramControl()}
                                     </div>
 
                                     <div className="workspace-incubatee-mobile-right">
@@ -3738,7 +3807,7 @@ export const CustomLayout: React.FC = () => {
                                     )}
 
                                     <div className="workspace-topbar-actions">
-                                        {role !== "system_admin" && <ProgramControl />}
+                                        {role !== "system_admin" && renderProgramControl()}
                                         {renderAssistantAction()}
                                         {showDashboardFilter && (
                                             <DashboardFilterControl compact />

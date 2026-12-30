@@ -8,6 +8,8 @@ export type ReachDrilldownActivity = {
   date: Date;
   interventionTitle: string;
   participantId?: string | null;
+  /** Activities sharing a key are one delivery (e.g. every SME in one group session). */
+  deliveryKey?: string;
 };
 
 type BuildOptions = {
@@ -21,13 +23,16 @@ export const buildReachMonthlyDrilldownOptions = (
   activities: ReachDrilldownActivity[],
   options: BuildOptions = {}
 ): Highcharts.Options => {
-  const touches = new Map<string, number>();
+  const deliveries = new Map<string, Set<string>>();
   const smes = new Map<string, Set<string>>();
-  const interventions = new Map<string, Map<string, number>>();
+  const interventionDeliveries = new Map<string, Map<string, Set<string>>>();
 
-  activities.forEach((activity) => {
+  activities.forEach((activity, index) => {
     const monthKey = dayjs(activity.date).format("YYYY-MM");
-    touches.set(monthKey, (touches.get(monthKey) || 0) + 1);
+    const deliveryKey = activity.deliveryKey || `activity:${index}`;
+    const monthDeliveries = deliveries.get(monthKey) || new Set<string>();
+    monthDeliveries.add(deliveryKey);
+    deliveries.set(monthKey, monthDeliveries);
 
     if (activity.participantId) {
       const monthSmes = smes.get(monthKey) || new Set<string>();
@@ -36,11 +41,23 @@ export const buildReachMonthlyDrilldownOptions = (
     }
 
     const monthInterventions =
-      interventions.get(monthKey) || new Map<string, number>();
+      interventionDeliveries.get(monthKey) || new Map<string, Set<string>>();
     const title = activity.interventionTitle.trim() || "Untitled";
-    monthInterventions.set(title, (monthInterventions.get(title) || 0) + 1);
-    interventions.set(monthKey, monthInterventions);
+    const titleDeliveries = monthInterventions.get(title) || new Set<string>();
+    titleDeliveries.add(deliveryKey);
+    monthInterventions.set(title, titleDeliveries);
+    interventionDeliveries.set(monthKey, monthInterventions);
   });
+
+  const touches = new Map<string, number>(
+    Array.from(deliveries.entries()).map(([k, set]) => [k, set.size])
+  );
+  const interventions = new Map<string, Map<string, number>>(
+    Array.from(interventionDeliveries.entries()).map(([k, titles]) => [
+      k,
+      new Map<string, number>(Array.from(titles.entries()).map(([title, set]) => [title, set.size])),
+    ])
+  );
 
   const monthKeys = options.monthKeys?.length
     ? options.monthKeys

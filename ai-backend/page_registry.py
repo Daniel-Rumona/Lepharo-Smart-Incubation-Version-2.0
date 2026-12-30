@@ -68,8 +68,8 @@ PAGE_REGISTRY = {
         "page_name": "Operations Dashboard",
         "role_area": "operations",
         "purpose": "Operational overview.",
-        "collections": ["applications", "participants", "assignedInterventions", "appointments", "movDocuments"],
-        "tools": ["get_participants", "get_assigned_interventions", "get_appointments", "get_movs"],
+        "collections": ["programmeSummaries", "applications", "participants", "assignedInterventions", "appointments", "movDocuments"],
+        "tools": ["get_programme_summary", "get_participants", "get_assigned_interventions", "get_appointments", "get_movs"],
     },
     "/operations/clock": {
         "page_name": "Operations Timesheet",
@@ -138,8 +138,8 @@ PAGE_REGISTRY = {
         "page_name": "Reports",
         "role_area": "operations",
         "purpose": "Operational reporting and performance trends.",
-        "collections": ["participants", "assignedInterventions", "appointments", "movDocuments"],
-        "tools": ["get_participants", "get_assigned_interventions", "get_appointments", "get_movs"],
+        "collections": ["programmeSummaries", "participants", "assignedInterventions", "appointments", "movDocuments"],
+        "tools": ["get_programme_summary", "get_participants", "get_assigned_interventions", "get_appointments", "get_movs"],
     },
     "/operations/assistant": {
         "page_name": "Agent Assistant",

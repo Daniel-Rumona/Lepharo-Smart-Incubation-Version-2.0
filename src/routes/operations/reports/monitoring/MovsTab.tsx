@@ -41,9 +41,9 @@ const ME_STAGE_LABEL: Record<MeStage, string> = {
 };
 
 const PACK_STAGE_LABEL: Record<PackStage, string> = {
-    cc: "Awaiting CC",
-    me: "Awaiting M&E",
-    verified: "Verified",
+    cc: "Awaiting CC validation",
+    me: "Awaiting M&E validation",
+    verified: "Validated",
 };
 
 type MovRow = {
@@ -121,7 +121,7 @@ export default function MovsTab({ programId, departmentId, dateFrom, dateTo }: P
     const [loading, setLoading] = useState(true);
     const [movs, setMovs] = useState<MovRow[]>([]);
     const [packs, setPacks] = useState<any[]>([]);
-    const [packUnit, setPackUnit] = useState<"packs" | "movs">("packs");
+    const [packUnit, setPackUnit] = useState<"packs" | "movs">("movs");
     const [completedAssignments, setCompletedAssignments] = useState<{ id: string; movId: string; date: Date | null }[]>([]);
 
     useEffect(() => {

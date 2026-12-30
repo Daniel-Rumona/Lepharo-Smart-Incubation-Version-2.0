@@ -5,7 +5,7 @@ import type { MovStatus, PackStage } from './movData'
  * they see first and what they can do:
  *   facilitator  their own MOVs: add evidence, answer queries
  *   hod          the department's MOVs: approve, query, decide disputes, submit monthly packs
- *   cc           the programme's monthly packs: query, then confirm
+ *   cc           the programme's monthly packs: query, then validate
  *   me           the programme's monthly packs: query, check each MOV, then validate
  */
 export type MovRole = 'facilitator' | 'hod' | 'cc' | 'me'
@@ -46,7 +46,7 @@ export const ROLE_CONFIG: Record<MovRole, RoleConfig> = {
         firstMovStatus: 'all',
         firstPackStage: 'cc',
         movLabels: {},
-        packLabels: { cc: 'To confirm', me: 'With M&E' },
+        packLabels: { cc: 'To validate', me: 'With M&E' },
         emptyMovs: '',
         emptyPacks: 'No monthly packs have been submitted for this programme yet.'
     },

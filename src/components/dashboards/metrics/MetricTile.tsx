@@ -1,6 +1,6 @@
 import React from 'react'
-import { Skeleton } from 'antd'
-import { ArrowDownOutlined, ArrowUpOutlined, MinusOutlined, RightOutlined } from '@ant-design/icons'
+import { Popover, Skeleton } from 'antd'
+import { ArrowDownOutlined, ArrowUpOutlined, InfoCircleOutlined, MinusOutlined, RightOutlined } from '@ant-design/icons'
 import './metrics.css'
 
 /*
@@ -91,6 +91,43 @@ export type MetricTileProps = {
     mobileTitle?: React.ReactNode
     /** Shorter subtitle shown instead of `subtitle` when `compact`. */
     mobileSubtitle?: React.ReactNode
+    /**
+     * What the figure counts and why it matters, behind an info icon beside the
+     * title. Opens on tap, so it works on phones, and never triggers `onClick`.
+     */
+    info?: React.ReactNode
+}
+
+/** Info icon beside a tile title; stops the tap reaching the tile's own click. */
+const InfoHint: React.FC<{ info: React.ReactNode; title: React.ReactNode }> = ({ info, title }) => {
+    const stop = (e: React.SyntheticEvent) => e.stopPropagation()
+    return (
+        <Popover
+            trigger='click'
+            placement='bottom'
+            // Keep the box inside a phone screen whatever column the tile sits in.
+            overlayStyle={{ maxWidth: 'min(300px, calc(100vw - 24px))' }}
+            title={title}
+            content={<div className='qtx-metric-info-body'>{info}</div>}
+        >
+            <span
+                role='button'
+                tabIndex={0}
+                aria-label='What does this figure mean?'
+                className='qtx-metric-info'
+                onClick={stop}
+                onKeyDown={e => {
+                    e.stopPropagation()
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        ;(e.currentTarget as HTMLElement).click()
+                    }
+                }}
+            >
+                <InfoCircleOutlined />
+            </span>
+        </Popover>
+    )
 }
 
 const TrendPill: React.FC<{ trend: MetricTrend }> = ({ trend }) => {
@@ -125,7 +162,8 @@ export const MetricTile: React.FC<MetricTileProps> = ({
     loading = false,
     compact = false,
     mobileTitle,
-    mobileSubtitle
+    mobileSubtitle,
+    info
 }) => {
     const isClickable = clickable && !!onClick && !disabled && !loading
     const shownTitle = compact && mobileTitle !== undefined ? mobileTitle : title
@@ -174,7 +212,14 @@ export const MetricTile: React.FC<MetricTileProps> = ({
             ) : null}
 
             <div className='qtx-metric-body'>
-                <div className='qtx-metric-title'>{shownTitle}</div>
+                {info ? (
+                    <div className='qtx-metric-title-row'>
+                        <div className='qtx-metric-title'>{shownTitle}</div>
+                        <InfoHint info={info} title={title} />
+                    </div>
+                ) : (
+                    <div className='qtx-metric-title'>{shownTitle}</div>
+                )}
                 {loading ? (
                     // Icon and title are known up front, so only the parts that
                     // depend on data are skeletons - the tile keeps its real

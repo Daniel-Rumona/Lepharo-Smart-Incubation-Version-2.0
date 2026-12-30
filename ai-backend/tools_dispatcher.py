@@ -20,6 +20,7 @@ from firestore_tools import (
 
     get_active_programs,
     get_programs,
+    get_programme_summary,
     get_inquiries_by_user,
     get_inquiries_by_branch,
     get_inquiries,
@@ -163,6 +164,7 @@ TOOL_MAP: dict[str, Callable[..., Any]] = {
 
     "get_active_programs": get_active_programs,
     "get_programs": get_programs,
+    "get_programme_summary": get_programme_summary,
     "get_inquiries_by_user": get_inquiries_by_user,
     "get_inquiries_by_branch": get_inquiries_by_branch,
     "get_inquiries": get_inquiries,
@@ -467,6 +469,12 @@ def run_page_tools(
                 participant_id,
                 include_summary=include_summaries,
             )
+            continue
+
+        # Programme summary: one saved record of the programme's counts, or of
+        # every programme when none is selected (functions/src/programmeSummary.ts).
+        if tool_name == "get_programme_summary":
+            results[tool_name] = _safe_run(tool_name, program_id or "all")
             continue
 
         # Program tools

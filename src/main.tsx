@@ -14,6 +14,35 @@ import { startMobileDrawerFooters } from "./utils/mobileDrawerFooters";
 // of showing a broken screen. The timestamp guard stops a reload loop if a
 // chunk is genuinely missing from the new build too.
 const CHUNK_RELOAD_KEY = "chunk-reload-at";
+
+// While the old service worker controls the tab, a plain reload is answered with
+// the old precached shell, which asks for the same missing chunk again. The new
+// worker is installed but waiting behind the update prompt, so hand control to it
+// first. The screen is already broken here, so nothing unsaved is lost by it.
+const activateWaitingWorker = async () => {
+    const container = navigator.serviceWorker;
+    const registration = await container?.getRegistration().catch(() => undefined);
+    if (!container || !registration) return;
+    await registration.update().catch(() => undefined);
+    let worker = registration.waiting ?? registration.installing;
+    if (!worker) return;
+    if (worker.state === "installing") {
+        await new Promise<void>((resolve) => {
+            const installing = worker!;
+            installing.addEventListener("statechange", () => {
+                if (installing.state !== "installing") resolve();
+            });
+        });
+        worker = registration.waiting;
+        if (!worker) return;
+    }
+    const takenOver = new Promise<void>((resolve) =>
+        container.addEventListener("controllerchange", () => resolve(), { once: true }),
+    );
+    worker.postMessage({ type: "SKIP_WAITING" }); // handled in src/sw.ts
+    await takenOver;
+};
+
 const reloadForNewBuild = () => {
     try {
         const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0);
@@ -22,7 +51,11 @@ const reloadForNewBuild = () => {
     } catch {
         // Storage unavailable: reload anyway.
     }
-    window.location.reload();
+    // Never wait more than a few seconds for the worker: reloading is the goal.
+    const timeout = new Promise<void>((resolve) => setTimeout(resolve, 8_000));
+    void Promise.race([activateWaitingWorker().catch(() => undefined), timeout]).then(() =>
+        window.location.reload(),
+    );
     return true;
 };
 const isChunkLoadError = (reason: unknown) =>

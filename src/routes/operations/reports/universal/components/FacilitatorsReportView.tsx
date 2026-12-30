@@ -1,4 +1,6 @@
 import React, { useMemo } from "react";
+import { useIsMobile } from "@/hooks/useIsMobile";
+import MobileCardList from "@/components/shared/MobileCardList";
 import { Card, Col, Empty, Row, Table, Tag } from "antd";
 import Highcharts from "highcharts";
 import HighchartsReact from "highcharts-react-official";
@@ -30,6 +32,7 @@ interface FacilitatorsReportViewProps {
 const FacilitatorsReportView: React.FC<
     FacilitatorsReportViewProps
 > = ({ filteredRows, dateRange }) => {
+    const isMobile = useIsMobile();
     const consultantRows =
         useMemo<ConsultantRow[]>(() => {
             const grouped: Record<
@@ -175,10 +178,11 @@ const FacilitatorsReportView: React.FC<
                 type: "column",
                 backgroundColor:
                     "transparent",
-                height: 360,
+                height: isMobile ? 300 : 360,
+                ...(isMobile ? { spacing: [8, 4, 8, 4] } : {}),
             },
             title: {
-                text: "Facilitator Performance",
+                text: isMobile ? undefined : "Facilitator Performance",
             },
             credits: {
                 enabled: false,
@@ -192,8 +196,8 @@ const FacilitatorsReportView: React.FC<
                 labels: {
                     rotation:
                         consultantRows.length >
-                        5
-                            ? -25
+                        (isMobile ? 2 : 5)
+                            ? isMobile ? -45 : -25
                             : 0,
                 },
             },
@@ -202,13 +206,13 @@ const FacilitatorsReportView: React.FC<
                     min: 0,
                     allowDecimals: false,
                     title: {
-                        text: "Interventions",
+                        text: isMobile ? undefined : "Interventions",
                     },
                 },
                 {
                     min: 0,
                     title: {
-                        text: "Completion %",
+                        text: isMobile ? undefined : "Completion %",
                     },
                     opposite: true,
                     max: 100,
@@ -295,6 +299,29 @@ const FacilitatorsReportView: React.FC<
                     style={cardStyle}
                     title="Facilitator Detail"
                 >
+                    {isMobile ? (
+                        <MobileCardList
+                            data={consultantRows}
+                            getKey={(row) => row.key}
+                            pageSize={6}
+                            emptyText="No facilitator activity in this period"
+                            renderCard={(row) => ({
+                                title: row.consultant,
+                                subtitle: `${row.smes} SME${row.smes === 1 ? "" : "s"} · ${row.completionRate}% complete`,
+                                badge: (
+                                    <Tag color={row.overdue > 0 ? "red" : "green"} style={{ marginInlineEnd: 0 }}>
+                                        {row.overdue} overdue
+                                    </Tag>
+                                ),
+                                fields: [
+                                    { label: "Completed", value: row.completed },
+                                    { label: "Pending", value: row.pending },
+                                    { label: "Turnaround", value: `${row.avgTurnaround || 0} days` },
+                                    { label: "Rating", value: row.avgFeedback ? `${row.avgFeedback}/5` : "—" },
+                                ],
+                            })}
+                        />
+                    ) : (
                     <Table
                         rowKey="key"
                         size="small"
@@ -366,6 +393,7 @@ const FacilitatorsReportView: React.FC<
                             },
                         ]}
                     />
+                    )}
                 </Card>
             </Col>
         </Row>

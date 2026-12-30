@@ -23,14 +23,13 @@ import AppointmentDetailsModal from "@/components/modals/AppointmentDetails";
 import { fetchAppointments } from "@/services/appointmentService";
 import type { Training, TrainingEnrollment } from "@/components/trainings/trainingStorage";
 import { orderedPlan, planSessionLabel } from "@/components/trainings/trainingPlan";
-import { learnerCourseKey, useTrainingProgram } from "./useTrainingProgram";
+import { buildTrainingView, pct, useTrainingProgram, type SmeRow } from "./useTrainingProgram";
 
 const { Text } = Typography;
 
 const TRAININGS = "/operations/training/trainings";
 const TRAINING_SMES = "/operations/training/enroll";
 
-const pct = (part: number, whole: number) => (whole ? Math.round((part / whole) * 100) : 0);
 
 type DrillKey = "smes" | "sessions" | "courses" | "scores";
 
@@ -41,18 +40,6 @@ const DRILL_TITLES: Record<DrillKey, string> = {
     scores: "Assessment results",
 };
 
-type SmeRow = {
-    sme: TrainingEnrollment;
-    /** Held sessions the SME was invited to, and how many of them anyone from it attended. */
-    attended: number;
-    held: number;
-    /** Its people's invitations to those sessions (an SME sends several), and how many attended. */
-    peopleAttended: number;
-    peopleInvited: number;
-    coursePercent: number | null;
-    averageScore: number | null;
-    flags: string[];
-};
 
 /**
  * The Training Academy dashboard when a training is the active programme:
@@ -64,94 +51,7 @@ export default function TrainingProgramDashboard({ training }: { training: Train
     const navigate = useNavigate();
     const { data, loading, error, reload } = useTrainingProgram(training);
 
-    const view = useMemo(() => {
-        if (!data) return null;
-        const enrolled = data.smes.filter((s) => s.status === "enrolled");
-        const discontinued = data.smes.filter((s) => s.status === "discontinued").length;
-        const now = Date.now();
-        const plan = orderedPlan(training.plan);
-        const sessions = plan.map((p) => {
-            const booked = p.appointmentSessionId ? data.booked[p.appointmentSessionId] : undefined;
-            const invites = p.appointmentSessionId ? data.invitations[p.appointmentSessionId] || [] : [];
-            const start = booked?.startAt?.toDate?.() || (p.startAt ? new Date(p.startAt) : null);
-            return {
-                plan: p,
-                booked,
-                invites,
-                start,
-                held: booked?.status === "completed",
-                cancelled: booked?.status === "cancelled",
-                upcoming: !!booked && booked.status !== "completed" && booked.status !== "cancelled" && !!start && start.getTime() >= now,
-            };
-        });
-        const live = sessions.filter((s) => !s.cancelled);
-        const held = live.filter((s) => s.held);
-        const upcoming = live.filter((s) => s.upcoming).sort((a, b) => a.start!.getTime() - b.start!.getTime());
-        const heldInvites = held.flatMap((s) => s.invites);
-        const attendedTotal = heldInvites.filter((i) => i.attendance?.status === "attended").length;
-
-        const courseIds = (training.courseIds || []).filter((id) => data.courseTitles[id]);
-        const withLogin = enrolled.filter((s) => s.userId);
-        const courses = courseIds.map((courseId) => {
-            const values = withLogin.map((s) => data.progress[learnerCourseKey(s.userId!, courseId)]);
-            const percents = values.map((v) => v?.percent || 0);
-            return {
-                courseId,
-                title: data.courseTitles[courseId],
-                average: percents.length ? Math.round(percents.reduce((a, b) => a + b, 0) / percents.length) : 0,
-                completed: values.filter((v) => v && v.required && v.completed === v.required).length,
-                started: values.filter(Boolean).length,
-            };
-        });
-        const allScores = Object.values(data.progress).flatMap((p) => p.scores || []);
-        const averageScore = allScores.length ? Math.round(allScores.reduce((n, s) => n + s.score, 0) / allScores.length) : null;
-        const passRate = allScores.length ? pct(allScores.filter((s) => s.score >= s.passMark).length, allScores.length) : null;
-
-        const rows: SmeRow[] = enrolled.map((sme) => {
-            // Judged per session: the SME attended a session when any of its people did.
-            // Counting each person's invitation would flag an SME that sent three
-            // people to one session and two came.
-            const mySessions = held.map((s) => s.invites.filter((i) => i.smeId === sme.id)).filter((invites) => invites.length);
-            const attended = mySessions.filter((invites) => invites.some((i) => i.attendance?.status === "attended")).length;
-            const mine = mySessions.flat();
-            const peopleAttended = mine.filter((i) => i.attendance?.status === "attended").length;
-            const progress = sme.userId ? courseIds.map((c) => data.progress[learnerCourseKey(sme.userId!, c)]) : [];
-            const coursePercent = sme.userId && courseIds.length ? Math.round(progress.reduce((n, p) => n + (p?.percent || 0), 0) / courseIds.length) : null;
-            const scores = progress.flatMap((p) => p?.scores || []);
-            const flags: string[] = [];
-            if (!sme.userId) flags.push("No portal login");
-            if (mySessions.length >= 2 && attended / mySessions.length < 0.75) flags.push("Low attendance");
-            if (coursePercent === 0) flags.push("Courses not started");
-            if (scores.some((s) => s.score < s.passMark)) flags.push("Failed an assessment");
-            return {
-                sme,
-                attended,
-                held: mySessions.length,
-                peopleAttended,
-                peopleInvited: mine.length,
-                coursePercent,
-                averageScore: scores.length ? Math.round(scores.reduce((n, s) => n + s.score, 0) / scores.length) : null,
-                flags,
-            };
-        });
-        const overallCourse = rows.filter((r) => r.coursePercent !== null);
-        return {
-            enrolled,
-            discontinued,
-            withLogin,
-            plan,
-            live,
-            held,
-            upcoming,
-            attendanceRate: heldInvites.length ? pct(attendedTotal, heldInvites.length) : null,
-            courses,
-            averageScore,
-            passRate,
-            rows,
-            attention: rows.filter((r) => r.flags.length).sort((a, b) => b.flags.length - a.flags.length),
-            courseAverage: overallCourse.length ? Math.round(overallCourse.reduce((n, r) => n + (r.coursePercent || 0), 0) / overallCourse.length) : null,
-        };
-    }, [data, training]);
+    const view = useMemo(() => (data ? buildTrainingView(data, training) : null), [data, training]);
 
     // Booked training sessions are appointments filed under the training's id,
     // so the programme view's appointments card and calendar work unchanged.

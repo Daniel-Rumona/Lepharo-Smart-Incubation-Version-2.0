@@ -29,7 +29,8 @@ import {
     doc,
     query,
     where,
-    getDoc
+    getDoc,
+    type DocumentSnapshot
 } from 'firebase/firestore'
 import { Helmet } from 'react-helmet'
 import dayjs from 'dayjs'
@@ -679,7 +680,10 @@ const hydrateDashboardQueryContext =
                 )
             )
 
-        await Promise.all(
+        // The assignment lookups and the MOV lookups below are independent (the
+        // MOV ids come from the query records alone), so both start now and are
+        // awaited together. Each lookup catches its own errors.
+        const assignmentLookups = Promise.all(
             missingAssignmentIds.map(
                 async assignmentId => {
                     try {
@@ -795,7 +799,7 @@ const hydrateDashboardQueryContext =
         const movById =
             new Map<string, any>()
 
-        await Promise.all(
+        const movLookups = Promise.all(
             movIds.map(
                 async movId => {
                     try {
@@ -830,6 +834,11 @@ const hydrateDashboardQueryContext =
                 }
             )
         )
+
+        await Promise.all([
+            assignmentLookups,
+            movLookups
+        ])
 
         const participantIds =
             new Set<string>()
@@ -939,7 +948,9 @@ const hydrateDashboardQueryContext =
             }
         )
 
-        await Promise.all(
+        // Participant names and intervention titles fill separate maps, so the
+        // two sets of lookups run side by side. Each lookup catches its own errors.
+        const participantLookups = Promise.all(
             Array.from(
                 participantIds
             )
@@ -996,7 +1007,7 @@ const hydrateDashboardQueryContext =
                 )
         )
 
-        await Promise.all(
+        const interventionLookups = Promise.all(
             Array.from(
                 interventionIds
             )
@@ -1049,6 +1060,11 @@ const hydrateDashboardQueryContext =
                     }
                 )
         )
+
+        await Promise.all([
+            participantLookups,
+            interventionLookups
+        ])
 
         return queryRecords.map(
             queryRecord => {
@@ -1548,6 +1564,64 @@ export const CoordinatorDashboard:
                             }
 
                         /*
+                         * Appointments and query records do not depend on the
+                         * assignments, so their reads start now instead of
+                         * after the assignment chain. Results are still awaited
+                         * and applied in the old order below, so a failure
+                         * stops the later updates exactly as before.
+                         */
+                        const appointmentsRead =
+                            (async () => {
+                                const appointmentActor =
+                                    await resolveAppointmentActor(
+                                        user
+                                    )
+
+                                return fetchAppointments(
+                                    {
+                                        assigneeIds:
+                                            appointmentActor.ids,
+
+                                        assigneeEmail:
+                                            appointmentActor.email,
+
+                                        programId:
+                                            activeProgramId ||
+                                            null
+                                    }
+                                )
+                            })()
+
+                        const queryDocsRead =
+                            assigneeProfileDocId
+                                ? workflowQueryService.list(
+                                    {
+                                        resolverIds:
+                                            [
+                                                assigneeId,
+                                                assigneeProfileDocId
+                                            ].filter(
+                                                (
+                                                    value
+                                                ): value is string =>
+                                                    Boolean(
+                                                        value
+                                                    )
+                                            )
+                                    }
+                                )
+                                : null
+
+                        // Not awaited if an earlier step fails; keep such a
+                        // failure from surfacing as an unhandled rejection.
+                        appointmentsRead.catch(
+                            () => undefined
+                        )
+                        queryDocsRead?.catch(
+                            () => undefined
+                        )
+
+                        /*
                          * Assigned interventions.
                          */
                         const assignmentDocs =
@@ -1565,6 +1639,40 @@ export const CoordinatorDashboard:
                                         )
                                 )
                             )
+
+                        // Several assignments often share one SME: read each
+                        // participant once and let every assignment reuse it.
+                        const participantReads =
+                            new Map<
+                                string,
+                                Promise<DocumentSnapshot>
+                            >()
+
+                        const readParticipant =
+                            (participantId: string) => {
+                                let read =
+                                    participantReads.get(
+                                        participantId
+                                    )
+
+                                if (!read) {
+                                    read =
+                                        getDoc(
+                                            doc(
+                                                db,
+                                                'participants',
+                                                participantId
+                                            )
+                                        )
+
+                                    participantReads.set(
+                                        participantId,
+                                        read
+                                    )
+                                }
+
+                                return read
+                            }
 
                         const all:
                             Intervention[] =
@@ -1589,12 +1697,8 @@ export const CoordinatorDashboard:
                                         ) {
                                             try {
                                                 const participantSnap =
-                                                    await getDoc(
-                                                        doc(
-                                                            db,
-                                                            'participants',
-                                                            data.participantId
-                                                        )
+                                                    await readParticipant(
+                                                        data.participantId
                                                     )
 
                                                 if (
@@ -1697,25 +1801,8 @@ export const CoordinatorDashboard:
                         /*
                          * Upcoming appointments.
                          */
-                        const appointmentActor =
-                            await resolveAppointmentActor(
-                                user
-                            )
-
                         const appointmentRows =
-                            await fetchAppointments(
-                                {
-                                    assigneeIds:
-                                        appointmentActor.ids,
-
-                                    assigneeEmail:
-                                        appointmentActor.email,
-
-                                    programId:
-                                        activeProgramId ||
-                                        null
-                                }
-                            )
+                            await appointmentsRead
 
                         setAppointments(
                             appointmentRows as any[]
@@ -1725,25 +1812,10 @@ export const CoordinatorDashboard:
                          * Queries.
                          */
                         if (
-                            assigneeProfileDocId
+                            queryDocsRead
                         ) {
                             const queryDocs =
-                                await workflowQueryService.list(
-                                    {
-                                        resolverIds:
-                                            [
-                                                assigneeId,
-                                                assigneeProfileDocId
-                                            ].filter(
-                                                (
-                                                    value
-                                                ): value is string =>
-                                                    Boolean(
-                                                        value
-                                                    )
-                                            )
-                                    }
-                                )
+                                await queryDocsRead
 
                             const baseQueries =
                                 queryDocs

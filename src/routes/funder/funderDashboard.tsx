@@ -5,19 +5,14 @@ import {
     Row,
     Table,
     Typography,
-    DatePicker,
-    Button,
     Empty,
     Spin,
     Tag,
-    message,
-    Space
+    message
 } from 'antd'
 import {
     FileDoneOutlined,
-    ReloadOutlined,
-    SafetyCertificateOutlined,
-    TeamOutlined
+    SafetyCertificateOutlined
 } from '@ant-design/icons'
 import Highcharts from 'highcharts'
 import HighchartsReact from 'highcharts-react-official'
@@ -37,16 +32,13 @@ import { computeSmeCompletedInterventionIds } from '@/services/assignmentLifecyc
 import { useFullIdentity } from '@/hooks/useFullIdentity'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
 import {
-    DashboardHeaderCard,
     MotionCard
 } from '@/components/dashboards/metrics/Header'
 import { PageSkeleton } from '@/components/shared/PageSkeleton'
 import WhatsWorkingCard from '@/components/dashboards/shared/WhatsWorkingCard'
-import dayjs, { Dayjs } from 'dayjs'
 import { Helmet } from 'react-helmet'
 
 import { MetricTile } from '@/components/dashboards/metrics/MetricTile'
-const { RangePicker } = DatePicker
 const { Text } = Typography
 
 // ---------- utils ----------
@@ -74,26 +66,6 @@ function normalizeBeeLevel(
     if (n >= 1 && n <= 4) return String(n) as any
     if (n >= 5) return '5+'
     return 'Unknown'
-}
-
-function toDayjsDate(v: any): Dayjs | null {
-    if (!v) return null
-    if (typeof v?.toDate === 'function') return dayjs(v.toDate())
-    if (typeof v?._seconds === 'number') return dayjs.unix(v._seconds)
-    if (typeof v === 'string' || v instanceof Date) {
-        const d = dayjs(v)
-        return d.isValid() ? d : null
-    }
-    return null
-}
-
-function getApplicationDate(a: any): Dayjs | null {
-    return (
-        toDayjsDate(a.submittedAt) ||
-        toDayjsDate(a.createdAt) ||
-        toDayjsDate(a.acceptedAt) ||
-        toDayjsDate(a.updatedAt)
-    )
 }
 
 // ---------- types ----------
@@ -135,54 +107,13 @@ const FunderDashboard: React.FC = () => {
     const { activeProgramId } = useActiveProgramId()
 
     const [loading, setLoading] = useState(true)
-    const [programName, setProgramName] = useState<string | null>(null)
-    const [dateRange, setDateRange] = useState<[Dayjs, Dayjs]>([
-        dayjs().startOf('year'),
-        dayjs().endOf('day')
-    ])
 
     const [apps, setApps] = useState<Application[]>([])
     const [participants, setParticipants] = useState<Record<string, Participant>>(
         {}
     )
-    const [aiByParticipant, setAiByParticipant] = useState<
-        Record<string, AssignedIntervention[]>
-    >({})
-    // hasSubInterventions/subInterventions for the SME-level completion
-    // rollup - a completed assignment only finishes the whole intervention
-    // once every active sub-intervention has its own completed assignment.
-    const [interventionDefsById, setInterventionDefsById] = useState<Record<string, any>>({})
 
     const appsUnsubRef = useRef<Unsubscribe | null>(null)
-    const aiUnsubRef = useRef<Unsubscribe | null>(null)
-    const progUnsubRef = useRef<Unsubscribe | null>(null)
-
-    // Program name
-    useEffect(() => {
-        if (progUnsubRef.current) {
-            progUnsubRef.current()
-            progUnsubRef.current = null
-        }
-        setProgramName(null)
-        if (!activeProgramId) return
-        const ref = doc(db, 'programs', activeProgramId)
-        progUnsubRef.current = onSnapshot(
-            ref,
-            snap => {
-                if (snap.exists()) {
-                    const d = snap.data() as any
-                    setProgramName(d?.name || d?.programName || activeProgramId)
-                } else setProgramName(activeProgramId)
-            },
-            () => setProgramName(activeProgramId)
-        )
-        return () => {
-            if (progUnsubRef.current) {
-                progUnsubRef.current()
-                progUnsubRef.current = null
-            }
-        }
-    }, [activeProgramId])
 
     // Applications & participants
     useEffect(() => {
@@ -263,83 +194,14 @@ const FunderDashboard: React.FC = () => {
         }
     }, [identityLoading, activeProgramId])
 
-    // assignedInterventions (for completed fallback)
-    useEffect(() => {
-        if (!activeProgramId) return
-        if (aiUnsubRef.current) {
-            aiUnsubRef.current()
-            aiUnsubRef.current = null
-        }
+    // A live listener on the programme's assignedInterventions and a lookup of their
+    // intervention definitions used to run here, feeding an "interventions required :
+    // completed" figure that nothing on this dashboard displays. Both were removed
+    // (they downloaded every assignment of the programme and kept listening). To show
+    // that figure, restore them from git history (computeSmeCompletedInterventionIds).
 
-        const qAI = query(
-            collection(db, 'assignedInterventions'),
-            where('programId', '==', activeProgramId)
-        )
-
-        aiUnsubRef.current = onSnapshot(
-            qAI,
-            snap => {
-                const list: AssignedIntervention[] = snap.docs.map(d => ({
-                    id: d.id,
-                    ...(d.data() as any)
-                }))
-                const grouped: Record<string, AssignedIntervention[]> = {}
-                for (const it of list) {
-                    const pid = it.participantId || 'unknown'
-                    if (!grouped[pid]) grouped[pid] = []
-                    grouped[pid].push(it)
-                }
-                setAiByParticipant(grouped)
-            },
-            () => setAiByParticipant({})
-        )
-
-        return () => {
-            if (aiUnsubRef.current) {
-                aiUnsubRef.current()
-                aiUnsubRef.current = null
-            }
-        }
-    }, [activeProgramId])
-
-    // Definitions needed for the completion rollup - only fetches ids not
-    // already cached.
-    useEffect(() => {
-        const ids = Array.from(
-            new Set(
-                Object.values(aiByParticipant)
-                    .flat()
-                    .map(it => String((it as any)?.interventionId || ''))
-                    .filter(Boolean)
-            )
-        ).filter(id => !interventionDefsById[id])
-        if (!ids.length) return
-
-            ; (async () => {
-                const out: Record<string, any> = {}
-                for (let i = 0; i < ids.length; i += 10) {
-                    const chunk = ids.slice(i, i + 10)
-                    const snap = await getDocs(query(collection(db, 'interventions'), where(documentId(), 'in', chunk)))
-                    snap.docs.forEach(d => { out[d.id] = { id: d.id, ...(d.data() as any) } })
-                }
-                setInterventionDefsById(prev => ({ ...prev, ...out }))
-            })().catch(() => { })
-    }, [aiByParticipant, interventionDefsById])
-
-    const filteredApps = useMemo(() => {
-        const [start, end] = dateRange
-
-        return apps.filter(a => {
-            const d = getApplicationDate(a)
-            if (!d) return false
-
-            return (
-                d.isSame(start) ||
-                d.isSame(end) ||
-                (d.isAfter(start) && d.isBefore(end))
-            )
-        })
-    }, [apps, dateRange])
+    // No date filter: the funder view always covers all applications.
+    const filteredApps = apps
 
     const acceptedApps = useMemo(
         () => filteredApps.filter(a => norm(a.applicationStatus) === 'accepted'),
@@ -349,21 +211,6 @@ const FunderDashboard: React.FC = () => {
     // ---------- Metrics ----------
     const totalSMEs = acceptedApps.length
 
-    // Interventions required : completed
-    const interventionsSummary = useMemo(() => {
-        let required = 0
-        for (const a of acceptedApps) {
-            required += countFromUnknown(a.interventions?.required)
-        }
-        // A completed assignment only means the whole intervention is done
-        // when it has no sub-interventions - otherwise every active
-        // sub-intervention needs its own completed assignment first.
-        const completed = Object.values(aiByParticipant).reduce(
-            (acc, list) => acc + computeSmeCompletedInterventionIds(list, interventionDefsById).size,
-            0
-        )
-        return { required, completed }
-    }, [acceptedApps, aiByParticipant, interventionDefsById])
 
     // BBBEE distribution & mode (most common actual level)
     const { beeMode, beeDist } = useMemo(() => {
@@ -516,7 +363,8 @@ const FunderDashboard: React.FC = () => {
                     data: seriesData
                 }
             ],
-            credits: { enabled: false }
+            credits: { enabled: false },
+            exporting: { enabled: false }
         }
     }, [participants, apps])
 
@@ -558,7 +406,8 @@ const FunderDashboard: React.FC = () => {
                     data
                 }
             ],
-            credits: { enabled: false }
+            credits: { enabled: false },
+            exporting: { enabled: false }
         }
     }, [complianceCounts])
 
@@ -618,7 +467,8 @@ const FunderDashboard: React.FC = () => {
                     data: chartData
                 }
             ],
-            credits: { enabled: false }
+            credits: { enabled: false },
+            exporting: { enabled: false }
         }
     }, [filteredApps])
 
@@ -674,7 +524,8 @@ const FunderDashboard: React.FC = () => {
                     data
                 }
             ],
-            credits: { enabled: false }
+            credits: { enabled: false },
+            exporting: { enabled: false }
         }
     }, [acceptedApps, participants])
 
@@ -706,59 +557,15 @@ const FunderDashboard: React.FC = () => {
                 </Card>
             ) : (
                 <>
-                    <DashboardHeaderCard
-                        title='Funder Dashboard'
-                        subtitle={programName || 'Selected program'}
-                        extraRight={
-                            <Space wrap>
-                                <RangePicker
-                                    // showTime
-                                    value={dateRange}
-                                    onChange={value => {
-                                        if (!value || !value[0] || !value[1]) {
-                                            setDateRange([
-                                                dayjs().startOf('year'),
-                                                dayjs().endOf('day')
-                                            ])
-                                            return
-                                        }
-
-                                        setDateRange([value[0], value[1]])
-                                    }}
-                                />
-
-                                <Button
-                                    shape='round'
-                                    icon={<ReloadOutlined />}
-                                    onClick={() =>
-                                        setDateRange([
-                                            dayjs().startOf('year'),
-                                            dayjs().endOf('day')
-                                        ])
-                                    }
-                                >
-                                    YTD
-                                </Button>
-                            </Space>
-                        }
+                    <WhatsWorkingCard
+                        programId={activeProgramId}
+                        hideWhenEmpty
+                        style={{ marginBottom: 16 }}
                     />
-
-                    <div style={{ marginBottom: 16 }}>
-                        <WhatsWorkingCard programId={activeProgramId} />
-                    </div>
 
                     {/* Metrics */}
                     <Row gutter={[16, 16]}>
-                        <Col xs={24} sm={12} lg={6}>
-                            <MetricTile
-                                title='Total SMEs'
-                                value={Object.keys(participants).length}
-                                icon={<TeamOutlined style={{ fontSize: 22 }} />}
-                                tone='success'
-                            />
-                        </Col>
-
-                        <Col xs={24} sm={12} lg={6}>
+                        <Col xs={24} sm={8}>
                             <MetricTile
                                 title='Total Applied'
                                 value={filteredApps.length}
@@ -767,7 +574,7 @@ const FunderDashboard: React.FC = () => {
                             />
                         </Col>
 
-                        <Col xs={24} sm={12} lg={6}>
+                        <Col xs={24} sm={8}>
                             <MetricTile
                                 title='Total Accepted'
                                 value={
@@ -780,7 +587,7 @@ const FunderDashboard: React.FC = () => {
                             />
                         </Col>
 
-                        <Col xs={24} sm={12} lg={6}>
+                        <Col xs={24} sm={8}>
                             <MetricTile
                                 title='Total Declined'
                                 value={

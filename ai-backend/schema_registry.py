@@ -1,4 +1,35 @@
 FIRESTORE_SCHEMA = {
+    "programmeSummaries": {
+        "purpose": (
+            "One saved record per programme (id = programId, or 'all' for every "
+            "programme) with ready-made counts, rebuilt hourly from 06:00 to 18:00. "
+            "Prefer it for 'how many' questions about a programme: SMEs, groups, "
+            "needs-attention levels, interventions by lifecycle/department/month, "
+            "monthly MOV packs by stage, compliance and business totals. "
+            "calculatedAt says how fresh it is; month keys are YYYY-MM in South African time."
+        ),
+        "fields": [
+            "programId",
+            "programName",
+            "calculatedAt",
+            "smes.accepted",
+            "smes.byGroup",
+            "smes.needsAttention",
+            "smes.growth",
+            "smes.topNeedsAttention",
+            "interventions.required",
+            "interventions.totals",
+            "interventions.overdue",
+            "interventions.waitingOnSme",
+            "interventions.byMonth",
+            "interventions.byDepartment",
+            "evidence",
+            "movPacks",
+            "compliance",
+            "plans",
+            "business",
+        ],
+    },
     "participants": {
         "purpose": (
             "Stores SME and owner profile data, including demographic/ownership "

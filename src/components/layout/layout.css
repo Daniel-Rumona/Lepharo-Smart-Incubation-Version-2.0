@@ -772,6 +772,21 @@ Shared by the staff workspace and the applicant portal. */
     margin-left: 6px;
 }
 
+/* "Needs attention" dot on a bottom-bar icon. */
+.workspace-bottom-nav-icon {
+    position: relative;
+}
+.workspace-bottom-nav-dot {
+    position: absolute;
+    top: -2px;
+    right: -4px;
+    width: 9px;
+    height: 9px;
+    border-radius: 999px;
+    background: var(--ant-color-error, #ff4d4f);
+    pointer-events: none;
+}
+
 /* More as a bottom sheet (incubatees on phones). The sheet itself comes from
    mobile-sheet.css; this is its content: one scrolling list of thumb-sized
    rows grouped under small headings. Theme variables carry it through dark

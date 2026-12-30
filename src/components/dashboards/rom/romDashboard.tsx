@@ -16,6 +16,7 @@ import {
   Input,
   Progress,
   Segmented,
+  theme,
 } from "antd";
 import {
   TeamOutlined,
@@ -25,15 +26,18 @@ import {
   WarningOutlined,
   FileDoneOutlined,
   FundProjectionScreenOutlined,
+  LoadingOutlined,
 } from "@ant-design/icons";
 import {
   collection,
-  getDocs,
+  DocumentData,
   query,
   QueryConstraint,
+  QueryDocumentSnapshot,
   where,
 } from "firebase/firestore";
 import { db } from "@/firebase";
+import { CacheMissError, readDocs, type ReadSource } from "@/lib/cachedThenFresh";
 import dayjs, { Dayjs } from "dayjs";
 import { useNavigate } from "react-router-dom";
 import { useFullIdentity } from "@/hooks/useFullIdentity";
@@ -47,9 +51,66 @@ import UpcomingAppointmentsCard from "@/components/modals/UpcomingAppointmentsCa
 import { useSMERiskRegisterData } from "@/routes/operations/reports/monitoring/SMERiskRegister/useSMERiskRegisterData";
 import { rollupReportAssignments } from "@/utils/reportGroupAssignments";
 import { useColorMode } from "@/contexts/ThemeContext";
+import { useIsMobile } from "@/hooks/useIsMobile";
+import { useDashboardDateRange } from "@/lib/useDashboardDateRange";
+import { resolveMovPosition, type MovStage } from "@/services/movPipeline";
+import {
+  indexPacksByMov,
+  monthInRange,
+  movCountMonth,
+  packsWithMovs,
+} from "@/services/movCounting";
 
 const { Text } = Typography;
 const { RangePicker } = DatePicker;
+
+// Every field applicationProgramId() reads a programme from, in its order.
+const APPLICATION_PROGRAM_FIELDS = ["programId", "programID", "program.id", "program"];
+
+/**
+ * The application docs the dashboard counts for one programme, without reading
+ * every programme's applications. Per field applicationProgramId() falls back
+ * to, it fetches values that start with the id (the id itself, or the id with
+ * trailing whitespace) and values that start with ASCII whitespace (leading
+ * whitespace), so the trimmed match the caller applies afterwards sees the same
+ * documents a full read would give it. With no programme, or if a narrowed read
+ * is refused, it reads the whole collection as before.
+ *
+ * `source` picks the device cache or the server (src/lib/cachedThenFresh.ts).
+ */
+async function loadApplicationDocs(programId: string | undefined, source: ReadSource) {
+  const applicationsRef = collection(db, "applications");
+  const readAll = async () => (await readDocs(applicationsRef, source)).docs;
+  if (!programId) return readAll();
+
+  // [from, before): from <= value < before.
+  const ranges: Array<[string, string]> = [
+    [programId, `${programId}\uffff`],
+    ["\t", "!"],
+  ];
+  try {
+    const snaps = await Promise.all(
+      APPLICATION_PROGRAM_FIELDS.flatMap((field) =>
+        ranges.map(([from, before]) =>
+          readDocs(
+            query(applicationsRef, where(field, ">=", from), where(field, "<", before)),
+            source
+          )
+        )
+      )
+    );
+    const byId = new Map<string, QueryDocumentSnapshot<DocumentData>>();
+    snaps.forEach((snap) => snap.docs.forEach((d) => byId.set(d.id, d)));
+    return Array.from(byId.values());
+  } catch (error) {
+    // Say so: a refused narrowed read (rules or index) would otherwise only show
+    // up as the dashboard being slow again. A cache miss is expected; not logged.
+    if (source === "server") {
+      console.warn("[ROM dashboard] Narrowed applications read failed; reading all applications instead.", error);
+    }
+    return readAll();
+  }
+}
 
 /**
  * Field label for the follow-up filter bar.
@@ -166,7 +227,10 @@ interface AppDoc {
 
 interface ConsolidatedMovDoc {
   id: string;
+  month?: string;
+  status?: string;
   totalItems?: number;
+  movIds?: string[];
   interventions?: any[];
   approvals?: Array<{ step?: string }>;
 }
@@ -621,69 +685,38 @@ const getAssignmentRollupStatus = (row: AssignedInterventionRow) => {
   return "assigned" as const;
 };
 
-const hasApprovalStep = (pack: ConsolidatedMovDoc, step: string) =>
-  pack.approvals?.some((approval) => norm(approval.step) === norm(step)) ??
-  false;
-
-const getMovItemCount = (pack: ConsolidatedMovDoc) => {
-  const totalItems = Number(pack.totalItems);
-  if (Number.isFinite(totalItems) && totalItems > 0) return totalItems;
-  if (Array.isArray(pack.interventions)) return pack.interventions.length;
-  return 1;
-};
-
-const getMovStage = (pack: ConsolidatedMovDoc) => {
-  if (
-    hasApprovalStep(pack, "validation") ||
-    hasApprovalStep(pack, "me_validation") ||
-    hasApprovalStep(pack, "me_signature")
-  ) {
-    return {
-      name: "M&E Signed",
-      color: "#13c2c2",
-      rank: 40,
-    };
-  }
-
-  if (
-    hasApprovalStep(pack, "final_confirmation") ||
-    hasApprovalStep(pack, "cc_signature") ||
-    hasApprovalStep(pack, "centre_coordinator_signature")
-  ) {
-    return {
-      name: "CC Signed / Sent to M&E",
-      color: "#722ed1",
-      rank: 30,
-    };
-  }
-
-  if (
-    hasApprovalStep(pack, "hod_submission") ||
-    hasApprovalStep(pack, "submitted_to_cc") ||
-    hasApprovalStep(pack, "submitted")
-  ) {
-    return {
-      name: "Submitted to CC",
-      color: "#1677ff",
-      rank: 20,
-    };
-  }
-
-  return {
-    name: "Prepared / Not Submitted",
-    color: "#faad14",
-    rank: 10,
-  };
-};
+/**
+ * The MOV workflow's stages, from HOD approval to M&E validation. Each MOV is
+ * placed with the shared resolveMovPosition, so these match the MOV workspace
+ * and the Intervention Tower. M&E validation also makes the invoice redeemable
+ * in the same step, so the two are one stage here.
+ */
+const MOV_WORKFLOW_STAGES: Array<{
+  name: string;
+  color: string;
+  stages: MovStage[];
+}> = [
+  { name: "HOD approved, not submitted to CC yet", color: "#f79009", stages: ["hod_approved"] },
+  { name: "Awaiting CC validation", color: "#1677ff", stages: ["in_pack"] },
+  { name: "CC validated, awaiting M&E validation", color: "#722ed1", stages: ["cc_confirmed"] },
+  { name: "Validated by M&E", color: "#0e9384", stages: ["me_validated", "invoice_redeemable"] },
+];
 
 const ROMDashboard: React.FC = () => {
   const { isDark } = useColorMode();
+  const { token } = theme.useToken();
+  const isMobile = useIsMobile();
   const [applications, setApplications] = useState<AppDoc[]>([]);
   const [movPacks, setMovPacks] = useState<ConsolidatedMovDoc[]>([]);
+  const [movDocs, setMovDocs] = useState<any[]>([]);
+  // The top bar's reporting window: the MOV workflow follows it, like the rest of the page.
+  const { range: dashboardRange, label: dashboardRangeLabel } = useDashboardDateRange();
   const [assignedInterventions, setAssignedInterventions] = useState<
     AssignedInterventionRow[]
   >([]);
   const [loading, setLoading] = useState(true);
+  // True while saved (cached) figures are on screen and the server read is running.
+  const [refreshing, setRefreshing] = useState(false);
   const [holdUpModalOpen, setHoldUpModalOpen] = useState(false);
   const [assignedDateRange, setAssignedDateRange] = useState<
     [Dayjs | null, Dayjs | null] | null
@@ -699,48 +732,61 @@ const ROMDashboard: React.FC = () => {
   const { user } = useFullIdentity();
   const { nameOf } = useDepartmentRoles();
   const { activeProgramId, isAllPrograms } = useActiveProgramId();
+  // This dashboard shows the register's rows, not its SME communication panels.
   const {
     loading: riskLoading,
     rows: riskRows,
     departments,
     isDepartmentScopedView,
     scopedDepartment,
-  } = useSMERiskRegisterData(activeProgramId);
+  } = useSMERiskRegisterData(activeProgramId, { includeCommunications: false });
   const loadTokenRef = useRef(0);
 
   const resetDashboardData = () => {
     setApplications([]);
     setMovPacks([]);
+    setMovDocs([]);
     setAssignedInterventions([]);
   };
 
+  /**
+   * One pass of the dashboard's load, from the device cache or the server
+   * (src/lib/cachedThenFresh.ts). Same queries, same processing. Puts its data
+   * on screen only if this load is still the current one and `beforeApply`
+   * (called synchronously, right before) agrees. Throws when the read fails, or
+   * when the cache has nothing usable. Read-only: no writes or notifications.
+   */
   const fetchData = async (
     programId: string | undefined,
-    loadToken: number
-  ) => {
-    setLoading(true);
-    resetDashboardData();
+    loadToken: number,
+    source: ReadSource,
+    beforeApply: () => boolean
+  ): Promise<void> => {
+    const scopedQuery = (collectionName: string) => {
+      const constraints: QueryConstraint[] = [];
 
-    try {
-      const scopedQuery = (collectionName: string) => {
-        const constraints: QueryConstraint[] = [];
+      if (programId) {
+        constraints.push(where("programId", "==", programId));
+      }
 
-        if (programId) {
-          constraints.push(where("programId", "==", programId));
-        }
+      return query(collection(db, collectionName), ...constraints);
+    };
 
-        return query(collection(db, collectionName), ...constraints);
-      };
+    const [appDocs, movSnap, movDocSnap, interventionsSnap] = await Promise.all([
+      loadApplicationDocs(programId, source),
+      readDocs(scopedQuery("consolidatedMOVs"), source),
+      // The individual MOVs: the workflow counts these, not the packs.
+      readDocs(scopedQuery("movDocuments"), source),
+      // Nothing cached for the programme's interventions: wait for the server.
+      readDocs(scopedQuery("assignedInterventions"), source, { emptyIsMiss: true }),
+    ]);
 
-      const [appsSnap, movSnap, interventionsSnap] = await Promise.all([
-        getDocs(collection(db, "applications")),
-        getDocs(scopedQuery("consolidatedMOVs")),
-        getDocs(scopedQuery("assignedInterventions")),
-      ]);
+    // Same for applications: an empty cached answer is not an answer.
+    if (source === "cache" && appDocs.length === 0) throw new CacheMissError("applications");
+    if (loadTokenRef.current !== loadToken || !beforeApply()) return;
 
-      if (loadTokenRef.current !== loadToken) return;
-
-      const apps = appsSnap.docs.map((d) => {
+    {
+      const apps = appDocs.map((d) => {
         const data = d.data() as any;
         return {
           id: d.id,
@@ -757,24 +803,58 @@ const ROMDashboard: React.FC = () => {
           ...(d.data() as Omit<ConsolidatedMovDoc, "id">),
         }))
       );
+      setMovDocs(movDocSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })));
       setAssignedInterventions(
         interventionsSnap.docs.map((d) => ({
           id: d.id,
           ...(d.data() as Omit<AssignedInterventionRow, "id">),
         }))
       );
-    } catch (error) {
-      console.error("Failed to load ROM dashboard data:", error);
-    } finally {
-      if (loadTokenRef.current === loadToken) {
-        setLoading(false);
-      }
     }
   };
 
   useEffect(() => {
+    // Show saved data first, then refresh. Both passes start together; the
+    // cache pass renders only if it beats the server, which always replaces it.
     const loadToken = ++loadTokenRef.current;
-    fetchData(activeProgramId, loadToken);
+    const isCurrent = () => loadTokenRef.current === loadToken;
+    let serverSettled = false;
+    let shownFromCache = false;
+
+    setLoading(true);
+    setRefreshing(false);
+    resetDashboardData();
+
+    // The flags below are set in the same tick the data is applied, so a cache
+    // pass can never land on top of the server's answer.
+    fetchData(activeProgramId, loadToken, "cache", () => {
+      if (serverSettled) return false;
+      shownFromCache = true;
+      setLoading(false);
+      setRefreshing(true);
+      return true;
+    }).catch(() => {
+      // Nothing usable on the device: wait for the server, as before.
+    });
+
+    fetchData(activeProgramId, loadToken, "server", () => {
+      serverSettled = true;
+      return true;
+    })
+      .catch((error) => {
+        serverSettled = true;
+        if (!isCurrent()) return;
+        console.error("Failed to load ROM dashboard data:", error);
+        // Cached figures can be incomplete; with no server answer to confirm
+        // them, fall back to what a failed load showed before: nothing.
+        if (shownFromCache) resetDashboardData();
+      })
+      .finally(() => {
+        if (isCurrent()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      });
   }, [activeProgramId, isAllPrograms]);
 
   const acceptedApplications = useMemo(
@@ -803,28 +883,52 @@ const ROMDashboard: React.FC = () => {
     { name: "Group C", y: groupCounts.C, color: "#52c41a" },
   ].filter((point) => point.y > 0);
 
-  const movStageData = useMemo(() => {
-    const bucketMap = new Map<
-      string,
-      { name: string; y: number; color: string; rank: number }
-    >();
+  // Individual MOVs in the top bar's window: each counts in its pack's month,
+  // or its due month while not submitted to the CC yet (src/services/movCounting.ts).
+  const movWorkflow = useMemo(() => {
+    const packByMov = indexPacksByMov(movPacks);
+    const counts = new Map<MovStage, number>();
+    const packsInView = new Set<string>();
+    let inPacks = 0;
+    const seen = new Set<string>();
 
-    movPacks.forEach((pack) => {
-      const stage = getMovStage(pack);
-      const current = bucketMap.get(stage.name);
+    const place = (mov: any) => {
+      const id = String(mov?.id || "");
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      const pack = packByMov.get(id);
+      if (!monthInRange(movCountMonth(mov, pack), dashboardRange)) return;
+      const position = resolveMovPosition(mov, pack);
+      counts.set(position.stage, (counts.get(position.stage) || 0) + 1);
+      if (pack && MOV_WORKFLOW_STAGES.some((s) => s.stages.includes(position.stage))) {
+        packsInView.add(pack.id);
+        inPacks += 1;
+      }
+    };
 
-      bucketMap.set(stage.name, {
-        ...stage,
-        y: (current?.y || 0) + getMovItemCount(pack),
-      });
-    });
+    movDocs.forEach(place);
+    // A MOV whose record is gone still counts from its pack's snapshot.
+    movPacks.forEach((pack) =>
+      (pack.interventions || []).forEach((item: any) =>
+        place({ ...item, status: item?.status || "approved" })
+      )
+    );
 
-    return Array.from(bucketMap.values())
-      .filter((point) => point.y > 0)
-      .sort((a, b) => a.rank - b.rank);
-  }, [movPacks]);
+    const stages = MOV_WORKFLOW_STAGES.map((stage) => ({
+      name: stage.name,
+      color: stage.color,
+      y: stage.stages.reduce((sum, key) => sum + (counts.get(key) || 0), 0),
+    }));
+    return {
+      stages,
+      total: stages.reduce((sum, point) => sum + point.y, 0),
+      packs: packsInView.size,
+      inPacks,
+    };
+  }, [movDocs, movPacks, dashboardRange]);
 
-  const movTotal = movStageData.reduce((sum, point) => sum + point.y, 0);
+  const movStageData = movWorkflow.stages;
+  const movTotal = movWorkflow.total;
 
   const myDepartmentScope = useMemo(() => {
     const departmentId = String(user?.departmentId || "").trim();
@@ -1093,6 +1197,9 @@ const ROMDashboard: React.FC = () => {
       )
     : 0;
   const metricsLoading = loading || riskLoading;
+  // Accepted SMEs and Active Interventions use none of the risk register's
+  // data, so they need not wait for it once this page's own figures are in.
+  const ownMetricsLoading = loading;
   const appointmentDepartmentScopeIds = useMemo(
     () =>
       departments
@@ -1250,7 +1357,7 @@ const ROMDashboard: React.FC = () => {
             title="Current SMEs"
             value={totalParticipants}
             subtitle="Accepted, not exited · matches SME Overview"
-            loading={metricsLoading}
+            loading={ownMetricsLoading}
           />
         </Col>
 
@@ -1271,7 +1378,7 @@ const ROMDashboard: React.FC = () => {
               </Space>
             }
             subtitle="All Departments | My Department"
-            loading={metricsLoading}
+            loading={ownMetricsLoading}
           />
         </Col>
 
@@ -1285,7 +1392,17 @@ const ROMDashboard: React.FC = () => {
             tone='warning'
             title="Needs Follow Up"
             value={needsFollowUpCount}
-            subtitle="Open intervention actions"
+            subtitle="Interventions overdue or waiting on someone"
+            mobileSubtitle="Overdue or waiting on someone"
+            info={
+              <>
+                Open interventions that are past their due date, or stuck
+                waiting on someone: declined, rejected, or waiting on the SME
+                to accept or confirm completion. Interventions being delivered
+                on time aren't counted. Tap the tile to see each one and what
+                it's waiting on.
+              </>
+            }
             onClick={() => setHoldUpModalOpen(true)}
             loading={metricsLoading}
           />
@@ -1299,8 +1416,20 @@ const ROMDashboard: React.FC = () => {
             tone='danger'
             title="Critical SMEs"
             value={criticalSmesCount}
-            subtitle="Open SME risk register"
-            onClick={() => navigate("/participants/risk")}
+            subtitle="Risk score 75 or more out of 100"
+            mobileSubtitle="Risk score 75+ of 100"
+            info={
+              <>
+                Each SME gets a risk score from 0 to 100, based mainly on how
+                recently they were serviced, plus points for missing or expired
+                documents, missed sessions, interventions waiting on them,
+                overdue work and similar problems. 75 or more is Critical. An
+                SME that has never received an expected service, or none in
+                6+ months, is Critical on that alone. Tap the tile to see these
+                SMEs and why each was flagged.
+              </>
+            }
+            onClick={() => navigate("/participants/risk?risk=Critical&list=all")}
             loading={metricsLoading}
           />
         </Col>
@@ -1308,7 +1437,17 @@ const ROMDashboard: React.FC = () => {
 
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
         <Col xs={24} xl={12}>
-          <MotionCard title="Monitoring Operations">
+          <MotionCard
+            title="Monitoring Operations"
+            extra={
+              refreshing ? (
+                <Text type="secondary" style={{ fontSize: 12 }} role="status">
+                  <LoadingOutlined style={{ marginRight: 6 }} />
+                  Updating…
+                </Text>
+              ) : null
+            }
+          >
             <Row gutter={[32, 20]}>
               <Col xs={24} lg={12}>
                 <Space direction="vertical" size={12} style={{ width: "100%" }}>
@@ -1356,13 +1495,17 @@ const ROMDashboard: React.FC = () => {
                     <Text strong>MOV Workflow</Text>
                     <br />
                     <Text type="secondary">
-                      {movTotal} MOV items in monitoring
+                      <Text strong>
+                        {movTotal} MOV{movTotal === 1 ? "" : "s"}
+                      </Text>{" "}
+                      · {dashboardRangeLabel} ·{" "}
+                      {packsWithMovs(movWorkflow.packs, movWorkflow.inPacks)} submitted
                     </Text>
                   </div>
-                  {movStageData.length === 0 ? (
+                  {movTotal === 0 ? (
                     <Empty
                       image={Empty.PRESENTED_IMAGE_SIMPLE}
-                      description="No MOV packs yet"
+                      description="No HOD-approved MOVs in this period"
                     />
                   ) : (
                     movStageData.map((item) => (
@@ -1405,9 +1548,14 @@ const ROMDashboard: React.FC = () => {
               value={romHealthView}
               onChange={(value) => setRomHealthView(value as RomHealthView)}
               options={romHealthSections.map((section) => ({
-                label: section.label,
+                // "SME Oversight" doesn't fit a third of a phone screen.
+                label:
+                  isMobile && section.label === "SME Oversight"
+                    ? "SMEs"
+                    : section.label,
                 value: section.key,
-                icon:
+                // Phones drop the icons so the three labels fit unclipped.
+                icon: isMobile ? undefined :
                   section.key === "delivery" ? (
                     <FundProjectionScreenOutlined />
                   ) : section.key === "compliance" ? (
@@ -1422,9 +1570,11 @@ const ROMDashboard: React.FC = () => {
               style={{
                 marginTop: 14,
                 padding: 16,
-                border: "1px solid #e6efff",
+                // Theme colours, so dark mode gets a quiet inset panel and not
+                // the light-mode tint recoloured into a bright navy block.
+                border: `1px solid ${token.colorBorderSecondary}`,
                 borderRadius: 12,
-                background: "#fafcff",
+                background: token.colorFillQuaternary,
               }}
             >
               <Row gutter={[20, 16]} align="middle">
@@ -1588,6 +1738,15 @@ const ROMDashboard: React.FC = () => {
             </Row>
           }
         >
+          <Text
+            type="secondary"
+            style={{ display: "block", padding: "4px 2px 12px", fontSize: 13 }}
+          >
+            Open interventions that are overdue or waiting on someone. Each row
+            shows who it's waiting on and why. The most pressing hold-ups come
+            first (declined by the person assigned, then waiting on the SME),
+            with overdue items first within each.
+          </Text>
           <Table
             rowKey="key"
             dataSource={filteredInterventionHoldUps}

@@ -31,6 +31,37 @@ export const LEPHARO_CHART_SERIES = [
   "B9A3A4",
 ];
 
+// Status colours for charts: completed work is green, work under way amber,
+// work handed out blue. Red is kept for real problems (overdue, not sent,
+// rejected) so it reads as a warning rather than as the brand colour.
+export const STATUS_COLORS = {
+  done: "2E9E5B",
+  active: "E0A100",
+  assigned: "2F6FB0",
+  problem: "D64545",
+  neutral: "B9B9B9",
+} as const;
+
+/** The status colour for a series or slice name, or null when it isn't a status. */
+export const statusColor = (name: string): string | null => {
+  const n = String(name || "").toLowerCase();
+  // Checked before the "done" words, which they contain ("not serviced", "not sent").
+  // Not serviced is work still waiting on evidence: amber, not a problem colour.
+  if (/not serviced|awaiting evidence/.test(n)) return STATUS_COLORS.active;
+  // Whole words, so "attended" doesn't match "ended".
+  if (/overdue|not sent|\bdeclined\b|\brejected\b|\blost\b|\bmissing\b|\babsent\b|no-show|\bended\b/.test(n)) return STATUS_COLORS.problem;
+  if (/complet|approved|sent|attended|serviced|paid|validated|achieved|zero-incident|delivered/.test(n)) return STATUS_COLORS.done;
+  if (/progress|open|outstanding|pending|awaiting|on track|partial|captured/.test(n)) return STATUS_COLORS.active;
+  if (/assigned|recorded|invited|received|planned|required|enrolled|started/.test(n)) return STATUS_COLORS.assigned;
+  return null;
+};
+
+/** Colours for a chart's series (or slices): status colours where the name is a status, brand colours otherwise. */
+export const seriesColors = (names: string[]): string[] => {
+  let next = 0;
+  return names.map((name) => statusColor(name) || LEPHARO_CHART_SERIES[next++ % LEPHARO_CHART_SERIES.length]);
+};
+
 export const hex = (c: string) => `#${c}`;
 
 export const rgb = (c: string): [number, number, number] => [

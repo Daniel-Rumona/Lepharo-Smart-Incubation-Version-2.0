@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Button, Card, Empty, List, Space, Tag, Typography, message } from 'antd'
 import { ReloadOutlined, RiseOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
@@ -21,6 +21,9 @@ type Props = {
     canRefresh?: boolean
     /** Staff also see early signals; funders only ever see reportable results. */
     includeEarly?: boolean
+    /** Render nothing (not even while loading) until there is a result to show. */
+    hideWhenEmpty?: boolean
+    style?: CSSProperties
 }
 
 /**
@@ -28,7 +31,13 @@ type Props = {
  * similar SMEs, from functions/src/interventionImpact.ts. Only reportable results
  * (10+ SMEs each side) carry a funder line.
  */
-export default function WhatsWorkingCard({ programId, canRefresh = false, includeEarly = false }: Props) {
+export default function WhatsWorkingCard({
+    programId,
+    canRefresh = false,
+    includeEarly = false,
+    hideWhenEmpty = false,
+    style
+}: Props) {
     const [rows, setRows] = useState<InterventionImpact[]>([])
     const [loading, setLoading] = useState(true)
     const [refreshing, setRefreshing] = useState(false)
@@ -70,8 +79,11 @@ export default function WhatsWorkingCard({ programId, canRefresh = false, includ
     const computedAt = rows.find(row => row.computedAt)?.computedAt
     const anyDemo = visible.some(row => row.demo)
 
+    if (hideWhenEmpty && (loading || !visible.length)) return null
+
     return (
         <Card
+            style={style}
             title={<Space><RiseOutlined style={{ color: 'var(--app-accent)' }} /><span>What's working</span></Space>}
             extra={
                 <Space>

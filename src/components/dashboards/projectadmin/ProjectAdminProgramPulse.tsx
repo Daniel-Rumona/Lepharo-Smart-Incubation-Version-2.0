@@ -444,12 +444,21 @@ export const loadProgramFinanceSeries = async (
         }
     }
 
+    // The Firestore reads do not need the finance token, so they start now
+    // and run while the token (possibly a finance sign-in) is fetched.
+    const firestoreReads = Promise.all([
+        getDocs(collection(db, 'participants')),
+        getDocs(collection(db, 'applications'))
+    ])
+    // Awaited below; this only stops a rejection being reported as unhandled
+    // when the token fails first.
+    firestoreReads.catch(() => undefined)
+
     const token = await getFinanceToken()
 
-    const [participantsSnap, applicationsSnap, membershipsResponse] =
+    const [[participantsSnap, applicationsSnap], membershipsResponse] =
         await Promise.all([
-            getDocs(collection(db, 'participants')),
-            getDocs(collection(db, 'applications')),
+            firestoreReads,
             axios.get(`${API_BASE_URL}/admin/all-memberships`, {
                 headers: {
                     Authorization: `Bearer ${token}`

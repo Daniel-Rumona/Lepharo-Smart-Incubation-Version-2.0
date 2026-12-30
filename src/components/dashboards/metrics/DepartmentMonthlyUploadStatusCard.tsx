@@ -17,6 +17,7 @@ import {
 } from '@ant-design/icons'
 import dayjs, { Dayjs } from 'dayjs'
 import { MotionCard } from '@/components/dashboards/metrics/Header'
+import { movsLabel, packMovCount, packsWithMovs } from '@/services/movCounting'
 
 const { Text } = Typography
 const { useToken } = theme
@@ -51,6 +52,8 @@ type MonthState = {
     label: string
     state: 'uploaded' | 'overdue' | 'pending' | 'upcoming' | 'none'
     days?: number
+    /** MOVs in the submitted pack. */
+    movs?: number
 }
 
 type DepartmentStatus = {
@@ -58,6 +61,8 @@ type DepartmentStatus = {
     department: string
     months: MonthState[]
     uploaded: number
+    /** MOVs across the department's submitted packs in the window. */
+    movs: number
     overdue: number
     pending: number
     upcoming: number
@@ -136,7 +141,7 @@ const DepartmentMonthlyUploadStatusCard: React.FC<
     title = (
         <Space size={8}>
             <CalendarOutlined />
-            <span>Department MOV Upload Status</span>
+            <span>Monthly MOV packs submitted</span>
         </Space>
     ),
     dateRange,
@@ -178,6 +183,24 @@ const DepartmentMonthlyUploadStatusCard: React.FC<
             })
 
             return keys
+        }, [submissions])
+
+        // MOVs in each department's pack for a month: the pack is counted as a
+        // pack, the MOVs inside as MOVs (src/services/movCounting.ts).
+        const movsByKey = useMemo(() => {
+            const counts = new Map<string, number>()
+
+            submissions.forEach(submission => {
+                const month = normalizeMonth(submission.month)
+                const departmentId =
+                    String(submission.departmentId || '').trim() ||
+                    getSubmissionDepartments(submission)[0]
+                if (!month || !departmentId) return
+                const key = `${departmentId}::${month}`
+                counts.set(key, (counts.get(key) || 0) + packMovCount(submission))
+            })
+
+            return counts
         }, [submissions])
 
         // `${department}::${YYYY-MM}` for every month a department had work.
@@ -222,7 +245,8 @@ const DepartmentMonthlyUploadStatusCard: React.FC<
                             return {
                                 key,
                                 label,
-                                state: 'uploaded' as const
+                                state: 'uploaded' as const,
+                                movs: movsByKey.get(`${departmentId}::${key}`) || 0
                             }
                         }
 
@@ -293,6 +317,7 @@ const DepartmentMonthlyUploadStatusCard: React.FC<
                         department,
                         months: monthStates,
                         uploaded,
+                        movs: monthStates.reduce((sum, month) => sum + (month.movs || 0), 0),
                         overdue: overdueMonths.length,
                         pending,
                         upcoming,
@@ -315,7 +340,7 @@ const DepartmentMonthlyUploadStatusCard: React.FC<
                         { sensitivity: 'base' }
                     )
                 })
-        }, [departments, months, uploadedKeys, activityKeys])
+        }, [departments, months, uploadedKeys, movsByKey, activityKeys])
 
         const pagedDepartmentStatuses = useMemo(() => {
             const start = (page - 1) * PAGE_SIZE
@@ -342,12 +367,15 @@ const DepartmentMonthlyUploadStatusCard: React.FC<
                 ? months[0].format('MMM YYYY')
                 : `${months[0]?.format('MMM YYYY')} – ${months[months.length - 1]?.format('MMM YYYY')}`
 
+        const periodPacks = departmentStatuses.reduce((sum, status) => sum + status.uploaded, 0)
+        const periodMovs = departmentStatuses.reduce((sum, status) => sum + status.movs, 0)
+
         const monthVisual = (month: MonthState) => {
             if (month.state === 'uploaded') {
                 return {
                     background: '#52c41a',
-                    label: 'Uploaded',
-                    detail: 'Uploaded'
+                    label: 'Submitted',
+                    detail: `Pack submitted • ${movsLabel(month.movs || 0)}`
                 }
             }
 
@@ -355,15 +383,15 @@ const DepartmentMonthlyUploadStatusCard: React.FC<
                 return {
                     background: '#ff4d4f',
                     label: 'Overdue',
-                    detail: `Not uploaded • Overdue by ${month.days} day${month.days === 1 ? '' : 's'}`
+                    detail: `Pack not submitted • Overdue by ${month.days} day${month.days === 1 ? '' : 's'}`
                 }
             }
 
             if (month.state === 'pending') {
                 const detail =
                     month.days === 0
-                        ? 'Not uploaded • Due today'
-                        : `Not uploaded • ${month.days} day${month.days === 1 ? '' : 's'} remaining`
+                        ? 'Pack not submitted • Due today'
+                        : `Pack not submitted • ${month.days} day${month.days === 1 ? '' : 's'} remaining`
 
                 return {
                     background: '#faad14',
@@ -420,8 +448,18 @@ const DepartmentMonthlyUploadStatusCard: React.FC<
                                 icon={<CheckCircleOutlined />}
                                 style={{ marginInlineEnd: 0, borderRadius: 999 }}
                             >
-                                Uploaded
+                                Submitted
                             </Tag>
+                            <Text
+                                type='secondary'
+                                style={{
+                                    display: 'block',
+                                    marginTop: 3,
+                                    fontSize: 11
+                                }}
+                            >
+                                {movsLabel(month.movs || 0)} in the pack
+                            </Text>
                         </div>
                     )
                 }
@@ -434,7 +472,7 @@ const DepartmentMonthlyUploadStatusCard: React.FC<
                                 icon={<ExclamationCircleOutlined />}
                                 style={{ marginInlineEnd: 0, borderRadius: 999 }}
                             >
-                                Not uploaded
+                                Not submitted
                             </Tag>
                             <Text
                                 type='danger'
@@ -459,7 +497,7 @@ const DepartmentMonthlyUploadStatusCard: React.FC<
                                 icon={<ClockCircleOutlined />}
                                 style={{ marginInlineEnd: 0, borderRadius: 999 }}
                             >
-                                Not uploaded
+                                Not submitted
                             </Tag>
                             <Text
                                 type='secondary'
@@ -498,8 +536,13 @@ const DepartmentMonthlyUploadStatusCard: React.FC<
                             fontSize: 13
                         }}
                     >
-                        {status.uploaded}/{status.required} uploaded
+                        {status.uploaded}/{status.required} packs
                     </Text>
+                    {status.movs > 0 && (
+                        <Text type='secondary' style={{ display: 'block', fontSize: 11 }}>
+                            {movsLabel(status.movs)}
+                        </Text>
+                    )}
 
                     {status.overdue > 0 ? (
                         <Text
@@ -556,7 +599,12 @@ const DepartmentMonthlyUploadStatusCard: React.FC<
         return (
             <MotionCard
                 title={title}
-                extra={<Text type='secondary'>{periodLabel}</Text>}
+                extra={
+                    <Text type='secondary'>
+                        {periodLabel}
+                        {!loading && periodPacks > 0 ? ` · ${packsWithMovs(periodPacks, periodMovs)}` : ''}
+                    </Text>
+                }
             >
                 {loading ? (
                     <div
