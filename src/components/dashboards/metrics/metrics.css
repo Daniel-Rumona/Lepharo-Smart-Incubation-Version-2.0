@@ -243,3 +243,26 @@ html[data-theme="dark"] .qtx-metric-tile--clickable:hover {
         transform: none;
     }
 }
+
+/* --- Phones: lists sit straight on the page -----------------------------------
+   A card whose job is to hold a list of rows (.ws-rows, or a MotionCard with the
+   'list' skeleton) loses its frame on phones: the rows are cards already, so a
+   card around them only costs width. Detail panels, drawers and modals keep
+   their cards. */
+@media (max-width: 767px) {
+    .qtx-motion-card:is(.is-list, :has(.ws-rows)):not(.ws-detail > .qtx-motion-card, .ant-drawer .qtx-motion-card, .ant-modal .qtx-motion-card) > .ant-card {
+        background: transparent !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+    }
+
+    .qtx-motion-card:is(.is-list, :has(.ws-rows)):not(.ws-detail > .qtx-motion-card, .ant-drawer .qtx-motion-card, .ant-modal .qtx-motion-card) > .ant-card > .ant-card-head {
+        padding-inline: 2px;
+        border-bottom: 0;
+    }
+
+    .qtx-motion-card:is(.is-list, :has(.ws-rows)):not(.ws-detail > .qtx-motion-card, .ant-drawer .qtx-motion-card, .ant-modal .qtx-motion-card) > .ant-card > .ant-card-body {
+        padding: 0;
+    }
+}
