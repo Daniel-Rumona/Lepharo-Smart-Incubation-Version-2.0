@@ -1512,8 +1512,9 @@ const SuccessChallengesPage: React.FC = () => {
 
             <Space direction='vertical' size={16} style={{ width: '100%' }}>
                 {/* Two headline counts per segment, side by side even on phones.
-                    The challenge breakdown card below lists every status. */}
-                <Row gutter={[12, 12]} style={{ marginBottom: 0 }}>
+                    On phones the challenge status chips already give these
+                    counts (renderMobileChallenges), so the tiles are left out. */}
+                {!(isMobile && segment === 'challenges') && <Row gutter={[12, 12]} style={{ marginBottom: 0 }}>
                     {(segment === 'stories' ? [
                         { icon: <BankOutlined />, tone: 'info' as const, title: 'SMME Stories', mobileTitle: 'SMME', value: stories.filter(item => (item.storyKind || 'SMME') === 'SMME').length, active: storyKindFilter === 'SMME', onClick: () => setStoryKindFilter(storyKindFilter === 'SMME' ? 'all' : 'SMME') },
                         { icon: <CalendarOutlined />, tone: 'accent' as const, title: 'Event Stories', mobileTitle: 'Events', value: stories.filter(item => item.storyKind === 'Event').length, active: storyKindFilter === 'Event', onClick: () => setStoryKindFilter(storyKindFilter === 'Event' ? 'all' : 'Event') }
@@ -1525,7 +1526,7 @@ const SuccessChallengesPage: React.FC = () => {
                             <MetricTile loading={loading} compact={isMobile} icon={metric.icon} tone={metric.tone} title={metric.title} mobileTitle={metric.mobileTitle} value={metric.value} onClick={metric.onClick} wrapperStyle={metric.active ? { border: '1px solid var(--app-accent, #1677ff)', boxShadow: '0 4px 14px rgba(22,119,255,0.15)' } : undefined} />
                         </Col>
                     ))}
-                </Row>
+                </Row>}
 
                 <Segmented<PageSegment>
                     block
