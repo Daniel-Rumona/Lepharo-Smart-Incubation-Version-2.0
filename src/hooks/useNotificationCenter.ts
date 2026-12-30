@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore'
 
 import { db } from '@/firebase'
+import { useActiveProgramId } from '@/lib/useActiveProgramId'
 import { useFullIdentity } from './useFullIdentity'
 
 export type NotificationAction = {
@@ -38,6 +39,27 @@ export type NotificationRecord = {
 }
 
 const PAGE_LIMIT = 50
+
+/** 'programme': the active programme's notifications plus untagged ones. 'all': everything. */
+export type NotificationScope = 'programme' | 'all'
+const SCOPE_KEY = 'lph-notification-scope'
+
+const readScope = (): NotificationScope => {
+    try {
+        return window.localStorage.getItem(SCOPE_KEY) === 'all' ? 'all' : 'programme'
+    } catch {
+        return 'programme'
+    }
+}
+
+/**
+ * Notifications that name no programme (older ones, and server notices about
+ * a person rather than a programme) show in every programme.
+ */
+export function inProgramScope(notif: NotificationRecord, programId?: string): boolean {
+    const tagged = typeof notif.programId === 'string' ? notif.programId : ''
+    return !programId || !tagged || tagged === programId
+}
 
 export function resolveNotificationMessage(notif: NotificationRecord, role?: string): string {
     if (typeof notif.message === 'string' && notif.message) return notif.message
@@ -85,6 +107,18 @@ export function useNotificationCenter() {
     const { notification } = App.useApp()
     const [byId, setById] = useState<Record<string, NotificationRecord>>({})
     const toastedIds = useRef<Set<string>>(new Set())
+    const { activeProgramId } = useActiveProgramId()
+    const [scope, setScopeState] = useState<NotificationScope>(readScope)
+    const setScope = (next: NotificationScope) => {
+        setScopeState(next)
+        try { window.localStorage.setItem(SCOPE_KEY, next) } catch { /* private mode */ }
+    }
+    // The program in force for the current view: none when 'All' is picked
+    // in either place.
+    const scopedProgramId = scope === 'programme' ? activeProgramId : undefined
+    // Read by the live listener without restarting it on every switch.
+    const scopeRef = useRef(scopedProgramId)
+    scopeRef.current = scopedProgramId
 
     useEffect(() => {
         if (!user?.uid) {
@@ -118,6 +152,7 @@ export function useNotificationCenter() {
                         toastedIds.current.add(id)
                         const data = { id, ...change.doc.data() } as NotificationRecord
                         if (!isAddressedTo(data, uid)) return
+                        if (!inProgramScope(data, scopeRef.current)) return
                         notification.info({
                             message: data.type ? String(data.type).replace(/[_-]+/g, ' ') : 'New notification',
                             description: resolveNotificationMessage(data, role),
@@ -161,8 +196,11 @@ export function useNotificationCenter() {
     }, [user?.uid, user?.role, notification])
 
     const notifications = useMemo(
-        () => Object.values(byId).sort((a, b) => createdAtMillis(b) - createdAtMillis(a)).slice(0, PAGE_LIMIT),
-        [byId]
+        () => Object.values(byId)
+            .filter((n) => inProgramScope(n, scopedProgramId))
+            .sort((a, b) => createdAtMillis(b) - createdAtMillis(a))
+            .slice(0, PAGE_LIMIT),
+        [byId, scopedProgramId]
     )
 
     // Read state is per person: a role-wide notice read by one colleague stays
@@ -202,6 +240,10 @@ export function useNotificationCenter() {
     return {
         notifications,
         unreadCount,
+        /** Only offered while a single programme is active. */
+        canScope: !!activeProgramId,
+        scope,
+        setScope,
         isUnread,
         markAsRead,
         markAllAsRead,

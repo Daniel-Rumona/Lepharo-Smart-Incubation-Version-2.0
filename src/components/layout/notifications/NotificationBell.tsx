@@ -112,7 +112,7 @@ function NotificationRow({
  */
 export const NotificationBell = () => {
   const { permission, registering, requestPermission } = usePushNotifications();
-  const { notifications, unreadCount, isUnread, markAsRead, markAllAsRead, applyAction, resolveMessage } =
+  const { notifications, unreadCount, isUnread, markAsRead, markAllAsRead, applyAction, resolveMessage, canScope, scope, setScope } =
     useNotificationCenter();
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
@@ -152,6 +152,26 @@ export const NotificationBell = () => {
           </button>
         )}
       </div>
+
+      {canScope && (
+        <div className="notif-panel-filters notif-panel-scope" role="radiogroup" aria-label="Programme">
+          {([
+            ["programme", "This programme"],
+            ["all", "All programmes"],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="radio"
+              aria-checked={scope === key}
+              className={scope === key ? "notif-panel-filter is-active" : "notif-panel-filter"}
+              onClick={() => setScope(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="notif-panel-filters" role="radiogroup" aria-label="Show">
         {FILTERS.map((option) => {
