@@ -1,0 +1,116 @@
+/* Coordinators on phones: toolbar and one card per coordinator. */
+.coord-toolbar {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+.coord-toolbar-row {
+    display: flex;
+    gap: 10px;
+}
+.coord-toolbar-row > * {
+    flex: 1 1 0;
+    min-width: 0;
+}
+.coord-clear {
+    align-self: flex-start;
+    padding-inline: 0;
+}
+.coord-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.coord-card {
+    padding: 14px;
+    border-radius: 12px;
+    background: var(--ant-color-bg-container, #fff);
+    border: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+.coord-card.is-inactive .coord-card-head,
+.coord-card.is-inactive .coord-card-stats {
+    opacity: 0.6;
+}
+.coord-card-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+}
+.coord-card-who {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.coord-card-name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+}
+.coord-card-name > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.coord-card-tag {
+    margin-inline-end: 0;
+    font-size: 10px;
+    padding-inline: 5px;
+    line-height: 16px;
+}
+.coord-card-sub {
+    margin-top: 2px;
+    font-size: 12.5px;
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.coord-card-active {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    font-size: 11px;
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+    cursor: pointer;
+}
+.coord-card-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    margin-top: 12px;
+    padding: 8px 0;
+    border-radius: 10px;
+    background: var(--ant-color-fill-quaternary, rgba(0, 0, 0, 0.02));
+    text-align: center;
+}
+.coord-card-stats > div + div {
+    border-left: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+}
+.coord-card-stats strong {
+    display: block;
+    font-size: 16px;
+    line-height: 1.3;
+}
+.coord-card-stats span {
+    font-size: 11.5px;
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+}
+.coord-card-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+}
+.coord-card-actions .ant-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 38px;
+}
+.coord-card-actions .ant-btn-icon-only {
+    flex: 0 0 38px;
+}

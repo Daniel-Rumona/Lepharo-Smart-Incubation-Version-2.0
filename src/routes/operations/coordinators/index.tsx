@@ -14,8 +14,10 @@ import {
     Space,
     Switch,
     Table,
+    Skeleton,
     Tag,
     Tooltip,
+    theme,
     Typography
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
@@ -39,6 +41,8 @@ import { useFullIdentity } from '@/hooks/useFullIdentity'
 import { isQuantilytixDomain } from '@/utils/quantilytixAccess'
 import { MotionCard } from '@/components/dashboards/metrics/Header'
 import { MetricTile } from '@/components/dashboards/metrics/MetricTile'
+import { EntityAvatar } from '@/components/workspace'
+import './coordinators.css'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
 import {
     guideTarget,
@@ -389,6 +393,9 @@ export const CoordinatorsPage: React.FC = () => {
     const [statusFilter, setStatusFilter] = useState<'active' | 'inactive' | undefined>()
 
     const isMobile = !screens.md
+    const { token } = theme.useToken()
+    // Phones list coordinators ten at a time with "Show more".
+    const [mobileCount, setMobileCount] = useState(10)
 
     const guideRegistration = useMemo<PageGuideRegistration>(
         () => ({
@@ -1474,54 +1481,185 @@ export const CoordinatorsPage: React.FC = () => {
         </div>
     )
 
+    const openAdd = (dummy: boolean) => {
+        form.resetFields()
+        form.setFieldValue('coordinatorScope', 'center')
+        setIsDummyAddMode(dummy)
+        setAddModalVisible(true)
+    }
+    const filtersActive = Boolean(searchText || engagementFilter || statusFilter)
+    const branchesOf = (record: Coordinator) =>
+        record.branchNames?.length ? record.branchNames : record.branchName ? [record.branchName] : []
+    const openPerformance = (record: Coordinator) =>
+        navigate(`/operations/coordinators/${record.id}/performance`, { state: { coordinatorName: record.name } })
+
+    /** Phones: search, the two filters side by side, then Add. */
+    const mobileToolbar = (
+        <div className='coord-toolbar' data-guide='coordinator-filters'>
+            <Input
+                allowClear
+                value={searchText}
+                onChange={event => setSearchText(event.target.value)}
+                prefix={<SearchOutlined />}
+                placeholder='Search name, email or center'
+            />
+            <div className='coord-toolbar-row'>
+                <Select
+                    allowClear
+                    value={engagementFilter}
+                    onChange={value => setEngagementFilter(value)}
+                    placeholder='Engagement'
+                    options={[
+                        { label: 'Full-time', value: 'Full-time' },
+                        { label: 'Contract', value: 'Contract' },
+                        { label: 'Intern', value: 'Intern' }
+                    ]}
+                />
+                <Select
+                    allowClear
+                    value={statusFilter}
+                    onChange={value => setStatusFilter(value)}
+                    placeholder='Status'
+                    options={[
+                        { label: 'Active', value: 'active' },
+                        { label: 'Inactive', value: 'inactive' }
+                    ]}
+                />
+            </div>
+            <div className='coord-toolbar-row'>
+                <Button type='primary' icon={<PlusOutlined />} data-guide='add-coordinator' onClick={() => openAdd(false)}>
+                    Add coordinator
+                </Button>
+                {isQuantilytixViewer && (
+                    <Button icon={<EyeInvisibleOutlined />} onClick={() => openAdd(true)}>Dummy</Button>
+                )}
+            </div>
+            {filtersActive && (
+                <Button type='link' size='small' icon={<ClearOutlined />} onClick={resetFilters} className='coord-clear'>
+                    Clear filters
+                </Button>
+            )}
+        </div>
+    )
+
+    /** Phones: one card per coordinator instead of the table. */
+    const renderMobileList = () => {
+        if (loading) return <Space direction='vertical' size={12} style={{ width: '100%' }}>{[0, 1, 2].map(i => <Skeleton key={i} active avatar paragraph={{ rows: 2 }} />)}</Space>
+        if (!filteredCoordinators.length) {
+            return <Empty description={filtersActive ? 'No coordinators match your current filters' : 'No coordinators found'} />
+        }
+        const visible = filteredCoordinators.slice(0, mobileCount)
+        return (
+            <div className='coord-cards' data-guide='coordinators-table'>
+                {visible.map(record => {
+                    const centers = branchesOf(record)
+                    const programs = record.assignedPrograms?.length || 0
+                    return (
+                        <article key={record.authUid || record.uid || record.id} className={`coord-card${record.active ? '' : ' is-inactive'}`}>
+                            <div className='coord-card-head'>
+                                <EntityAvatar name={record.name || 'Coordinator'} size={40} />
+                                <div className='coord-card-who'>
+                                    <div className='coord-card-name'>
+                                        <span>{record.name || 'Unnamed Coordinator'}</span>
+                                        {(record.isNational || record.nationalCoordinator) && <Tag color='purple' className='coord-card-tag'>National</Tag>}
+                                    </div>
+                                    <div className='coord-card-sub' title={record.email}>{record.email}</div>
+                                    <div className='coord-card-sub'>
+                                        {[centers.join(', ') || 'No center', record.engagementCategory].filter(Boolean).join(' · ')}
+                                    </div>
+                                </div>
+                                <label className='coord-card-active'>
+                                    <Switch size='small' checked={record.active} onChange={checked => handleActivateToggle(record, checked)} />
+                                    <span>{record.active ? 'Active' : 'Inactive'}</span>
+                                </label>
+                            </div>
+                            <div className='coord-card-stats'>
+                                <div><strong>{programs}</strong><span>{programs === 1 ? 'Program' : 'Programs'}</span></div>
+                                <div><strong>{record.assignmentsCount || 0}</strong><span>Assigned</span></div>
+                                <div><strong>{Number(record.rating || 0).toFixed(1)}</strong><span>Rating</span></div>
+                            </div>
+                            <div className='coord-card-actions' data-guide='coordinator-actions'>
+                                <Button type='primary' ghost icon={<TeamOutlined />} onClick={() => openPerformance(record)}>Performance</Button>
+                                <Button icon={<EditOutlined />} onClick={() => openEdit(record)}>Edit</Button>
+                                <Button danger icon={<DeleteOutlined />} aria-label='Delete coordinator' onClick={() => handleDeleteCoordinator(record)} />
+                            </div>
+                        </article>
+                    )
+                })}
+                {filteredCoordinators.length > visible.length && (
+                    <Button block onClick={() => setMobileCount(count => count + 10)}>
+                        Show more ({filteredCoordinators.length - visible.length} left)
+                    </Button>
+                )}
+            </div>
+        )
+    }
+
     return (
-        <div style={{ padding: 24, minHeight: '100vh' }}>
+        <div style={{ padding: isMobile ? '16px 12px' : 24, minHeight: '100vh', fontFamily: token.fontFamily }}>
             <Helmet>
                 <title>Coordinators | Smart Incubation</title>
             </Helmet>
 
-            <Row data-guide='coordinator-metrics' gutter={[16, 16]} style={{ marginBottom: 16 }}>
-                <Col xs={24} md={12} xl={6}>
+            <Row data-guide='coordinator-metrics' gutter={isMobile ? [10, 10] : [16, 16]} style={{ marginBottom: 16 }}>
+                <Col xs={12} md={12} xl={6}>
                     <MetricTile
                         icon={<TeamOutlined />}
                         tone='accent'
                         title='Total Coordinators'
+                        mobileTitle='Total'
+                        compact={isMobile}
                         value={totals.total}
                         subtitle='Deduped view'
+                        mobileSubtitle='All centers'
                     />
                 </Col>
 
-                <Col xs={24} md={12} xl={6}>
+                <Col xs={12} md={12} xl={6}>
                     <MetricTile
                         icon={<CheckCircleOutlined />}
                         tone='success'
                         title='Active Coordinators'
+                        mobileTitle='Active'
+                        compact={isMobile}
                         value={totals.active}
                         subtitle={`${totals.inactive} inactive`}
                     />
                 </Col>
 
-                <Col xs={24} md={12} xl={6}>
+                <Col xs={12} md={12} xl={6}>
                     <MetricTile
                         icon={<StarOutlined />}
                         tone='warning'
                         title='Average Rating'
+                        mobileTitle='Avg rating'
+                        compact={isMobile}
                         value={totals.averageRating.toFixed(1)}
                         subtitle='Across visible coordinators'
+                        mobileSubtitle='Visible ones'
                     />
                 </Col>
 
-                <Col xs={24} md={12} xl={6}>
+                <Col xs={12} md={12} xl={6}>
                     <MetricTile
                         icon={<UserSwitchOutlined />}
                         tone='info'
                         title='Assignments'
+                        mobileTitle='Assigned'
+                        compact={isMobile}
                         value={totals.totalAssignments}
                         subtitle='Mapped across all assignees'
+                        mobileSubtitle='All assignees'
                     />
                 </Col>
             </Row>
 
+            {isMobile ? (
+                <>
+                    {mobileToolbar}
+                    {renderMobileList()}
+                </>
+            ) : (
             <MotionCard
                 style={{ width: '100%' }}
                 filterBar={filterBar}
@@ -1562,6 +1700,7 @@ export const CoordinatorsPage: React.FC = () => {
                     </div>
                 </Space>
             </MotionCard>
+            )}
 
             <Modal
                 className='guide-add-coordinator-modal'
