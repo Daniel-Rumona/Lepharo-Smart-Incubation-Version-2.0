@@ -1857,6 +1857,12 @@ const SuccessChallengesPage: React.FC = () => {
                 onCheckIn={viewChallenge && ownsChallenge(viewChallenge) && !isClosedStatus(viewChallenge.status)
                     ? () => { const target = viewChallenge; setViewChallenge(null); setCheckInChallenge(target) }
                     : undefined}
+                onFollowUp={viewChallenge && !isClosedStatus(viewChallenge.status) && followsUpOn(viewChallenge)
+                    ? () => { const target = viewChallenge; setViewChallenge(null); setFollowUpNote(''); setFollowUpChallenge(target) }
+                    : undefined}
+                onUpdate={viewChallenge && ownsChallenge(viewChallenge)
+                    ? () => { const target = viewChallenge; setViewChallenge(null); openChallengeModal(target) }
+                    : undefined}
             />
 
             {/* The story view is kept for challenges that were mitigated. */}
