@@ -30,6 +30,7 @@ import {
     InputNumber,
     Checkbox,
     Popconfirm,
+    Skeleton,
     theme,
 } from "antd";
 import {
@@ -45,6 +46,7 @@ import {
     BarChartOutlined,
     PieChartOutlined,
     ArrowLeftOutlined,
+    RightOutlined,
 } from "@ant-design/icons";
 import { Helmet } from "react-helmet";
 import {
@@ -72,6 +74,8 @@ import weekOfYear from "dayjs/plugin/weekOfYear";
 import { MotionCard, DashboardFilterBar } from "@/components/dashboards/metrics/Header";
 import { MetricTile } from "@/components/dashboards/metrics/MetricTile";
 import { useActiveProgramId } from "@/lib/useActiveProgramId";
+import { EntityAvatar } from "@/components/workspace";
+import "./assignments.css";
 import {
     guideTarget,
     usePageGuides,
@@ -5374,6 +5378,8 @@ export const InterventionsAssignments: React.FC = () => {
     const MOBILE_METRIC_TITLES: Record<string, string> = {
         "Assigned / Required": "Assigned",
         "Completed / Assigned": "Completed",
+        "Total SMEs": "SMEs",
+        "Completion Rate": "Completion",
     };
 
     const noData = !loading && beneficiaryRows.length === 0;
@@ -5396,23 +5402,47 @@ export const InterventionsAssignments: React.FC = () => {
                 style={{ marginBottom: 12 }}
                 wrap
             >
-                {(isMobile
-                    ? progressCards.filter(c => ['Assigned / Required', 'Completed / Assigned'].includes(c.title))
-                    : progressCards
-                ).map((c, i) => (
-                    <Col xs={12} sm={12} lg={6} key={c.title}>
+                {progressCards.map((c, i) => (
+                    <Col xs={12} sm={12} lg={6} key={c.title} className="asx-metric-col">
                         <MetricTile
                             loading={loading}
                             title={isMobile ? (MOBILE_METRIC_TITLES[c.title] || c.title) : c.title}
                             value={c.value}
                             icon={c.icon}
                             tone={c.tone}
-                            subtitle={c.subtitle}
+                            subtitle={isMobile ? undefined : c.subtitle}
+                            compact={isMobile}
                         />
                     </Col>
                 ))}
             </Row>
 
+            {isMobile ? (
+                <DashboardFilterBar marginBottom={12}>
+                    <div className="asx-phone-toolbar">
+                        {hasGroupedInterventions && (
+                            <Segmented
+                                block
+                                value={viewMode}
+                                onChange={(value) => setViewMode(value as any)}
+                                options={[
+                                    { label: "SMEs", value: "beneficiaries" },
+                                    { label: <span data-guide="grouped-view-option">Grouped</span>, value: "groups" },
+                                ]}
+                            />
+                        )}
+                        {assignmentFilterBar}
+                        <div className="asx-pair">
+                            <Button icon={<BarChartOutlined />} onClick={() => setStatusesModalVisible(true)}>
+                                Statuses
+                            </Button>
+                            <Button icon={<PieChartOutlined />} onClick={() => setDemandModalVisible(true)}>
+                                Demand
+                            </Button>
+                        </div>
+                    </div>
+                </DashboardFilterBar>
+            ) : (
             <DashboardFilterBar marginBottom={16}>
                 <div style={{ display: "flex", flexDirection: "column", gap: 12, width: "100%" }}>
                     <Row
@@ -5462,8 +5492,60 @@ export const InterventionsAssignments: React.FC = () => {
                     </Row>
                 </div>
             </DashboardFilterBar>
+            )}
 
-            <MotionCard loading={loading} filterBar={assignmentFilterBar}>
+            {isMobile && viewMode !== "groups" ? (
+                <div className="asx-phone-list">
+                    {loading ? (
+                        <Skeleton active avatar paragraph={{ rows: 6 }} />
+                    ) : noData ? (
+                        <Result
+                            status="info"
+                            title="No SMEs found"
+                            subTitle={
+                                isMonitoringDepartment
+                                    ? "Make sure this programme has accepted SMEs and your monitoring department has compulsory interventions configured."
+                                    : "Compulsory interventions can be assigned without DP sign-off. Other interventions require department and SME confirmation."
+                            }
+                        />
+                    ) : (
+                        <List
+                            data-guide="beneficiaries-table"
+                            dataSource={beneficiaryRows as any}
+                            pagination={{ pageSize: 10, showSizeChanger: false, size: "small", simple: true, align: "center" } as any}
+                            renderItem={(p: any) => {
+                                const { assigned, required, completed } = getParticipantCoverage(String(p.id));
+                                const pct = required ? Math.round((assigned / required) * 100) : 0;
+                                const meta = [p.sector, activeProgramId ? null : p.programName].filter(Boolean).join(" · ");
+                                return (
+                                    <button
+                                        type="button"
+                                        className="ws-row asx-row"
+                                        data-guide="manage-beneficiary"
+                                        onClick={() => handleManageParticipant(p)}
+                                    >
+                                        <EntityAvatar name={p.beneficiaryName} photo={p.imageUrl} size={40} />
+                                        <span className="ws-row-main">
+                                            <span className="ws-row-name">{p.beneficiaryName}</span>
+                                            {meta && <span className="ws-row-meta">{meta}</span>}
+                                            <span className="asx-coverage">
+                                                <span className="asx-bar" aria-hidden="true">
+                                                    <span style={{ width: `${pct}%` }} />
+                                                </span>
+                                                <span className="asx-counts">
+                                                    <b>{assigned}/{required}</b> assigned · <b>{completed}</b> done
+                                                </span>
+                                            </span>
+                                        </span>
+                                        <RightOutlined className="asx-chevron" aria-hidden="true" />
+                                    </button>
+                                );
+                            }}
+                        />
+                    )}
+                </div>
+            ) : (
+            <MotionCard loading={loading} filterBar={isMobile ? undefined : assignmentFilterBar}>
                 {viewMode === "groups" ? (
                     <Space direction="vertical" style={{ width: "100%" }} size={12}>
                         <div data-guide="grouped-interventions-table">
@@ -5491,73 +5573,6 @@ export const InterventionsAssignments: React.FC = () => {
                                 : "Compulsory interventions can be assigned without DP sign-off. Other interventions require department and SME confirmation."
                         }
                     />
-                ) : isMobile ? (
-                    <List
-                        data-guide="beneficiaries-table"
-                        dataSource={beneficiaryRows as any}
-                        loading={loading}
-                        pagination={{ pageSize: 4, showSizeChanger: false }}
-                        renderItem={(p: any) => {
-                            const pid = String(p.id);
-                            const { assigned, required, completed } =
-                                getParticipantCoverage(pid);
-
-                            return (
-                                <Card
-                                    style={{
-                                        marginBottom: 12,
-                                        borderRadius: 14,
-                                        border: `1px solid ${token.colorBorderSecondary}`,
-                                    }}
-                                >
-                                    <Space
-                                        direction="vertical"
-                                        style={{ width: "100%" }}
-                                        size={8}
-                                    >
-                                        <div
-                                            style={{
-                                                display: "flex",
-                                                justifyContent: "space-between",
-                                                gap: 12,
-                                            }}
-                                        >
-                                            <div style={{ minWidth: 0 }}>
-                                                <Text strong style={{ display: "block" }}>
-                                                    {p.beneficiaryName}
-                                                </Text>
-                                                <Text
-                                                    type="secondary"
-                                                    style={{ display: "block", fontSize: 12 }}
-                                                >
-                                                    {(p as any).sector || "—"}{" "}
-                                                    {p.programName ? `• ${p.programName}` : ""}
-                                                </Text>
-                                            </div>
-                                        </div>
-
-                                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                                            <Tag color="blue" style={{ marginInlineEnd: 0 }}>
-                                                Assigned / Required: {assigned}/{required}
-                                            </Tag>
-                                            <Tag color="green" style={{ marginInlineEnd: 0 }}>
-                                                Completed: {completed}/{assigned}
-                                            </Tag>
-                                        </div>
-                                        <Button
-                                            data-guide="manage-beneficiary"
-                                            type="primary"
-                                            shape="round"
-                                            block
-                                            onClick={() => handleManageParticipant(p)}
-                                        >
-                                            Manage
-                                        </Button>
-                                    </Space>
-                                </Card>
-                            );
-                        }}
-                    />
                 ) : (
                     <Table
                         data-guide="beneficiaries-table"
@@ -5568,6 +5583,7 @@ export const InterventionsAssignments: React.FC = () => {
                     />
                 )}
             </MotionCard>
+            )}
 
             <Modal
  wrapClassName="mobile-sheet"
