@@ -124,13 +124,22 @@ export const complianceSorters: Record<ComplianceSort, (a: ComplianceView, b: Co
 }
 
 /** The row's one-line summary tag: the most urgent thing about this SME. */
+/**
+ * Who acts next, not a single count: "3 for the SME · 6 to review" says both
+ * that the SME owes documents and that staff have files to verify or sign.
+ * At most two parts, most urgent first; the colour follows the first.
+ */
 export const viewHeadline = (view: ComplianceView): { label: string; color: string } => {
     if (!view.required) return { label: 'Not configured', color: 'default' }
-    if (view.counts.expired) return { label: `${view.counts.expired} expired`, color: 'red' }
-    if (view.counts.action) return { label: `${view.counts.action} outstanding`, color: 'volcano' }
-    if (view.counts.review) return { label: `${view.counts.review} to review`, color: 'blue' }
-    if (view.counts.expiring) return { label: `${view.counts.expiring} expiring`, color: 'orange' }
-    return { label: 'Compliant', color: 'green' }
+    const expired = view.counts.expired
+    const forSme = Math.max(0, view.counts.action - expired)
+    const parts: Array<{ text: string; color: string }> = []
+    if (expired) parts.push({ text: `${expired} expired`, color: 'red' })
+    if (forSme) parts.push({ text: `${forSme} for the SME`, color: 'volcano' })
+    if (view.counts.review) parts.push({ text: `${view.counts.review} to review`, color: 'blue' })
+    if (!parts.length && view.counts.expiring) parts.push({ text: `${view.counts.expiring} expiring`, color: 'orange' })
+    if (!parts.length) return { label: 'Compliant', color: 'green' }
+    return { label: parts.slice(0, 2).map(part => part.text).join(' · '), color: parts[0].color }
 }
 
 export const distinctValues = (values: string[]) =>

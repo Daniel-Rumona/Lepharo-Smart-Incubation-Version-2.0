@@ -3040,20 +3040,6 @@ const ComplianceTrackingPage: React.FC = () => {
         const agreementKey = normalize(requirement.agreementId || requirement.id)
         return (
             <>
-                {/* Blank witness lines: the SME names its own; staff name Lepharo's. */}
-                {isAgreement && d && witnessApp && witnessSlotsOf(agreementKey).map(slot => (
-                    <WitnessBanner
-                        key={slot}
-                        variant='compact'
-                        applicationId={witnessApp.id}
-                        agreementId={agreementKey}
-                        slot={slot}
-                        meta={{ ...(witnessApp.signedAgreements?.[agreementKey] || {}), ...(d.agreementMeta || {}), ...(slot === 'incubator' && isRomSigned(d) ? { romSigned: true } : {}) }}
-                        canManage={slot === 'incubator' && isROMDept}
-                        signerName={slot === 'incubator' ? d.romSignedBy : undefined}
-                        onChanged={() => void refreshAgreementWitness(witnessApp.id, agreementKey)}
-                    />
-                ))}
                 {flagTag}
                 {/* Only the next step is filled; View and More stay quiet. */}
                 {canView && (
@@ -3077,7 +3063,23 @@ const ComplianceTrackingPage: React.FC = () => {
                     </Tooltip>
                 )}
 
-                {menuActions.length > 0 && (
+                {/* One extra action needs no menu: show it as a button. */}
+                {menuActions.length === 1 && (
+                    <Tooltip title={menuActions[0].hint}>
+                        <Button
+                            size='small'
+                            type='text'
+                            danger={menuActions[0].danger}
+                            icon={menuActions[0].icon}
+                            disabled={menuActions[0].disabled}
+                            onClick={menuActions[0].onClick}
+                        >
+                            {menuActions[0].label}
+                        </Button>
+                    </Tooltip>
+                )}
+
+                {menuActions.length > 1 && (
                     <Dropdown
                         trigger={['click']}
                         placement='bottomRight'
@@ -3367,9 +3369,32 @@ const ComplianceTrackingPage: React.FC = () => {
         </>
     )
 
+    // Blank witness lines sit beside the agreement's status: the SME names its
+    // own witness; staff name Lepharo's.
+    const renderRequirementTags = (participantId: string, entry: ComplianceEntry) => {
+        const d = entry.document
+        const witnessApp = appByParticipant[participantId]
+        if (entry.kind !== 'agreement' || !d || !witnessApp) return null
+        const agreementKey = normalize(entry.requirement.agreementId || entry.requirement.id)
+        return witnessSlotsOf(agreementKey).map(slot => (
+            <WitnessBanner
+                key={slot}
+                variant='compact'
+                applicationId={witnessApp.id}
+                agreementId={agreementKey}
+                slot={slot}
+                meta={{ ...(witnessApp.signedAgreements?.[agreementKey] || {}), ...(d.agreementMeta || {}), ...(slot === 'incubator' && isRomSigned(d) ? { romSigned: true } : {}) }}
+                canManage={slot === 'incubator' && isROMDept}
+                signerName={slot === 'incubator' ? d.romSignedBy : undefined}
+                onChanged={() => void refreshAgreementWitness(witnessApp.id, agreementKey)}
+            />
+        ))
+    }
+
     const renderDetail = (onBack?: () => void) => selectedView ? (
         <ComplianceDetail
             onBack={onBack}
+            renderTags={entry => renderRequirementTags(selectedView.participantId, entry as ComplianceEntry)}
             view={selectedView}
             entries={entriesForPart(selectedView.participantId)}
             renderActions={entry => renderRequirementActions(selectedView.participantId, entry as ComplianceEntry)}
