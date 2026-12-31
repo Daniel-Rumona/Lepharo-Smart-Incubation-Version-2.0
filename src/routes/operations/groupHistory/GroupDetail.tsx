@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { Alert, Button, Empty, Modal, Segmented, Tag } from 'antd'
 import {
+    ArrowLeftOutlined,
     ArrowRightOutlined,
     CheckCircleFilled,
     CheckOutlined,
@@ -38,6 +39,8 @@ type Props = {
     onConfirm: (row: SmeGroupRow) => Promise<void>
     onReturn: (row: SmeGroupRow) => Promise<void>
     onRemind: (row: SmeGroupRow) => Promise<void>
+    /** Phones: the detail fills a drawer and gets a back bar instead of a title. */
+    onBack?: () => void
 }
 
 /** "in-progress" / "COMPLETED" → "In progress" / "Completed". */
@@ -257,8 +260,16 @@ export const GroupDetail: React.FC<Props> = props => {
     const pending = row.pendingMovement
 
     return (
-        <div className='ws-detail'>
+        <div className={props.onBack ? 'ws-detail ws-phone-detail' : 'ws-detail'}>
             <MotionCard>
+                {props.onBack && (
+                    <div className='ws-sheet-bar'>
+                        <button type='button' className='ws-sheet-back' onClick={props.onBack} aria-label='Back to SMEs'>
+                            <ArrowLeftOutlined />
+                        </button>
+                        <span className='ws-sheet-bar-title'>Group progress</span>
+                    </div>
+                )}
                 <motion.header key={`head-${row.key}`} className='ws-detail-head' {...enter()}>
                     <EntityAvatar name={row.name} photo={row.photoUrl} size={52} />
                     <div className='ws-detail-identity'>

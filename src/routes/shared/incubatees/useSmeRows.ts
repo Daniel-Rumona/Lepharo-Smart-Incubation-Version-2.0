@@ -9,7 +9,7 @@ import { collection, getDocs, query, where, doc, getDoc, documentId } from 'fire
 import { db } from '@/firebase'
 import { isQuantilytixDomain } from '@/utils/quantilytixAccess'
 import { hasSmeGapSubmission } from '@/utils/agreementStatus'
-import { Application, MonthlyPerfRow, OwnershipSummary, Participant, ProgramDoc, SmeRow, chunkArray, extractNearestHubFromProfile, getOnboardedAt } from './participantsData'
+import { Application, MonthlyPerfRow, OwnershipSummary, Participant, ProgramDoc, SmeRow, chunkArray, extractNearestHubFromProfile, getOnboardedAt, lookupSmePhotos, photoFrom } from './participantsData'
 
 type UseSmeRowsArgs = {
     user: any
@@ -107,36 +107,11 @@ export const useSmeRows = ({ user, activeProgramId, isAllPrograms, isQuantilytix
     const fillPhotos = useCallback(async (loaded: SmeRow[]) => {
         const missing = loaded.filter(row => !row.photoUrl)
         if (!missing.length) return
-        const found = new Map<string, string>()
-        try {
-            const byParticipant = Array.from(new Set(missing.map(row => String(row.participantId || '').trim()).filter(Boolean)))
-            for (const ids of chunkArray(byParticipant, 30)) {
-                const snap = await getDocs(query(collection(db, 'users'), where('participantId', 'in', ids)))
-                snap.docs.forEach(userDoc => {
-                    const data = userDoc.data() as any
-                    if (data?.photoURL && data.participantId && !found.has(`p:${data.participantId}`)) found.set(`p:${data.participantId}`, data.photoURL)
-                })
-            }
-            // email fallback until Phase 4 (docs/sme-identity-migration-plan.md)
-            const byEmail = Array.from(new Set(missing
-                .filter(row => !found.has(`p:${row.participantId}`))
-                .map(row => String(row.email || '').trim().toLowerCase())
-                .filter(email => email.includes('@'))))
-            for (const emails of chunkArray(byEmail, 30)) {
-                const snap = await getDocs(query(collection(db, 'users'), where('email', 'in', emails)))
-                snap.docs.forEach(userDoc => {
-                    const data = userDoc.data() as any
-                    const email = String(data?.email || '').trim().toLowerCase()
-                    if (data?.photoURL && email && !found.has(`e:${email}`)) found.set(`e:${email}`, data.photoURL)
-                })
-            }
-        } catch (error) {
-            console.warn('Unable to load SME photos.', error)
-        }
+        const found = await lookupSmePhotos(missing)
         if (!found.size) return
         setRows(current => current.map(row => {
             if (row.photoUrl) return row
-            const photo = found.get(`p:${row.participantId}`) || found.get(`e:${String(row.email || '').trim().toLowerCase()}`)
+            const photo = photoFrom(found, row)
             return photo ? { ...row, photoUrl: photo } : row
         }))
     }, [])

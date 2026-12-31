@@ -181,3 +181,40 @@ html[data-theme="dark"] {
 .gpx-timeline .ws-prose {
     margin-top: 4px;
 }
+
+/* --- Phones ---------------------------------------------------------------- */
+.gpx-metrics > .ant-col > div,
+.gpx-metrics .qtx-metric-tile {
+    height: 100%;
+}
+
+.gpx-toolbar-actions {
+    display: contents;
+}
+
+@media (max-width: 767px) {
+    /* "Graduated" gets the room it needs; the single letters stay compact. */
+    .gpx-groups.ant-segmented .ant-segmented-item {
+        flex: 1 1 auto;
+    }
+
+    .gpx-groups.ant-segmented .ant-segmented-item-label {
+        padding-inline: 8px;
+    }
+
+    /* Filters and Remind all as an even pair; one button fills the row. */
+    .gpx-toolbar-actions {
+        display: grid;
+        grid-auto-columns: minmax(0, 1fr);
+        grid-auto-flow: column;
+        gap: 8px;
+        width: 100%;
+    }
+
+    .gpx-toolbar-actions > *,
+    .gpx-toolbar-actions .ant-badge,
+    .gpx-toolbar-actions .ant-btn {
+        width: 100%;
+        min-width: 0;
+    }
+}

@@ -90,7 +90,7 @@ export const GroupFilters: React.FC<Props> = ({
                 />
 
                 <Segmented
-                    className='ws-toolbar-status'
+                    className='ws-toolbar-status gpx-groups'
                     block
                     value={filters.group}
                     onChange={group => onChange({ group: group as GroupFilterState['group'] })}
@@ -100,6 +100,7 @@ export const GroupFilters: React.FC<Props> = ({
                     ]}
                 />
 
+                <div className='gpx-toolbar-actions'>
                 {hasAdvanced && (
                     <Popover content={panel} trigger='click' placement='bottomLeft' title='Filters'>
                         <Badge className='ws-toolbar-button' count={advancedCount} size='small' offset={[-6, 4]}>
@@ -118,9 +119,10 @@ export const GroupFilters: React.FC<Props> = ({
                         disabled={busy}
                         onClick={onRemindAll}
                     >
-                        Remind all pending
+                        {isMobile ? 'Remind all' : 'Remind all pending'}
                     </Button>
                 )}
+                </div>
             </div>
         </DashboardFilterBar>
     )

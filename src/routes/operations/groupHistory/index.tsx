@@ -192,6 +192,7 @@ export default function GroupMovementTimeline() {
             onConfirm={actions.confirmMovement}
             onReturn={actions.returnMovement}
             onRemind={actions.sendReminder}
+            onBack={isMobile ? () => setDrawerOpen(false) : undefined}
         />
     ) : null
 
@@ -229,7 +230,7 @@ export default function GroupMovementTimeline() {
             </Helmet>
             {contextHolder}
 
-            <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
+            <Row className='gpx-metrics' gutter={[12, 12]} style={{ marginBottom: 12 }}>
                 {tiles.map((t, i) => (
                     // Read-only summaries; groups and movement states are filtered from the toolbar.
                     <Col key={t.key} xs={12} lg={6}>
@@ -240,7 +241,7 @@ export default function GroupMovementTimeline() {
                                 title={t.title}
                                 mobileTitle={t.mobileTitle}
                                 value={t.value}
-                                subtitle={t.subtitle}
+                                subtitle={isMobile ? undefined : t.subtitle}
                                 loading={loading}
                                 compact={isMobile}
                             />
@@ -330,7 +331,8 @@ export default function GroupMovementTimeline() {
                     onClose={() => setDrawerOpen(false)}
                     placement='right'
                     width='100%'
-                    title={selected?.name || 'SME'}
+                    title={null}
+                    closable={false}
                 >
                     {detail}
                 </Drawer>

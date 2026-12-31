@@ -697,3 +697,45 @@ export const editInitialValues = (row: SmeRow) => ({
     csdNumber: row.csdNumber ?? '',
     taxCompliancePin: row.taxCompliancePin ?? ''
 })
+
+/**
+ * Profile photos for many SMEs at once: users by participantId in batches of
+ * 30, then by email for the rest (until Phase 4 of
+ * docs/sme-identity-migration-plan.md). Keyed 'p:<participantId>' and
+ * 'e:<email>'. One query per 30 SMEs instead of one or two per SME, so call
+ * it after the list is on screen. A failed lookup just means no photo.
+ */
+export const lookupSmePhotos = async (
+    items: Array<{ participantId?: string | null; email?: string | null }>
+): Promise<Map<string, string>> => {
+    const found = new Map<string, string>()
+    try {
+        const byParticipant = Array.from(new Set(items.map(item => String(item.participantId || '').trim()).filter(Boolean)))
+        for (const ids of chunkArray(byParticipant, 30)) {
+            const snap = await getDocs(query(collection(db, 'users'), where('participantId', 'in', ids)))
+            snap.docs.forEach(userDoc => {
+                const data = userDoc.data() as any
+                if (data?.photoURL && data.participantId && !found.has(`p:${data.participantId}`)) found.set(`p:${data.participantId}`, data.photoURL)
+            })
+        }
+        const byEmail = Array.from(new Set(items
+            .filter(item => !found.has(`p:${item.participantId}`))
+            .map(item => String(item.email || '').trim().toLowerCase())
+            .filter(email => email.includes('@'))))
+        for (const emails of chunkArray(byEmail, 30)) {
+            const snap = await getDocs(query(collection(db, 'users'), where('email', 'in', emails)))
+            snap.docs.forEach(userDoc => {
+                const data = userDoc.data() as any
+                const email = String(data?.email || '').trim().toLowerCase()
+                if (data?.photoURL && email && !found.has(`e:${email}`)) found.set(`e:${email}`, data.photoURL)
+            })
+        }
+    } catch (error) {
+        console.warn('Unable to load SME photos.', error)
+    }
+    return found
+}
+
+/** The photo lookupSmePhotos found for one SME, if any. */
+export const photoFrom = (found: Map<string, string>, item: { participantId?: string | null; email?: string | null }) =>
+    found.get(`p:${item.participantId}`) || found.get(`e:${String(item.email || '').trim().toLowerCase()}`)

@@ -265,14 +265,14 @@ const SMEOverview: React.FC = () => {
         if (!selectedRow) return null
         const sub = [selectedRow.smmeNo, selectedRow.sector, selectedRow.province || selectedRow.town].filter(Boolean).join(' · ')
         return (
-            <div className={`ws-detail${inDrawer ? ' ptx-sheet' : ''}`} data-guide='sme-detail-workspace'>
+            <div className={`ws-detail${inDrawer ? ' ptx-sheet ws-phone-detail' : ''}`} data-guide='sme-detail-workspace'>
                 <MotionCard>
                     {inDrawer && (
-                        <div className='ptx-sheet-bar'>
-                            <button type='button' className='ptx-sheet-back' onClick={() => setDetailOpen(false)} aria-label='Back to SMEs'>
+                        <div className='ws-sheet-bar'>
+                            <button type='button' className='ws-sheet-back' onClick={() => setDetailOpen(false)} aria-label='Back to SMEs'>
                                 <ArrowLeftOutlined />
                             </button>
-                            <span className='ptx-sheet-bar-title'>SME profile</span>
+                            <span className='ws-sheet-bar-title'>SME profile</span>
                         </div>
                     )}
                     <motion.header key={`head-${selectedRow.appId}`} className='ws-detail-head ptx-compact-detail-head' {...sectionEnter}>
