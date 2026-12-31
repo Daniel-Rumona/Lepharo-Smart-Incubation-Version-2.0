@@ -1,13 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Button, Col, Drawer, Empty, Grid, Input, Row, Segmented, Select, Space, Table, Tag, Tooltip, Typography } from 'antd'
-import type { ColumnsType } from 'antd/es/table'
+import { Button, Drawer, Empty, Grid, Input, Pagination, Select, Space, Tag, Tooltip, Typography } from 'antd'
 import {
     CheckCircleOutlined,
     ExclamationCircleOutlined,
     FileTextOutlined,
     HourglassOutlined,
     SafetyCertificateOutlined,
-    TeamOutlined
+    TeamOutlined,
+    ArrowLeftOutlined,
+    SearchOutlined,
+    SortAscendingOutlined,
+    FieldTimeOutlined,
+    PercentageOutlined,
+    RiseOutlined
 } from '@ant-design/icons'
 import { collection, getDocs, query, where } from 'firebase/firestore'
 import { Helmet } from 'react-helmet'
@@ -15,9 +20,10 @@ import { db } from '@/firebase'
 import { useFullIdentity } from '@/hooks/useFullIdentity'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
 import { useDepartmentRoles } from '@/services/departmentRoles'
-import { MotionCard } from '@/components/dashboards/metrics/Header'
+import { DashboardFilterBar, MotionCard } from '@/components/dashboards/metrics/Header'
 import { MetricsGrid, type DashboardMetric } from '@/components/dashboards/metrics/MetricsGrid'
-import { EntityAvatar } from '@/components/workspace'
+import { EntityAvatar, SortSelect, type SortOption } from '@/components/workspace'
+import './verified.css'
 import { chunk } from '@/types/mov'
 import { filterMovRecords } from '@/utils/reportVisibility'
 import { fmtDate, monthLabel, packItems, packStage, resolveMovCompletionDate, safeToDate, type Mov } from '@/routes/operations/movs/movData'
@@ -71,6 +77,19 @@ const awaitingOf = (r: SmeRow) => r.needs.filter(n => n.stage).length
 const notStartedOf = (r: SmeRow) => r.needs.filter(n => !n.stage).length
 
 type Coverage = 'all' | 'outstanding' | 'served'
+type DbSort = 'name' | 'outstanding' | 'received' | 'recent'
+const SORTS: SortOption<DbSort>[] = [
+    { value: 'name', label: 'SME A–Z', icon: <SortAscendingOutlined /> },
+    { value: 'outstanding', label: 'Most still needed', icon: <ExclamationCircleOutlined /> },
+    { value: 'received', label: 'Most received', icon: <SafetyCertificateOutlined /> },
+    { value: 'recent', label: 'Recently validated', icon: <FieldTimeOutlined /> }
+]
+const PAGE_SIZE = 10
+/** Share of an SME's plan delivered and validated. */
+const deliveredShare = (r: { received: unknown[]; needs: unknown[] }) => {
+    const total = r.received.length + r.needs.length
+    return total ? Math.round((r.received.length / total) * 100) : 100
+}
 
 const clean = (v: unknown) => String(v ?? '').trim()
 const lower = (v: unknown) => clean(v).toLowerCase()
@@ -134,6 +153,8 @@ const VerifiedInterventions: React.FC = () => {
     const [coverage, setCoverage] = useState<Coverage>('all')
     const [selectedId, setSelectedId] = useState<string | null>(null)
     const [viewingMov, setViewingMov] = useState<Mov | null>(null)
+    const [sort, setSort] = useState<DbSort>('name')
+    const [page, setPage] = useState(1)
     const isPhone = !Grid.useBreakpoint().md
 
     useEffect(() => {
@@ -318,77 +339,51 @@ const VerifiedInterventions: React.FC = () => {
         notStarted: scoped.reduce((n, r) => n + notStartedOf(r), 0)
     }), [scoped])
 
+    // KPIs: how much of the SMEs' plans has been delivered and validated, and
+    // how quickly. Coverage counts live in the chips that filter the list.
+    const kpis = useMemo(() => {
+        const planned = totals.received + totals.awaiting + totals.notStarted
+        const lags = scoped.flatMap(r => r.received)
+            .filter(i => i.deliveredAt && i.verifiedAt)
+            .map(i => Math.max(0, (i.verifiedAt!.getTime() - i.deliveredAt!.getTime()) / 86_400_000))
+        return {
+            served: totals.smes ? Math.round(((totals.smes - totals.outstanding) / totals.smes) * 100) : null,
+            delivered: planned ? Math.round((totals.received / planned) * 100) : null,
+            lag: lags.length ? lags.reduce((sum, d) => sum + d, 0) / lags.length : null
+        }
+    }, [scoped, totals])
+    const pct = (v: number | null) => (v == null ? '—' : `${v}%`)
     const metrics: DashboardMetric[] = [
-        { key: 'smes', title: 'SMEs', value: totals.smes, subtitle: 'With validated MOVs', icon: <TeamOutlined />, tone: 'info', important: true },
-        { key: 'received', title: 'Interventions received', value: totals.received, subtitle: 'Validated', icon: <SafetyCertificateOutlined />, tone: 'success', important: true },
-        { key: 'outstanding', title: 'Still need support', value: totals.outstanding, subtitle: `${totals.awaiting} awaiting validation · ${totals.notStarted} not started`, icon: <ExclamationCircleOutlined />, tone: 'warning' },
-        { key: 'served', title: 'Fully served', value: totals.smes - totals.outstanding, subtitle: 'Every required intervention received', icon: <CheckCircleOutlined />, tone: 'success' }
+        { key: 'delivered', title: 'Plan delivered', mobileTitle: 'Delivered', value: pct(kpis.delivered), subtitle: `${totals.received} validated of ${totals.received + totals.awaiting + totals.notStarted} planned`, icon: <PercentageOutlined />, tone: 'success', important: true, loading },
+        { key: 'served', title: 'SMEs fully served', mobileTitle: 'Fully served', value: pct(kpis.served), subtitle: `${totals.smes - totals.outstanding} of ${totals.smes} SMEs`, icon: <CheckCircleOutlined />, tone: 'info', important: true, loading },
+        { key: 'lag', title: 'Delivery to validation', value: kpis.lag == null ? '—' : `${kpis.lag < 10 ? kpis.lag.toFixed(1) : Math.round(kpis.lag)} days`, subtitle: 'Average wait for M&E', icon: <FieldTimeOutlined />, tone: 'accent', loading },
+        { key: 'awaiting', title: 'Awaiting validation', value: totals.awaiting, subtitle: `${totals.notStarted} not started yet`, icon: <HourglassOutlined />, tone: 'warning', loading }
     ]
 
-    const columns: ColumnsType<SmeRow> = [
-        {
-            title: 'SME',
-            key: 'sme',
-            render: (_, r) => (
-                <div style={{ display: 'flex', gap: 10, alignItems: 'center', minWidth: 0 }}>
-                    <EntityAvatar name={r.name} size={32} />
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                        <Text strong ellipsis={{ tooltip: r.name }} style={{ display: 'block' }}>{r.name}</Text>
-                        {r.contact && r.contact !== r.name && (
-                            <Text type='secondary' ellipsis style={{ fontSize: 12, display: 'block' }}>{r.contact}</Text>
-                        )}
-                    </div>
-                </div>
-            )
-        },
-        {
-            title: 'Departments',
-            key: 'departments',
-            width: '30%',
-            responsive: ['md'],
-            render: (_, r) => (
-                <Space size={[4, 4]} wrap>
-                    {Array.from(new Set(r.received.map(i => i.departmentName))).map(name => (
-                        <Tooltip key={name} title={shortDepartment(name) !== name ? name : undefined}>
-                            <Tag style={{ marginInlineEnd: 0 }}>{shortDepartment(name)}</Tag>
-                        </Tooltip>
-                    ))}
-                </Space>
-            )
-        },
-        {
-            title: 'Received',
-            key: 'received',
-            align: 'center',
-            width: 100,
-            sorter: (a, b) => a.received.length - b.received.length,
-            render: (_, r) => <Tag color='green' style={{ marginInlineEnd: 0 }}>{r.received.length}</Tag>
-        },
-        {
-            title: 'Awaiting validation',
-            key: 'awaiting',
-            align: 'center',
-            width: 120,
-            sorter: (a, b) => awaitingOf(a) - awaitingOf(b),
-            render: (_, r) => (awaitingOf(r) ? <Tag color='blue' style={{ marginInlineEnd: 0 }}>{awaitingOf(r)}</Tag> : <Text type='secondary'>None</Text>)
-        },
-        {
-            title: 'Not started',
-            key: 'notStarted',
-            align: 'center',
-            width: 110,
-            sorter: (a, b) => notStartedOf(a) - notStartedOf(b),
-            render: (_, r) => (notStartedOf(r) ? <Tag color='orange' style={{ marginInlineEnd: 0 }}>{notStartedOf(r)}</Tag> : <Text type='secondary'>None</Text>)
-        },
-        {
-            title: 'Last validated',
-            key: 'last',
-            width: 130,
-            responsive: ['sm'],
-            sorter: (a, b) => (a.received[0]?.verifiedAt?.getTime() || 0) - (b.received[0]?.verifiedAt?.getTime() || 0),
-            render: (_, r) => fmtDate(r.received[0]?.verifiedAt)
+    const sortedVisible = useMemo(() => {
+        const last = (r: SmeRow) => r.received[0]?.verifiedAt?.getTime() || 0
+        const sorters: Record<DbSort, (a: SmeRow, b: SmeRow) => number> = {
+            name: (a, b) => a.name.localeCompare(b.name),
+            outstanding: (a, b) => b.needs.length - a.needs.length || a.name.localeCompare(b.name),
+            received: (a, b) => b.received.length - a.received.length || a.name.localeCompare(b.name),
+            recent: (a, b) => last(b) - last(a)
         }
-    ]
+        return [...visible].sort(sorters[sort])
+    }, [visible, sort])
+
+    useEffect(() => setPage(1), [search, department, coverage, sort])
+
+    // Wider screens keep one SME open: the first in view by default.
+    useEffect(() => {
+        if (isPhone || loading) return
+        if (!selectedId || !sortedVisible.some(r => r.participantId === selectedId)) setSelectedId(sortedVisible[0]?.participantId || null)
+    }, [sortedVisible, selectedId, isPhone, loading])
+
+    const coverageCounts: Record<Coverage, number> = {
+        all: scoped.length,
+        outstanding: totals.outstanding,
+        served: totals.smes - totals.outstanding
+    }
 
     // Looked up from the filtered list so the drawer follows the department filter.
     const selected = useMemo(() => scoped.find(r => r.participantId === selectedId) || null, [scoped, selectedId])
@@ -450,97 +445,181 @@ const VerifiedInterventions: React.FC = () => {
         </Space>
     )
 
+    const detailPanel = (r: SmeRow, onBack?: () => void) => (
+        <div className={onBack ? 'ws-detail ws-phone-detail' : 'ws-detail'}>
+            <MotionCard>
+                {onBack && (
+                    <div className='ws-sheet-bar'>
+                        <button type='button' className='ws-sheet-back' onClick={onBack} aria-label='Back to SMEs'>
+                            <ArrowLeftOutlined />
+                        </button>
+                        <span className='ws-sheet-bar-title'>SME interventions</span>
+                    </div>
+                )}
+                <header className='ws-detail-head'>
+                    <EntityAvatar name={r.name} size={52} />
+                    <div className='ws-detail-identity'>
+                        <h2 className='ws-detail-name'>{r.name}</h2>
+                        {r.contact && r.contact !== r.name && <div className='ws-detail-sub'>{r.contact}</div>}
+                        <div className='ws-detail-tags'>
+                            {r.needs.length ? <Tag color='orange'>Still needs support</Tag> : <Tag color='green'>Fully served</Tag>}
+                            {Array.from(new Set(r.received.map(i => i.departmentName))).map(name => (
+                                <Tooltip key={name} title={shortDepartment(name) !== name ? name : undefined}>
+                                    <Tag>{shortDepartment(name)}</Tag>
+                                </Tooltip>
+                            ))}
+                        </div>
+                        <div className='vfx-progress' aria-label={`${deliveredShare(r)}% of the plan delivered`}>
+                            <div className='vfx-bar'><span style={{ width: `${deliveredShare(r)}%` }} /></div>
+                            <span>{deliveredShare(r)}% of the plan delivered</span>
+                        </div>
+                    </div>
+                </header>
+                <div className='vfx-body'>{details(r)}</div>
+            </MotionCard>
+        </div>
+    )
+
+    const pageItems = sortedVisible.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+    const emptyList = (
+        <Empty
+            className='ws-list-empty'
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={
+                <Space direction='vertical' size={2}>
+                    <Text strong>{search || coverage !== 'all' ? 'No matches' : 'No validated interventions yet'}</Text>
+                    <Text type='secondary'>
+                        {search || coverage !== 'all'
+                            ? 'Try a different search or filter.'
+                            : 'SMEs appear here once M&E validates the monthly pack holding their MOVs.'}
+                    </Text>
+                </Space>
+            }
+        />
+    )
+    const list = (
+        <>
+            <SortSelect value={sort} options={SORTS} onChange={setSort} label='Sort SMEs' />
+            {sortedVisible.length === 0 ? emptyList : (
+                <>
+                    <div className='ws-rows' role='listbox' aria-label='SMEs'>
+                        {pageItems.map(r => {
+                            const awaiting = awaitingOf(r)
+                            const notStarted = notStartedOf(r)
+                            return (
+                                <button
+                                    key={r.participantId}
+                                    type='button'
+                                    role='option'
+                                    aria-selected={r.participantId === selectedId}
+                                    className={`ws-row vfx-row${!isPhone && r.participantId === selectedId ? ' is-selected' : ''}`}
+                                    onClick={() => setSelectedId(r.participantId)}
+                                >
+                                    <EntityAvatar name={r.name} size={38} />
+                                    <span className='ws-row-main'>
+                                        <span className='ws-row-name'>{r.name}</span>
+                                        <span className='vfx-counts'>
+                                            <span className='is-received'><b>{r.received.length}</b> received</span>
+                                            {awaiting > 0 && <span className='is-awaiting'><b>{awaiting}</b> awaiting</span>}
+                                            {notStarted > 0 && <span className='is-not-started'><b>{notStarted}</b> not started</span>}
+                                        </span>
+                                        <span className='vfx-bar'><span style={{ width: `${deliveredShare(r)}%` }} /></span>
+                                    </span>
+                                </button>
+                            )
+                        })}
+                    </div>
+                    {sortedVisible.length > PAGE_SIZE && (
+                        <div className='ws-pagination'>
+                            <Pagination size='small' simple={isPhone} current={page} pageSize={PAGE_SIZE} total={sortedVisible.length} onChange={setPage} showSizeChanger={false} />
+                        </div>
+                    )}
+                </>
+            )}
+        </>
+    )
+
     return (
-        <div style={{ minHeight: '100vh', padding: 24 }}>
+        <div className='ws-page'>
             <Helmet>
                 <title>Database | Smart Incubation</title>
                 <meta name='description' content='SMEs, the interventions M&E has validated for them, and what they still need.' />
             </Helmet>
 
-            <div style={{ marginBottom: 16 }}>
-                <MetricsGrid metrics={metrics} />
+            <div style={{ marginBottom: 12 }}>
+                <MetricsGrid gutter={[12, 12]} metrics={metrics} />
             </div>
 
-            <MotionCard
-                filterBar={
-                    <Row gutter={[12, 12]} align='middle' wrap>
-                        <Col flex='auto' style={{ minWidth: 220 }}>
-                            <Input.Search allowClear placeholder='Search SME or intervention' value={search} onChange={e => setSearch(e.target.value)} />
-                        </Col>
-                        {seesAll && (
-                            <Col flex='none' style={{ minWidth: 200 }}>
-                                <Select
-                                    value={department}
-                                    onChange={setDepartment}
-                                    style={{ width: '100%', minWidth: 200 }}
-                                    showSearch
-                                    optionFilterProp='label'
-                                    options={[{ value: 'all', label: 'All departments' }, ...departmentOptions]}
-                                />
-                            </Col>
-                        )}
-                        <Col flex='none' style={{ maxWidth: '100%', overflowX: 'auto' }}>
-                            <Segmented
-                                value={coverage}
-                                onChange={v => setCoverage(v as Coverage)}
-                                options={[
-                                    { value: 'all', label: 'All' },
-                                    { value: 'outstanding', label: 'Still need support' },
-                                    { value: 'served', label: 'Fully served' }
-                                ]}
-                            />
-                        </Col>
-                    </Row>
-                }
-            >
-                <Table<SmeRow>
-                    rowKey='participantId'
-                    loading={loading}
-                    columns={columns}
-                    dataSource={visible}
-                    onRow={r => ({ onClick: () => setSelectedId(r.participantId), style: { cursor: 'pointer' } })}
-                    pagination={{ pageSize: 20, hideOnSinglePage: true, showSizeChanger: false }}
-                    size='middle'
-                    tableLayout='fixed'
-                    locale={{
-                        emptyText: (
-                            <Empty
-                                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                                description={
-                                    <Space direction='vertical' size={2}>
-                                        <Text strong>{search || coverage !== 'all' ? 'No matches' : 'No validated interventions yet'}</Text>
-                                        <Text type='secondary'>
-                                            {search || coverage !== 'all'
-                                                ? 'Try a different search or filter.'
-                                                : 'SMEs appear here once M&E validates the monthly pack holding their MOVs.'}
-                                        </Text>
-                                    </Space>
-                                }
-                            />
-                        )
-                    }}
-                />
-            </MotionCard>
+            <DashboardFilterBar>
+                <div className='ws-toolbar'>
+                    <Input
+                        className='ws-toolbar-search'
+                        allowClear
+                        prefix={<SearchOutlined />}
+                        placeholder='Search SME or intervention'
+                        value={search}
+                        onChange={e => setSearch(e.target.value)}
+                        aria-label='Search SMEs or interventions'
+                    />
+                    {seesAll && (
+                        <Select
+                            className='vfx-department'
+                            value={department}
+                            onChange={setDepartment}
+                            showSearch
+                            optionFilterProp='label'
+                            aria-label='Department'
+                            options={[{ value: 'all', label: 'All departments' }, ...departmentOptions]}
+                        />
+                    )}
+                </div>
+            </DashboardFilterBar>
 
-            <Drawer
-                open={!!selected}
-                onClose={() => setSelectedId(null)}
-                width={isPhone ? '100%' : 560}
-                destroyOnClose
-                title={selected && (
-                    <div style={{ display: 'flex', gap: 10, alignItems: 'center', minWidth: 0 }}>
-                        <EntityAvatar name={selected.name} size={36} />
-                        <div style={{ minWidth: 0 }}>
-                            <Text strong ellipsis style={{ display: 'block' }}>{selected.name}</Text>
-                            {selected.contact && selected.contact !== selected.name && (
-                                <Text type='secondary' style={{ fontSize: 12, fontWeight: 400 }}>{selected.contact}</Text>
-                            )}
-                        </div>
+            <div className='vfx-chips' role='group' aria-label='Filter by coverage'>
+                {([['all', 'All'], ['outstanding', 'Still need support'], ['served', 'Fully served']] as Array<[Coverage, string]>).map(([key, label]) => (
+                    <button
+                        key={key}
+                        type='button'
+                        className={`vfx-chip${coverage === key ? ' is-active' : ''}`}
+                        aria-pressed={coverage === key}
+                        onClick={() => setCoverage(key)}
+                    >
+                        {label}
+                        <span className='vfx-chip-count'>{loading ? '–' : coverageCounts[key]}</span>
+                    </button>
+                ))}
+            </div>
+
+            <div className='ws-layout'>
+                {isPhone ? (
+                    <div>{loading ? <MotionCard loading skeleton='list' skeletonRows={6}>{null}</MotionCard> : list}</div>
+                ) : (
+                    <MotionCard loading={loading} skeleton='list' skeletonRows={6}>{list}</MotionCard>
+                )}
+                {!isPhone && (
+                    <div className='ws-detail-sticky'>
+                        {selected ? detailPanel(selected) : (
+                            <MotionCard loading={loading} skeleton='text' skeletonRows={8}>
+                                <Empty className='ws-detail-empty' description='Select an SME to see their interventions' />
+                            </MotionCard>
+                        )}
                     </div>
                 )}
-            >
-                {selected && details(selected)}
-            </Drawer>
+            </div>
+
+            {isPhone && (
+                <Drawer
+                    className='ws-drawer'
+                    open={!!selected}
+                    onClose={() => setSelectedId(null)}
+                    placement='right'
+                    width='100%'
+                    title={null}
+                    closable={false}
+                >
+                    {selected && detailPanel(selected, () => setSelectedId(null))}
+                </Drawer>
+            )}
 
             <MovViewerModal mov={viewingMov} activeProgramId={activeProgramId} onClose={() => setViewingMov(null)} />
         </div>
