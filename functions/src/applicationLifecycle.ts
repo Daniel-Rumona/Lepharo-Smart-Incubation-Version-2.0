@@ -172,7 +172,7 @@ export const stalledApplicationEscalationCron = scheduledJob("stalledApplication
           : `Escalated: ${content.name}'s application has been waiting ${daysWaiting} days for a decision.`,
         recipientIds: list.map((r) => r.uid),
         applicationId: appSnap.id,
-        programId: clean(app.programId) || null,
+        ...(clean(app.programId) ? { programId: clean(app.programId) } : {}),
         link: `/applications?app=${appSnap.id}`,
         createdAt: new Date(),
         readBy: {},

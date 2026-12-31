@@ -107,6 +107,7 @@ export const requireMoaAfter3Months = scheduledJob("requireMoaAfter3Months",
           recipientIds: [await uidForParticipant(data?.participantId, to)],
           applicationId: appRef.id,
           participantId: data?.participantId,
+          programId: data?.programId || null,
           link: '/incubatee/moa',
         })
         await appRef.update({

@@ -83,3 +83,52 @@ export async function uidForEmail(email?: string | null): Promise<string | null>
   const [uid] = await uidsForEmails([clean]);
   return uid || null;
 }
+
+/**
+ * The programme a notification belongs to, so the bell can show one programme
+ * at a time (src/hooks/useNotificationCenter.ts). Pass whatever the caller
+ * knows; the first that resolves wins:
+ *   programId → the record's own applicationId → assignedInterventionId →
+ *   the participant's only accepted application.
+ * Returns null when nothing names a single programme (a staff-only notice, or
+ * an SME accepted into several programmes): such notices show under every
+ * programme, which is the right result for them.
+ */
+export async function programIdFor(refs: {
+  programId?: unknown;
+  applicationId?: unknown;
+  assignedInterventionId?: unknown;
+  participantId?: unknown;
+}): Promise<string | null> {
+  const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+  const direct = text(refs.programId);
+  if (direct && direct !== "all") return direct;
+  try {
+    const applicationId = text(refs.applicationId);
+    if (applicationId) {
+      const app = await db.collection("applications").doc(applicationId).get();
+      const id = text(app.get("programId"));
+      if (id) return id;
+    }
+    const assignedId = text(refs.assignedInterventionId);
+    if (assignedId) {
+      const assigned = await db.collection("assignedInterventions").doc(assignedId).get();
+      const id = text(assigned.get("programId"));
+      if (id) return id;
+    }
+    const participantId = text(refs.participantId);
+    if (participantId) {
+      const apps = await db.collection("applications").where("participantId", "==", participantId).get();
+      const programmes = new Set(
+        apps.docs
+          .filter((doc) => text(doc.get("applicationStatus")).toLowerCase() === "accepted")
+          .map((doc) => text(doc.get("programId")))
+          .filter(Boolean)
+      );
+      if (programmes.size === 1) return [...programmes][0];
+    }
+  } catch (error) {
+    logger.warn("in_app_notification.program_lookup_failed", { error: String(error) });
+  }
+  return null;
+}

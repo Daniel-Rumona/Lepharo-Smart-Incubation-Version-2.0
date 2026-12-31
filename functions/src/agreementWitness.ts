@@ -4,7 +4,7 @@ import * as crypto from "crypto";
 import { admin, db } from "./firebase";
 import { CALLABLE_CORS, APP_BASE_URL } from "./config";
 import { sendSystemEmail } from "./mail/mailer";
-import { notifyInApp } from "./inAppNotifications";
+import { notifyInApp, programIdFor } from "./inAppNotifications";
 import {
   type WitnessSlot,
   type WitnessedAgreement,
@@ -349,6 +349,7 @@ export const requestAgreementWitness = onCall({ region: "us-central1", cors: CAL
       message: `${signerName || partyLabel(slot, companyName)} asked you to witness their signature on the ${agreement.title}.`,
       recipientIds: [staffUid],
       link: `/witness?t=${token}`,
+      programId: clean(app.programId) || null,
     });
   }
   return { status: "pending", witnessName, emailed };
@@ -437,11 +438,13 @@ export const signAgreementAsWitness = onCall({ region: "us-central1", cors: CALL
   await ref.update({ status: "signed", signedAt: new Date(), signedFromIp: clean(request.rawRequest?.ip) || null });
 
   const agreement = await witnessedAgreement(req.agreementId);
+  const programId = await programIdFor({ applicationId: req.applicationId, participantId: req.participantId });
   await notifyInApp({
     type: "agreement_witness_signed",
     message: `${witnessName} signed as witness on the ${agreement?.title || "agreement"}.`,
     recipientIds: [req.requestedBy],
     link: slot === "incubatee" ? "/incubatee/compliance" : null,
+    programId,
   });
   return { status: "signed" };
 });

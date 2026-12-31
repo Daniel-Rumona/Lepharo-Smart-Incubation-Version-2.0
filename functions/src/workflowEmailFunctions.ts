@@ -5,7 +5,7 @@ import { onRequest } from "firebase-functions/v2/https";
 import { admin, APP_BASE_URL, db, getHODRecipients, getTransporter } from "./emailShared";
 import { getDepartmentHods, resolveMovDepartmentId, uidsForEmails } from "./movRecipients";
 import { logBrevoSend, sendViaBrevo } from "./brevoClient";
-import { notifyInApp, uidForEmail, uidForParticipant } from "./inAppNotifications";
+import { notifyInApp, programIdFor, uidForEmail, uidForParticipant } from "./inAppNotifications";
 import { departmentNameOf } from "./departmentRoles";
 
 type Doc = Record<string, any>;
@@ -321,6 +321,7 @@ export const onInterventionRequestDecisionEmail = onDocumentWritten(
       recipientIds: [await uidForParticipant(after.participantId, recipient.email)],
       interventionRequestId: event.params.requestId,
       participantId: after.participantId,
+      programId: await programIdFor({ programId: after.programId, participantId: after.participantId }),
       link: "/incubatee/interventions",
     });
     await event.data!.after.ref.update(notificationPatch("interventionDecision", decision, recipient.email));
@@ -340,7 +341,7 @@ export const onAssignedInterventionEmail = onDocumentWritten(
     const assigneeUid = clean(after.assigneeId);
     const smeUid = () => uidForParticipant(after.participantId, after.participantEmail);
     const inApp = (type: string, message: string, recipientIds: Array<string | null>, link: string) =>
-      notifyInApp({ type, message, recipientIds, assignedInterventionId: event.params.assignmentId, participantId: after.participantId, link });
+      notifyInApp({ type, message, recipientIds, assignedInterventionId: event.params.assignmentId, participantId: after.participantId, programId: clean(after.programId) || null, link });
 
     if (!before || clean(before.assigneeId) !== clean(after.assigneeId)) {
       const assigned = await assignee(after);

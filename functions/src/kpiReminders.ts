@@ -130,6 +130,7 @@ export const kpiManualUpdateReminderCron = scheduledJob("kpiManualUpdateReminder
         kpiId: kpiSnap.id,
         kpiLabel,
         periodKey,
+        ...(clean(kpi.programId) && !kpi.appliesToAllPrograms ? { programId: clean(kpi.programId) } : {}),
         createdAt: new Date(),
         readBy: {},
       });

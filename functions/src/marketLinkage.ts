@@ -3,7 +3,7 @@ import { isExitedApplication } from "./smePopulationLogic";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { APP_BASE_URL, admin, db, sendStatusChangeNotification } from "./emailShared";
 import { participantComplianceRecords, requirementStates } from "./complianceExpiry";
-import { uidForParticipant } from "./inAppNotifications";
+import { programIdFor, uidForParticipant } from "./inAppNotifications";
 import { sendWhatsAppAlert } from "./whatsappAlerts";
 import { isConfirmed } from "./outcomeFollowUpLogic";
 import { isDepartmentInRole } from "./departmentRoles";
@@ -335,8 +335,11 @@ export const inviteToMarketOpportunity = onCall({ timeoutSeconds: 120 }, async (
       .filter(Boolean).join(" · ");
 
     if (uid) {
+      // The opportunity's programme, else the SME's only accepted one.
+      const programId = clean(opportunity.programId) || await programIdFor({ participantId });
       await db.collection("notifications").add({
         type: "market_opportunity_invite",
+        ...(programId ? { programId } : {}),
         message: `${headline}${closing ? ` (closes ${closing})` : ""}. Let us know if you're interested.`,
         recipientIds: [uid],
         participantId,

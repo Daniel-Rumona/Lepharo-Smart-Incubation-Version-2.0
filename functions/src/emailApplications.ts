@@ -9,7 +9,7 @@ import { notifyInApp, uidForParticipant } from "./inAppNotifications";
 import { uidsForEmails } from "./movRecipients";
 import { NOTIFICATION_REGISTRY } from "./notificationEmailRegistry";
 
-type InAppRequest = { type?: unknown; message?: unknown; link?: unknown };
+type InAppRequest = { type?: unknown; message?: unknown; link?: unknown; programId?: unknown };
 
 /**
  * Optional in-app copy for a relayed email: the caller already chose these
@@ -23,7 +23,9 @@ async function mirrorRelayedEmailInApp(request: InAppRequest | undefined, emails
   if (!/^[a-z0-9_-]{1,60}$/i.test(type) || NOTIFICATION_REGISTRY[type]) return;
   const message = String(request.message || subject).trim().slice(0, 300);
   const link = typeof request.link === "string" && request.link.startsWith("/") && !request.link.startsWith("//") ? request.link.slice(0, 300) : null;
-  await notifyInApp({ type, message, link, recipientIds: await uidsForEmails(emails), sentBy: senderUid });
+  // The caller's programme, if it names one (never 'All programmes').
+  const programId = typeof request.programId === "string" && request.programId.trim() && request.programId !== "all" ? request.programId.trim().slice(0, 128) : null;
+  await notifyInApp({ type, message, link, recipientIds: await uidsForEmails(emails), sentBy: senderUid, programId });
 }
 
 function buildAssignmentEmailHTML(opts: {

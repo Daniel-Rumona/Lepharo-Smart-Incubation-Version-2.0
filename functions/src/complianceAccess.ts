@@ -233,6 +233,7 @@ export const requestComplianceDocumentAccess = onCall(
       recipientIds: admins,
       link: "/programs?access=requests",
       requestId: ref.id,
+      programId,
     });
     await notifyInApp({
       type: "compliance-access-request-owner",
@@ -240,6 +241,7 @@ export const requestComplianceDocumentAccess = onCall(
       recipientIds: owners.filter((id) => !admins.includes(id)),
       link: "/compliance",
       requestId: ref.id,
+      programId,
     });
 
     logger.info("compliance_access.requested", { requestId: ref.id, programId, requirementKey, departmentId });
@@ -299,6 +301,7 @@ export const decideComplianceDocumentAccess = onCall(
       recipientIds: [decided.requestedBy],
       link: "/compliance",
       requestId,
+      programId: clean(decided.programId) || null,
     });
     if (approve && decided.ownerDepartmentId) {
       await notifyInApp({
@@ -307,6 +310,7 @@ export const decideComplianceDocumentAccess = onCall(
         recipientIds: await staffInDepartment(decided.ownerDepartmentId),
         link: "/compliance",
         requestId,
+        programId: clean(decided.programId) || null,
       });
     }
 
@@ -365,6 +369,7 @@ export const flagComplianceDocument = onCall(
       recipientIds: await staffInDepartment(handlerId, caller.uid),
       link: "/compliance",
       flagId: ref.id,
+      programId,
     });
 
     logger.info("compliance_flag.raised", { flagId: ref.id, programId, requirementKey, participantId });
@@ -410,6 +415,7 @@ export const resolveComplianceFlag = onCall(
         recipientIds: [flag.raisedBy],
         link: "/compliance",
         flagId,
+        programId: clean(flag.programId) || null,
       });
     }
     return { ok: true };
@@ -579,6 +585,7 @@ export const addDepartmentComplianceDocument = onCall(
       message: `${departmentName} added "${input.title}" to ${programNameOf(result.program)}'s required documents. Every SME in the programme now needs it.`,
       recipientIds: await projectAdminsFor(result.program),
       link: "/programs",
+      programId,
     });
     logger.info("compliance_department_document.added", { programId, departmentId, key: result.key });
     return { requirementKey: result.key };

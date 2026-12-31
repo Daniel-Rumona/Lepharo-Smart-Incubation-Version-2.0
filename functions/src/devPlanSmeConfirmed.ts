@@ -1,7 +1,7 @@
 import * as logger from "firebase-functions/logger";
 import { onDocumentUpdated } from "firebase-functions/v2/firestore";
 import { db, getParticipantName } from "./emailShared";
-import { notifyInApp } from "./inAppNotifications";
+import { notifyInApp, programIdFor } from "./inAppNotifications";
 import { getDepartmentHods } from "./movRecipients";
 import { suppressRecordNotifications } from "./syntheticData";
 import { confirmedDeptIds } from "./findSmeLogic";
@@ -40,6 +40,7 @@ export const onDevPlanSmeConfirmedNotifyHod = onDocumentUpdated(
 
     const participantId = String(after.participantId || "").trim() || null;
     const smeName = (await getParticipantName(participantId)) || "An SME";
+    const programId = await programIdFor({ programId: after.programId, applicationId: after.applicationId, participantId });
 
     await Promise.all(
       newlyConfirmed.map(async (departmentId) => {
@@ -58,6 +59,7 @@ export const onDevPlanSmeConfirmedNotifyHod = onDocumentUpdated(
             participantName: smeName,
             departmentId,
             diagnosticPlanId: planId,
+            programId,
           });
         } catch (error) {
           logger.warn("devPlanSmeConfirmed.failed", { planId, departmentId, error: String(error) });

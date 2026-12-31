@@ -68,7 +68,7 @@ export const onMovPackChanged = onDocumentWritten(
 
     const department = clean(after.department) || "A department";
     const month = monthLabel(clean(after.month));
-    const base = { packId: event.params.packId, programId: clean(after.programId) || null, packMonth: clean(after.month) };
+    const base = { packId: event.params.packId, programId: clean(after.programId) || resolvePackProgramId(after) || null, packMonth: clean(after.month) };
     const stepsBefore = before ? steps(before) : [];
     const stepsAfter = steps(after);
     const confirmedByCc = stepsAfter.includes("final_confirmation");

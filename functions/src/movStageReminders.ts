@@ -132,7 +132,7 @@ export const movStageReminderCron = scheduledJob("movStageReminderCron",
           days,
           departmentId: stage.byDepartment ? await resolveMovDepartmentId(doc) : null,
           departmentName: String(doc.departmentName || doc.department || "").trim(),
-          programId: stage.byProgram ? resolvePackProgramId(doc) : null,
+          programId: resolvePackProgramId(doc),
         });
       }
       if (!due.length) continue;
@@ -205,6 +205,9 @@ export const movStageReminderCron = scheduledJob("movStageReminderCron",
         // Always by uid: the people just emailed, never the whole role (which
         // would reach every operations/projectadmin user across all companies).
         const recipientIds = uids.length && !usedFallback ? uids : await uidsForEmails(emails);
+        // Tagged only when the whole batch is one programme's.
+        const batchPrograms = new Set(items.map((item) => item.programId).filter(Boolean));
+        const programId = batchPrograms.size === 1 ? [...batchPrograms][0] : null;
         if (recipientIds.length) {
           await db.collection("notifications").add({
             type: "mov_stage_reminder",
@@ -212,6 +215,7 @@ export const movStageReminderCron = scheduledJob("movStageReminderCron",
             recipientIds,
             movStatus: stage.status,
             count: items.length,
+            ...(programId ? { programId } : {}),
             link: stage.path,
             createdAt: new Date(),
             readBy: {},
