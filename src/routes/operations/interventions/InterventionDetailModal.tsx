@@ -4,7 +4,9 @@ import { Button, Col, Grid, Modal, Row, Segmented, Skeleton, Space, Statistic, S
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { db } from "@/firebase";
 import { summariseDelivery, type DeliverySummary } from "@/services/interventionDeliverySummary";
-import { EditOutlined } from "@ant-design/icons";
+import { ArrowLeftOutlined, DeleteOutlined, EditOutlined } from "@ant-design/icons";
+import { Popconfirm } from "antd";
+import { MotionCard } from "@/components/dashboards/metrics/Header";
 import { OUTCOME_TYPE_LABELS, type OutcomeDef } from "@/services/evidenceModel";
 import { InterventionImpactSection } from "@/components/interventions/ImpactSummary";
 import { readSchedule, schedulePreset } from "@/lib/recurrence";
@@ -169,23 +171,13 @@ const DeliverySection: React.FC<{ interventionId: string }> = ({ interventionId 
 
 const NotSet: React.FC<{ text?: string }> = ({ text = "Not set" }) => <Text type="secondary">{text}</Text>;
 
-export const InterventionDetailModal: React.FC<Props> = ({ record, departmentLabel, onClose, onEdit }) => {
-    const [section, setSection] = useState<SectionKey>("overview");
-    const screens = Grid.useBreakpoint();
-    const reduceMotion = useReducedMotion();
-    const compact = !screens.md;
-
-    // Every opening starts at the overview.
-    useEffect(() => {
-        if (record) setSection("overview");
-    }, [record?.id]);
-
+/** One section of an intervention's definition; shared by the panel and the modal. */
+const SectionContent: React.FC<{ record: DetailRecord; section: SectionKey; departmentLabel?: string; onEdit: (record: DetailRecord) => void }> = ({ record, section, departmentLabel, onEdit }) => {
     const def = record?.outcomeDef || null;
     const followUp = def?.followUp;
     const activeSubs = (record?.subInterventions || []).filter((s) => s.active !== false && !s.archivedAt);
 
     const renderSection = () => {
-        if (!record) return null;
         switch (section) {
             case "overview":
                 return (
@@ -292,6 +284,22 @@ export const InterventionDetailModal: React.FC<Props> = ({ record, departmentLab
         }
     };
 
+    return <>{renderSection()}</>;
+};
+
+export const InterventionDetailModal: React.FC<Props> = ({ record, departmentLabel, onClose, onEdit }) => {
+    const [section, setSection] = useState<SectionKey>("overview");
+    const screens = Grid.useBreakpoint();
+    const reduceMotion = useReducedMotion();
+    const compact = !screens.md;
+
+    // Every opening starts at the overview.
+    useEffect(() => {
+        if (record) setSection("overview");
+    }, [record?.id]);
+
+    const renderSection = () => (record ? <SectionContent record={record} section={section} departmentLabel={departmentLabel} onEdit={onEdit} /> : null);
+
     return (
         <Modal
             centered
@@ -365,5 +373,84 @@ const NotDefined: React.FC<{ what: string; onEdit: () => void }> = ({ what, onEd
         <Button shape="round" icon={<EditOutlined />} onClick={onEdit}>Set it now</Button>
     </Space>
 );
+
+/**
+ * The same definition as a workspace detail panel: beside the list on wider
+ * screens, full screen with a back bar on phones (onBack).
+ */
+export const InterventionDetailPanel: React.FC<{
+    record: DetailRecord;
+    departmentLabel?: string;
+    onEdit: (record: DetailRecord) => void;
+    onDelete?: (record: DetailRecord) => void;
+    onBack?: () => void;
+}> = ({ record, departmentLabel, onEdit, onDelete, onBack }) => {
+    const [section, setSection] = useState<SectionKey>("overview");
+    const reduceMotion = useReducedMotion();
+    useEffect(() => setSection("overview"), [record.id]);
+    const recurring = readSchedule(record).scheduleMode === "recurring";
+    const freq = schedulePreset(readSchedule(record));
+    return (
+        <div className={onBack ? "ws-detail ws-phone-detail" : "ws-detail"}>
+            <MotionCard>
+                {onBack && (
+                    <div className="ws-sheet-bar">
+                        <button type="button" className="ws-sheet-back" onClick={onBack} aria-label="Back to interventions">
+                            <ArrowLeftOutlined />
+                        </button>
+                        <span className="ws-sheet-bar-title">Intervention</span>
+                    </div>
+                )}
+                <header className="ws-detail-head">
+                    <div className="ws-detail-identity">
+                        <h2 className="ws-detail-name">{record.interventionTitle}</h2>
+                        <div className="ws-detail-sub">
+                            {[departmentLabel, freq ? FREQUENCY_LABELS[freq] : null, `v${record.definitionVersion || 1}`].filter(Boolean).join(" · ")}
+                        </div>
+                        <div className="ws-detail-tags">
+                            {record.compulsory ? <Tag color="red">Compulsory</Tag> : null}
+                            <Tag color={recurring ? "geekblue" : "blue"}>{recurring ? "Scheduled" : "As needed"}</Tag>
+                            {record.hasSubInterventions ? <Tag color="cyan">Sub-steps</Tag> : null}
+                            {!record.outcomeDef?.intendedOutcome ? <Tag color="orange">No outcome yet</Tag> : null}
+                        </div>
+                    </div>
+                    <div className="ws-detail-actions">
+                        <Button type="primary" icon={<EditOutlined />} onClick={() => onEdit(record)}>Edit</Button>
+                        {onDelete ? (
+                            <Popconfirm
+                                title="Delete intervention?"
+                                description="This permanently removes the intervention definition."
+                                okText="Delete"
+                                okType="danger"
+                                onConfirm={() => onDelete(record)}
+                            >
+                                <Button danger icon={<DeleteOutlined />} aria-label="Delete intervention">Delete</Button>
+                            </Popconfirm>
+                        ) : null}
+                    </div>
+                </header>
+                <div className="ws-detail-tabs">
+                    <Segmented
+                        block={!onBack}
+                        value={section}
+                        onChange={(value) => setSection(value as SectionKey)}
+                        options={SECTIONS.map((s) => ({ value: s.key, label: s.label }))}
+                    />
+                    <div className="ws-detail-pane">
+                        <motion.div
+                            key={`${record.id}-${section}`}
+                            className="ivx-section"
+                            initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.2 }}
+                        >
+                            <SectionContent record={record} section={section} departmentLabel={departmentLabel} onEdit={onEdit} />
+                        </motion.div>
+                    </div>
+                </div>
+            </MotionCard>
+        </div>
+    );
+};
 
 export default InterventionDetailModal;

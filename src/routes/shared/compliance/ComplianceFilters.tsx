@@ -106,15 +106,22 @@ export const ComplianceFilters: React.FC<Props> = ({
                     aria-label='Search SMEs by name or email'
                 />
 
-                {/* Five segments don't fit a phone, so there it's a dropdown. */}
+                {/* Five segments don't fit a phone: there they're chips that scroll sideways. */}
                 {isMobile ? (
-                    <Select
-                        className='cmp-toolbar-select'
-                        value={filters.segment}
-                        onChange={segment => onChange({ segment })}
-                        options={SEGMENT_OPTIONS.map(option => ({ ...option, label: withCount(option.longLabel, option.value) }))}
-                        aria-label='Show SMEs'
-                    />
+                    <div className='cmp-chips' role='group' aria-label='Show SMEs'>
+                        {SEGMENT_OPTIONS.map(option => (
+                            <button
+                                key={option.value}
+                                type='button'
+                                className={`cmp-chip${filters.segment === option.value ? ' is-active' : ''}`}
+                                aria-pressed={filters.segment === option.value}
+                                onClick={() => onChange({ segment: option.value })}
+                            >
+                                {option.value === 'all' ? 'All' : option.longLabel.replace('Awaiting staff review', 'To review').replace('Expiring within 30 days', 'Expiring').replace('Need SME action', 'SME action')}
+                                {counts?.[option.value] !== undefined && <span className='cmp-chip-count'>{counts[option.value]}</span>}
+                            </button>
+                        ))}
+                    </div>
                 ) : (
                     <Segmented
                         className='ws-toolbar-status'

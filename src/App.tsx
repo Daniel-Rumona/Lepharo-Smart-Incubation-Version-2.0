@@ -37,6 +37,7 @@ import "@/styles/segmented.css";
 import "@/styles/mobile-sheet.css";
 import "@/styles/pagination.css";
 import "@/styles/modal-backdrop.css";
+import "@/styles/date-picker.css";
 // Loaded last so its html[data-theme="dark"] rules win over the light defaults
 // the stylesheets above establish.
 import "@/styles/dark-mode.css";

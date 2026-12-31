@@ -22,7 +22,8 @@ import {
     Radio,
     Drawer,
     Dropdown,
-    Segmented
+    Segmented,
+    Badge
 } from 'antd'
 import {
     UploadOutlined,
@@ -3239,7 +3240,66 @@ const ComplianceTrackingPage: React.FC = () => {
         { segment: 'review', title: 'Oldest upload awaiting review', mobileTitle: 'Oldest review', tone: (complianceKpis.oldestReview ?? 0) > 7 ? 'danger' : 'info', icon: <FileSearchOutlined />, value: complianceKpis.oldestReview == null ? 'None' : `${complianceKpis.oldestReview} day${complianceKpis.oldestReview === 1 ? '' : 's'}` }
     ]
 
-    const toolbarActions = (
+    const docScopeSwitch = !tracksWholeProgramme ? (
+        <Segmented
+            data-guide='compliance-document-scope'
+            className={isMobile ? 'cmp-scope' : undefined}
+            block={isMobile}
+            value={docScope}
+            onChange={value => setDocScope(value as 'mine' | 'all')}
+            options={[
+                { value: 'mine', label: 'My documents' },
+                { value: 'all', label: 'All documents' }
+            ]}
+        />
+    ) : null
+
+    // Phones: the four page actions share one menu beside Filters.
+    const departmentDocsBlocked = !activeProgramId || isAllPrograms || !currentUser?.departmentId
+    const phoneToolbarActions = (
+        <>
+            <Dropdown
+                trigger={['click']}
+                menu={{
+                    items: [
+                        { key: 'quick', icon: <MailOutlined />, label: 'Quick reminders', onClick: () => { void handleSendReminders() } },
+                        { key: 'template', icon: <FileTextOutlined />, label: 'Email from a template…', onClick: openEmailTemplate },
+                        { type: 'divider' },
+                        {
+                            key: 'ai',
+                            icon: <RobotOutlined />,
+                            disabled: aiBatchRunning || visibleViews.length === 0,
+                            label: aiBatchRunning && aiBatchProgress ? `Verifying ${aiBatchProgress.done}/${aiBatchProgress.total}…` : 'AI verify documents',
+                            onClick: confirmBatchVerification
+                        },
+                        {
+                            key: 'flags',
+                            icon: <FlagOutlined />,
+                            danger: flagsToHandle.length > 0,
+                            label: `Flags${flagsToHandle.length ? ` (${flagsToHandle.length})` : ''}`,
+                            onClick: () => setFlagsDrawerOpen(true)
+                        },
+                        {
+                            key: 'department',
+                            icon: <FileAddOutlined />,
+                            disabled: departmentDocsBlocked,
+                            label: departmentDocsBlocked ? 'Department documents (pick one programme)' : 'Department documents',
+                            onClick: () => setDepartmentDocsOpen(true)
+                        }
+                    ]
+                }}
+            >
+                <Badge className='ws-toolbar-button' count={flagsToHandle.length} size='small' offset={[-6, 4]}>
+                    <Button block icon={<MoreOutlined />} loading={aiBatchRunning} data-guide='email-compliance-reminders'>
+                        Actions
+                    </Button>
+                </Badge>
+            </Dropdown>
+            {docScopeSwitch}
+        </>
+    )
+
+    const toolbarActions = isMobile ? phoneToolbarActions : (
         <>
             <Dropdown
                 trigger={['click']}
@@ -3303,22 +3363,13 @@ const ComplianceTrackingPage: React.FC = () => {
             </Tooltip>
 
             {/* M&E manages every document, so it has nothing to switch. */}
-            {!tracksWholeProgramme && (
-                <Segmented
-                    data-guide='compliance-document-scope'
-                    value={docScope}
-                    onChange={value => setDocScope(value as 'mine' | 'all')}
-                    options={[
-                        { value: 'mine', label: 'My documents' },
-                        { value: 'all', label: 'All documents' }
-                    ]}
-                />
-            )}
+            {docScopeSwitch}
         </>
     )
 
-    const detailPanel = selectedView ? (
+    const renderDetail = (onBack?: () => void) => selectedView ? (
         <ComplianceDetail
+            onBack={onBack}
             view={selectedView}
             entries={entriesForPart(selectedView.participantId)}
             renderActions={entry => renderRequirementActions(selectedView.participantId, entry as ComplianceEntry)}
@@ -3360,6 +3411,7 @@ const ComplianceTrackingPage: React.FC = () => {
             }
         />
     ) : null
+    const detailPanel = renderDetail()
 
     if (activeTrainingId) {
         return (
@@ -3467,9 +3519,10 @@ const ComplianceTrackingPage: React.FC = () => {
                                     onClose={() => setDrawerOpen(false)}
                                     placement='right'
                                     width='100%'
-                                    title={selectedView?.name || 'SME'}
+                                    title={null}
+                                    closable={false}
                                 >
-                                    {detailPanel}
+                                    {renderDetail(() => setDrawerOpen(false))}
                                 </Drawer>
                             )}
                         </>

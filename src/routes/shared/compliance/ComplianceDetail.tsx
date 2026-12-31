@@ -1,6 +1,6 @@
 import React from 'react'
 import { Empty, Tag, Tooltip } from 'antd'
-import { FileProtectOutlined, FileTextOutlined, RobotOutlined } from '@ant-design/icons'
+import { ArrowLeftOutlined, FileProtectOutlined, FileTextOutlined, RobotOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { motion, useReducedMotion } from 'framer-motion'
 import { EntityAvatar } from '@/components/workspace'
@@ -118,13 +118,15 @@ type Props = {
     renderActions: (entry: RequirementEntry) => React.ReactNode
     /** Department-specific tags, such as the MOA state for ROM. */
     extraTags?: React.ReactNode
+    /** Phones: the detail fills a drawer and gets a back bar instead of a title. */
+    onBack?: () => void
 }
 
 /**
  * One SME's documents, grouped by who acts next: what the SME still owes,
  * what staff have to review, what expires soon and what is in order.
  */
-export const ComplianceDetail: React.FC<Props> = ({ view, entries, headerActions, renderActions, extraTags }) => {
+export const ComplianceDetail: React.FC<Props> = ({ view, entries, headerActions, renderActions, extraTags, onBack }) => {
     const reduceMotion = useReducedMotion()
     const headline = viewHeadline(view)
     const percent = view.required ? Math.round((view.covered / view.required) * 100) : 0
@@ -138,8 +140,16 @@ export const ComplianceDetail: React.FC<Props> = ({ view, entries, headerActions
             }
 
     return (
-        <div className='ws-detail' data-guide='manage-compliance-content'>
+        <div className={onBack ? 'ws-detail ws-phone-detail' : 'ws-detail'} data-guide='manage-compliance-content'>
             <MotionCard>
+                {onBack && (
+                    <div className='ws-sheet-bar'>
+                        <button type='button' className='ws-sheet-back' onClick={onBack} aria-label='Back to SMEs'>
+                            <ArrowLeftOutlined />
+                        </button>
+                        <span className='ws-sheet-bar-title'>Compliance</span>
+                    </div>
+                )}
                 <motion.header key={`head-${view.participantId}`} className='ws-detail-head' {...enter()}>
                     <EntityAvatar name={view.name} size={52} />
                     <div className='ws-detail-identity'>

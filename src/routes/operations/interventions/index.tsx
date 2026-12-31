@@ -26,6 +26,9 @@ import {
     InputNumber,
     Divider,
     Typography,
+    Drawer,
+    Empty,
+    Pagination,
 } from "antd";
 import dayjs from "dayjs";
 import {
@@ -51,7 +54,11 @@ import {
     type OutcomeDef,
 } from "@/services/evidenceModel";
 import { InterventionWizard, wizardInitialFrom, type WizardValues } from "./InterventionWizard";
-import { InterventionDetailModal } from "./InterventionDetailModal";
+import { InterventionDetailPanel } from "./InterventionDetailModal";
+import { DashboardFilterBar } from "@/components/dashboards/metrics/Header";
+import { SortSelect, type SortOption } from "@/components/workspace";
+import { useIsMobile } from "@/hooks/useIsMobile";
+import "./interventions-setup.css";
 import {
     DeleteOutlined,
     EditOutlined,
@@ -60,6 +67,11 @@ import {
     ReloadOutlined,
     HolderOutlined,
     UnorderedListOutlined,
+    SearchOutlined,
+    SortAscendingOutlined,
+    WarningOutlined,
+    ClockCircleOutlined,
+    ApartmentOutlined,
 } from "@ant-design/icons";
 import { MotionCard } from "@/components/dashboards/metrics/Header";
 import {
@@ -144,6 +156,20 @@ type InterventionDoc = {
 type InterventionAssignmentMode = "once-off" | "ad-hoc" | "recurring";
 
 /** The preset shown for a definition; 'custom' when it states no schedule or one the screens don't offer. */
+type SetupSort = "title" | "setup" | "updated" | "department";
+const SETUP_SORTS: SortOption<SetupSort>[] = [
+    { value: "title", label: "Title A–Z", icon: <SortAscendingOutlined /> },
+    { value: "setup", label: "Needs set-up first", icon: <WarningOutlined /> },
+    { value: "updated", label: "Recently updated", icon: <ClockCircleOutlined /> },
+    { value: "department", label: "Department A–Z", icon: <ApartmentOutlined /> },
+];
+const FREQUENCY_TEXT: Record<string, string> = {
+    "as-needed": "As needed",
+    weekly: "Weekly",
+    "bi-weekly": "Every two weeks",
+    monthly: "Once a month",
+};
+
 const displayPreset = (record: InterventionDoc): RecurrencePreset => {
     const schedule = readSchedule(record);
     return schedule.source === "default" ? "custom" : schedulePreset(schedule) || "custom";
@@ -516,6 +542,9 @@ const InterventionsManager: React.FC = () => {
     const [searchText, setSearchText] = useState("");
     const [flagFilter, setFlagFilter] = useState<string>("all");
     const [detailId, setDetailId] = useState<string | null>(null);
+    const [sort, setSort] = useState<SetupSort>("title");
+    const [page, setPage] = useState(1);
+    const isPhone = useIsMobile();
     const [assignmentModeFilter, setAssignmentModeFilter] =
         useState<string>("all");
 
@@ -1083,127 +1112,6 @@ const InterventionsManager: React.FC = () => {
         managedDeptNameMap,
     ]);
 
-    const columns = [
-        {
-            title: "Intervention Title",
-            dataIndex: "interventionTitle",
-            key: "interventionTitle",
-        },
-        ...(isParentDept
-            ? [
-                {
-                    title: "Department",
-                    dataIndex: "departmentId",
-                    key: "departmentId",
-                    render: (deptId: string) => {
-                        const label = managedDeptNameMap[String(deptId || "")] || "";
-
-                        return label ? (
-                            <Tag color="geekblue">{label}</Tag>
-                        ) : (
-                            <Tag>Unknown</Tag>
-                        );
-                    },
-                },
-            ]
-            : []),
-        {
-            title: "Deliverable",
-            key: "deliverable",
-            responsive: ["md"],
-            render: (_: any, r: InterventionDoc) =>
-                r.outcomeDef?.deliverable?.name ? (
-                    <Tag color="blue">{r.outcomeDef.deliverable.name}</Tag>
-                ) : (
-                    <Text type="secondary">Not set</Text>
-                ),
-        },
-        {
-            title: "Check-back",
-            key: "checkBack",
-            responsive: ["lg"],
-            render: (_: any, r: InterventionDoc) => {
-                const followUp = r.outcomeDef?.followUp;
-                if (!r.outcomeDef?.intendedOutcome) return <Text type="secondary">Not set</Text>;
-                if (!followUp?.required) return <Text type="secondary">None</Text>;
-                return (
-                    <Tag style={{ borderRadius: 999 }}>
-                        {r.outcomeDef?.followUpAfterDays || 60} days
-                        {followUp.smeCheckIn ? " · + SME" : ""}
-                    </Tag>
-                );
-            },
-        },
-        {
-            title: "Flags",
-            key: "flags",
-            render: (_: any, r: InterventionDoc) => {
-                const schedule = readSchedule(r);
-                const recurring = schedule.scheduleMode === "recurring";
-                const rec = schedule.recurrence;
-                const recText = recurring ? formatRecurrenceText(rec, "") : "";
-                const strict = schedule.strict;
-
-                const strictSuffix =
-                    recurring && rec
-                        ? strict === false
-                            ? "Optional"
-                            : "Required"
-                        : "";
-
-                return (
-                    <Space wrap>
-                        {r.compulsory && <Tag color="red">Compulsory</Tag>}
-                        {recurring && (
-                            <Tag color="geekblue">
-                                Scheduled
-                                {recText ? ` — ${recText}` : ""}
-                                {strictSuffix ? ` — ${strictSuffix}` : ""}
-                            </Tag>
-                        )}
-                        {!recurring && <Tag color="blue">As needed</Tag>}
-                        {r.hasSubInterventions && (
-                            <Tag icon={<UnorderedListOutlined />} color="cyan">
-                                Sub-steps (MOV)
-                            </Tag>
-                        )}
-                    </Space>
-                );
-            },
-        },
-        {
-            title: "Actions",
-            key: "actions",
-            render: (_: any, record: InterventionDoc) => (
-                <Space onClick={(event) => event.stopPropagation()}>
-                    <Button
-                        data-guide="edit-intervention-action"
-                        shape="round"
-                        variant="filled"
-                        color="primary"
-                        icon={<EditOutlined />}
-                        onClick={() => openModal(record)}
-                    >
-                        Edit
-                    </Button>
-                    <Popconfirm
-                        title="Delete intervention?"
-                        description="This permanently removes the intervention definition."
-                        okText="Delete"
-                        okType="danger"
-                        onConfirm={() => handleDelete(record)}
-                    >
-                        <Button
-                            shape="round"
-                            danger
-                            icon={<DeleteOutlined />}
-                        />
-                    </Popconfirm>
-                </Space>
-            ),
-        },
-    ];
-
     const totalInterventions = interventions.length;
     const recurringCount = useMemo(
         () =>
@@ -1220,43 +1128,64 @@ const InterventionsManager: React.FC = () => {
         () => interventions.filter((i) => !!i.outcomeDef?.followUp?.required).length,
         [interventions]
     );
-    const summaryMetrics = useMemo<DashboardMetric[]>(
-        () => [
-            {
-                key: "total-interventions",
-                title: "Total Interventions",
-                value: totalInterventions,
-                icon: <FileDoneOutlined />,
-                tone: 'accent' as const,
-                important: true,
-            },
-            {
-                key: "recurring-interventions",
-                title: "Recurring Interventions",
-                value: recurringCount,
-                icon: <ReloadOutlined />,
-                tone: 'info' as const,
-                important: true,
-            },
-            {
-                key: "outcome-defined",
-                title: "Outcome defined",
-                value: `${outcomeDefinedCount} of ${totalInterventions}`,
-                icon: <FileDoneOutlined />,
-                tone: 'info' as const,
-            },
-            {
-                key: "check-back-on",
-                title: "With check-back",
-                value: checkBackCount,
-                icon: <ReloadOutlined />,
-                tone: 'warning' as const,
-            },
-        ],
-        [checkBackCount, outcomeDefinedCount, recurringCount, totalInterventions]
+    // KPIs: how complete the department's intervention set-up is. The flag
+    // counts live in the chips that filter the list.
+    const deliverableCount = useMemo(
+        () => interventions.filter((i) => !!i.outcomeDef?.deliverable?.name).length,
+        [interventions]
     );
+    const pctOf = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : "—");
+    const summaryMetrics: DashboardMetric[] = [
+        { key: "outcome", title: "Outcome defined", mobileTitle: "Outcome set", value: pctOf(outcomeDefinedCount, totalInterventions), subtitle: `${outcomeDefinedCount} of ${totalInterventions} interventions`, icon: <FileDoneOutlined />, tone: "success", important: true },
+        { key: "deliverable", title: "Deliverable set", mobileTitle: "Deliverable", value: pctOf(deliverableCount, totalInterventions), subtitle: "What the SME receives", icon: <FileDoneOutlined />, tone: "info", important: true },
+        { key: "checkback", title: "Check-back planned", value: pctOf(checkBackCount, outcomeDefinedCount), subtitle: "Of those with an outcome", icon: <ReloadOutlined />, tone: "warning" },
+        { key: "scheduled", title: "Scheduled", value: pctOf(recurringCount, totalInterventions), subtitle: "Run on a fixed rhythm", icon: <ReloadOutlined />, tone: "accent" },
+    ];
+
+    const flagCounts: Record<string, number> = {
+        all: interventions.length,
+        compulsory: interventions.filter((i) => !!i.compulsory).length,
+        recurring: recurringCount,
+        subInterventions: interventions.filter((i) => !!i.hasSubInterventions).length,
+        noOutcome: totalInterventions - outcomeDefinedCount,
+        checkBack: checkBackCount,
+    };
+    const FLAG_CHIPS: Array<{ key: string; label: string }> = [
+        { key: "all", label: "All" },
+        { key: "noOutcome", label: "No outcome" },
+        { key: "compulsory", label: "Compulsory" },
+        { key: "recurring", label: "Scheduled" },
+        { key: "subInterventions", label: "Sub-steps" },
+        { key: "checkBack", label: "Check-back" },
+    ];
+
+    const sortedInterventions = useMemo(() => {
+        const title = (i: InterventionDoc) => String(i.interventionTitle || "");
+        const dept = (i: InterventionDoc) => managedDeptNameMap[String(i.departmentId || "")] || "";
+        const updated = (i: InterventionDoc) => dayjs((i as any).updatedAt?.toDate?.() || (i as any).createdAt?.toDate?.() || 0).valueOf();
+        const missing = (i: InterventionDoc) => Number(!i.outcomeDef?.intendedOutcome) + Number(!i.outcomeDef?.deliverable?.name);
+        const sorters: Record<SetupSort, (a: InterventionDoc, b: InterventionDoc) => number> = {
+            title: (a, b) => title(a).localeCompare(title(b)),
+            setup: (a, b) => missing(b) - missing(a) || title(a).localeCompare(title(b)),
+            updated: (a, b) => updated(b) - updated(a),
+            department: (a, b) => dept(a).localeCompare(dept(b)) || title(a).localeCompare(title(b)),
+        };
+        return [...filteredInterventions].sort(sorters[sort]);
+    }, [filteredInterventions, sort, managedDeptNameMap]);
+
+    useEffect(() => setPage(1), [searchText, flagFilter, assignmentModeFilter, sort]);
+
+    // Wider screens keep one intervention open; the first in view by default.
+    useEffect(() => {
+        if (isPhone || loading) return;
+        if (!detailId || !sortedInterventions.some((i) => i.id === detailId)) setDetailId(sortedInterventions[0]?.id || null);
+    }, [sortedInterventions, detailId, isPhone, loading]);
+
+    const detailRecord = (interventions.find((i) => i.id === detailId) as any) || null;
+    const PAGE = 10;
+    const pageItems = sortedInterventions.slice((page - 1) * PAGE, page * PAGE);
     return (
-        <div style={{ minHeight: "100vh", padding: 24 }}>
+        <div className="ws-page">
             <Helmet>
                 <title>Interventions Manager | Smart Incubation</title>
                 <meta
@@ -1271,107 +1200,155 @@ const InterventionsManager: React.FC = () => {
                 </div>
             ) : (
                 <>
-                    <div data-guide="intervention-metrics" style={{ marginBottom: 16 }}>
-                        <MetricsGrid metrics={summaryMetrics} />
+                    <div data-guide="intervention-metrics" style={{ marginBottom: 12 }}>
+                        <MetricsGrid gutter={[12, 12]} metrics={summaryMetrics} />
                     </div>
 
-                    <MotionCard
-                        loading={loading}
-                        filterBar={
-                            <Row data-guide="intervention-filters" gutter={[12, 12]} align="middle" justify="space-between">
-                                <Col xs={24} md={8}>
-                                    <Input.Search
-                                        allowClear
-                                        placeholder="Search intervention or department"
-                                        value={searchText}
-                                        onChange={(e) => setSearchText(e.target.value)}
-                                    />
-                                </Col>
-
-                                <Col xs={24} md={5}>
-                                    <Select
-                                        value={flagFilter}
-                                        onChange={setFlagFilter}
-                                        style={{ width: "100%" }}
-                                        options={[
-                                            { value: "all", label: "All flags" },
-                                            { value: "compulsory", label: "Compulsory only" },
-                                            { value: "recurring", label: "Recurring only" },
-                                            {
-                                                value: "subInterventions",
-                                                label: "With sub-interventions",
-                                            },
-                                            { value: "noOutcome", label: "No outcome defined" },
-                                            { value: "checkBack", label: "With check-back" },
-                                        ]}
-                                    />
-                                </Col>
-
-                                <Col xs={24} md={5}>
-                                    <Select
-                                        value={assignmentModeFilter}
-                                        onChange={setAssignmentModeFilter}
-                                        style={{ width: "100%" }}
-                                        options={[
-                                            { value: "all", label: "All frequencies" },
-                                            { value: "as-needed", label: "As needed" },
-                                            { value: "weekly", label: "Weekly" },
-                                            { value: "bi-weekly", label: "Every two weeks" },
-                                            { value: "monthly", label: "Once a month" },
-                                        ]}
-                                    />
-                                </Col>
-
-                                <Col xs={24} md={6}>
-                                    <Space
-                                        wrap
-                                        style={{ width: "100%", justifyContent: "flex-end" }}
-                                    >
-                                        <Button
-                                            data-guide="add-intervention-action"
-                                            shape="round"
-                                            type="primary"
-                                            icon={<PlusCircleOutlined />}
-                                            onClick={() => openModal()}
-                                        >
-                                            Add Intervention
-                                        </Button>
-                                    </Space>
-                                </Col>
-                            </Row>
-                        }
-                    >
-                        <div data-guide="interventions-table">
-                            <Table
-                                columns={columns as any}
-                                dataSource={filteredInterventions}
-                                rowKey="id"
-                                onRow={(record: InterventionDoc) => ({
-                                    onClick: () => setDetailId(record.id),
-                                    style: { cursor: "pointer" },
-                                })}
-                                pagination={{
-                                    pageSize: 8,
-                                    position: ["bottomCenter"],
-                                    showSizeChanger: false,
-                                }}
+                    <DashboardFilterBar>
+                        <div className="ws-toolbar ivx-toolbar" data-guide="intervention-filters">
+                            <Input
+                                className="ws-toolbar-search"
+                                allowClear
+                                prefix={<SearchOutlined />}
+                                placeholder="Search intervention or department"
+                                value={searchText}
+                                onChange={(e) => setSearchText(e.target.value)}
+                                aria-label="Search interventions"
                             />
+                            <Select
+                                className="ivx-frequency"
+                                value={assignmentModeFilter}
+                                onChange={setAssignmentModeFilter}
+                                aria-label="Frequency"
+                                options={[
+                                    { value: "all", label: "All frequencies" },
+                                    { value: "as-needed", label: "As needed" },
+                                    { value: "weekly", label: "Weekly" },
+                                    { value: "bi-weekly", label: "Every two weeks" },
+                                    { value: "monthly", label: "Once a month" },
+                                ]}
+                            />
+                            <Button
+                                data-guide="add-intervention-action"
+                                className="ws-toolbar-button"
+                                type="primary"
+                                icon={<PlusCircleOutlined />}
+                                onClick={() => openModal()}
+                            >
+                                {isPhone ? "Add" : "Add Intervention"}
+                            </Button>
                         </div>
-                    </MotionCard>
+                    </DashboardFilterBar>
 
-                    <InterventionDetailModal
-                        record={(interventions.find((i) => i.id === detailId) as any) || null}
-                        departmentLabel={
-                            managedDeptNameMap[
-                            String(interventions.find((i) => i.id === detailId)?.departmentId || "")
-                            ]
-                        }
-                        onClose={() => setDetailId(null)}
-                        onEdit={(record) => {
-                            setDetailId(null);
-                            openModal(record as unknown as InterventionDoc);
-                        }}
-                    />
+                    <div className="ivx-chips" role="group" aria-label="Filter interventions">
+                        {FLAG_CHIPS.map((chip) => (
+                            <button
+                                key={chip.key}
+                                type="button"
+                                className={`ivx-chip${flagFilter === chip.key ? " is-active" : ""}`}
+                                aria-pressed={flagFilter === chip.key}
+                                onClick={() => setFlagFilter(chip.key)}
+                            >
+                                {chip.label}
+                                <span className="ivx-chip-count">{flagCounts[chip.key]}</span>
+                            </button>
+                        ))}
+                    </div>
+
+                    <div className="ws-layout" data-guide="interventions-table">
+                        {(() => {
+                            const list = (
+                                <>
+                                    <SortSelect value={sort} options={SETUP_SORTS.filter((o) => isParentDept || o.value !== "department")} onChange={setSort} label="Sort interventions" />
+                                    {sortedInterventions.length === 0 ? (
+                                        <Empty className="ws-list-empty" description={interventions.length ? "No interventions match these filters" : "No interventions set up yet"} />
+                                    ) : (
+                                        <>
+                                            <div className="ws-rows" role="listbox" aria-label="Interventions">
+                                                {pageItems.map((item) => {
+                                                    const recurring = readSchedule(item).scheduleMode === "recurring";
+                                                    const deptLabel = isParentDept ? managedDeptNameMap[String(item.departmentId || "")] : "";
+                                                    const freq = displayPreset(item);
+                                                    const meta = [deptLabel, FREQUENCY_TEXT[freq] || (recurring ? "Scheduled" : "As needed")].filter(Boolean).join(" · ");
+                                                    return (
+                                                        <button
+                                                            key={item.id}
+                                                            type="button"
+                                                            role="option"
+                                                            aria-selected={item.id === detailId}
+                                                            className={`ws-row ivx-row${!isPhone && item.id === detailId ? " is-selected" : ""}`}
+                                                            onClick={() => setDetailId(item.id)}
+                                                        >
+                                                            <span className="ws-row-main">
+                                                                <span className="ws-row-name">{item.interventionTitle}</span>
+                                                                <span className="ws-row-meta">{meta}</span>
+                                                            </span>
+                                                            <span className="ivx-row-tags">
+                                                                {item.compulsory && <Tag color="red">Compulsory</Tag>}
+                                                                {!item.outcomeDef?.intendedOutcome && <Tag color="orange">No outcome</Tag>}
+                                                                {item.hasSubInterventions && !isPhone && <Tag color="cyan">Sub-steps</Tag>}
+                                                            </span>
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                            {sortedInterventions.length > PAGE && (
+                                                <div className="ws-pagination">
+                                                    <Pagination size="small" simple={isPhone} current={page} pageSize={PAGE} total={sortedInterventions.length} onChange={setPage} showSizeChanger={false} />
+                                                </div>
+                                            )}
+                                        </>
+                                    )}
+                                </>
+                            );
+                            return isPhone ? <div>{list}</div> : <MotionCard>{list}</MotionCard>;
+                        })()}
+
+                        {!isPhone && (
+                            <div className="ws-detail-sticky">
+                                {detailRecord ? (
+                                    <InterventionDetailPanel
+                                        record={detailRecord}
+                                        departmentLabel={managedDeptNameMap[String(detailRecord.departmentId || "")]}
+                                        onEdit={(record) => openModal(record as unknown as InterventionDoc)}
+                                        onDelete={(record) => handleDelete(record as unknown as InterventionDoc)}
+                                    />
+                                ) : (
+                                    <MotionCard>
+                                        <Empty className="ws-detail-empty" description="Select an intervention to see its set-up" />
+                                    </MotionCard>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    {isPhone && (
+                        <Drawer
+                            className="ws-drawer"
+                            open={!!detailRecord}
+                            onClose={() => setDetailId(null)}
+                            placement="right"
+                            width="100%"
+                            title={null}
+                            closable={false}
+                        >
+                            {detailRecord && (
+                                <InterventionDetailPanel
+                                    record={detailRecord}
+                                    departmentLabel={managedDeptNameMap[String(detailRecord.departmentId || "")]}
+                                    onEdit={(record) => {
+                                        setDetailId(null);
+                                        openModal(record as unknown as InterventionDoc);
+                                    }}
+                                    onDelete={(record) => {
+                                        setDetailId(null);
+                                        handleDelete(record as unknown as InterventionDoc);
+                                    }}
+                                    onBack={() => setDetailId(null)}
+                                />
+                            )}
+                        </Drawer>
+                    )}
 
                     <Modal
                         className="guide-intervention-modal"

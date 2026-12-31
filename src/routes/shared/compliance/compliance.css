@@ -250,3 +250,93 @@
         margin: 12px 12px 0;
     }
 }
+
+/* --- Phones ------------------------------------------------------------------ */
+/* Who-acts-next chips with counts, scrolling sideways under the search. */
+.cmp-chips {
+    display: flex;
+    flex: 1 1 100%;
+    gap: 8px;
+    min-width: 0;
+    padding: 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.cmp-chips::-webkit-scrollbar {
+    display: none;
+}
+
+.cmp-chip {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    font: inherit;
+    font-size: 13px;
+    color: var(--app-text);
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.cmp-chip:focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: 2px;
+}
+
+.cmp-chip.is-active {
+    color: var(--app-accent-strong, var(--app-accent));
+    background: var(--app-accent-wash);
+    border-color: var(--app-accent-border-strong, var(--app-accent));
+}
+
+.cmp-chip-count {
+    min-width: 20px;
+    padding: 0 6px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+    background: color-mix(in srgb, var(--app-text) 8%, transparent);
+    border-radius: 999px;
+}
+
+@media (max-width: 767px) {
+    /* Filters and Actions as an even pair; the document scope fills its row. */
+    .cmp-toolbar .ws-toolbar-button {
+        flex: 1 1 0;
+    }
+
+    .cmp-toolbar .cmp-scope.ant-segmented {
+        flex: 1 1 100%;
+    }
+
+    /* Drawer: Upload / Remind / AI check as one even row. */
+    .ws-phone-detail .ws-detail-head > .ws-detail-actions .ant-btn {
+        width: 100%;
+        padding-inline: 6px;
+    }
+
+    .ws-phone-detail .cmp-summary {
+        margin: 12px 16px 0;
+    }
+
+    /* Document cards: title and status on top, actions as a row underneath. */
+    .ws-phone-detail .cmp-doc {
+        padding: 12px;
+        gap: 10px;
+    }
+
+    .ws-phone-detail .cmp-doc-actions {
+        padding-left: 46px;
+        gap: 4px 8px;
+    }
+
+    .ws-phone-detail .cmp-doc-actions .ant-btn {
+        padding-inline: 8px;
+    }
+}
