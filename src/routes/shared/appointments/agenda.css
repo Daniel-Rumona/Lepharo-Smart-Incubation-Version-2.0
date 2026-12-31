@@ -194,8 +194,27 @@
 
 /* --- Phone detail sheet: one surface from top to bottom ------------------- */
 
-.ap-sheet .ant-drawer-content-wrapper {
+/* Sized to what's in it, up to 92% of the screen; past that the body
+   scrolls, so a long SME list never pushes the top and close off-screen. */
+.ap-sheet .ant-drawer-content-wrapper,
+.ap-sheet .ant-drawer-content {
     max-height: 92vh;
+    max-height: 92dvh;
+}
+.ap-sheet .ant-drawer-content {
+    display: flex;
+    flex-direction: column;
+}
+.ap-sheet .ant-drawer-header {
+    flex: none;
+}
+.ap-sheet .ant-drawer-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
 }
 .ap-sheet .ant-drawer-content,
 .ap-sheet .ant-drawer-body {
@@ -339,9 +358,29 @@ html[data-theme="dark"] .qtx-tone-event { --qtx-tone-fg: #5eead4; --qtx-tone-bg:
     .ap-cal-day { height: 96px; }
 }
 
-/* SME lines in a read-only panel are not buttons. */
-.ws-row.ap-row.is-static { cursor: default; }
-.ws-row.ap-row.is-static:hover { background: transparent; border-color: transparent; }
+/* Read-only panel: the SMEs as a plain list under an attendance summary. */
+.ap-roster-summary {
+    margin: 0 0 6px;
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--app-text-muted);
+}
+.ap-roster { margin: 0; padding: 0; list-style: none; }
+.ap-roster-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--app-border);
+}
+.ap-roster-item:last-child { border-bottom: 0; }
+.ap-roster-main { min-width: 0; }
+.ap-roster-name { font-weight: 600; color: var(--app-text); overflow-wrap: anywhere; }
+.ap-roster-meta { margin-top: 2px; font-size: 12.5px; color: var(--app-text-muted); }
+.ap-roster-item .mv-pill { flex: none; }
 
 /* Calendar mode: the department picker sits in the toolbar (with Review beside it on a phone). */
 .ap-toolbar-dept { display: flex; gap: 8px; flex: 0 1 280px; min-width: 0; }
