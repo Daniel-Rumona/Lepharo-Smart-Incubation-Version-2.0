@@ -15,6 +15,7 @@ import {
     Steps,
     Empty,
     Tag,
+    Grid,
     type FormInstance
 } from 'antd'
 import {
@@ -35,13 +36,35 @@ import {
     CalendarOutlined,
     TeamOutlined,
     ClearOutlined,
-    UsergroupAddOutlined
+    UsergroupAddOutlined,
+    VideoCameraOutlined,
+    EnvironmentOutlined,
+    DesktopOutlined,
+    ToolOutlined,
+    UserOutlined,
+    ApartmentOutlined
 } from '@ant-design/icons'
 import { useFullIdentity } from '@/hooks/src/useFullIdentity'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
 import AppointmentDateTimeFields from '../appointments/AppointmentDateTimeFields'
+import { ChoiceCards } from '@/components/queries/ChoiceCards'
+import { ChoiceCards as FilterCards } from '@/components/workspace/ChoiceCards'
+import './events-modal.css'
 
-const { Option } = Select
+const STEP_TITLES = ['Details', 'Schedule', 'Participants']
+
+const EVENT_TYPE_OPTIONS = [
+    { value: 'event', label: 'Event', detail: 'A general gathering', icon: <CalendarOutlined /> },
+    { value: 'webinar', label: 'Webinar', detail: 'Online, for SMEs only', icon: <DesktopOutlined /> },
+    { value: 'meeting', label: 'Meeting', detail: 'A discussion', icon: <TeamOutlined /> },
+    { value: 'workshop', label: 'Workshop', detail: 'A hands-on session', icon: <ToolOutlined /> }
+]
+
+const FORMAT_OPTIONS = [
+    { value: 'in-person', label: 'In person', detail: 'At a venue', icon: <EnvironmentOutlined /> },
+    { value: 'virtual', label: 'Virtual', detail: 'With a meeting link', icon: <VideoCameraOutlined /> }
+]
+
 const { Text } = Typography
 
 type ParticipantType =
@@ -180,6 +203,11 @@ export const GlobalEventModal = ({
         useState<Participant[]>([])
 
     const [currentStep, setCurrentStep] = useState(0)
+    // Which way the steps move, so each page slides in from the side it comes from.
+    const [stepDirection, setStepDirection] = useState<'forward' | 'back'>('forward')
+    const screens = Grid.useBreakpoint()
+    // Phones show one step at a time: the full step list takes a third of the sheet.
+    const isPhone = !screens.sm
     const [loading, setLoading] = useState(false)
 
     const [currentDepartmentIsMain, setCurrentDepartmentIsMain] =
@@ -205,6 +233,7 @@ export const GlobalEventModal = ({
         setTypeFilter('')
         setSearchText('')
         setCurrentStep(0)
+        setStepDirection('forward')
         setCurrentDepartmentIsMain(false)
 
         form.resetFields()
@@ -639,6 +668,7 @@ export const GlobalEventModal = ({
                 stepFields[currentStep]
             )
 
+            setStepDirection('forward')
             setCurrentStep(step => step + 1)
         } catch {
             // Ant Design displays field validation.
@@ -646,6 +676,7 @@ export const GlobalEventModal = ({
     }
 
     const prev = () => {
+        setStepDirection('back')
         setCurrentStep(step =>
             Math.max(0, step - 1)
         )
@@ -825,28 +856,33 @@ export const GlobalEventModal = ({
             destroyOnClose
             maskClosable={false}
         >
-            <Steps
-                current={currentStep}
-                size='small'
-                responsive
-                style={{
-                    marginBottom: 16
-                }}
-                items={[
-                    {
-                        title: 'Details'
-                    },
-                    {
-                        title: 'Schedule'
-                    },
-                    {
-                        title: 'Participants'
-                    }
-                ]}
-            />
+            {isPhone ? (
+                <div className='ev-stepper'>
+                    <div className='ev-stepper-bar' aria-hidden='true'>
+                        {STEP_TITLES.map((title, index) => (
+                            <span key={title} className={index <= currentStep ? 'is-reached' : undefined} />
+                        ))}
+                    </div>
+                    <div key={currentStep} className={`ev-stepper-title is-${stepDirection}`} aria-live='polite'>
+                        <span className='ev-stepper-count'>Step {currentStep + 1} of {STEP_TITLES.length}</span>
+                        <strong>{STEP_TITLES[currentStep]}</strong>
+                    </div>
+                </div>
+            ) : (
+                <Steps
+                    current={currentStep}
+                    size='small'
+                    responsive
+                    style={{
+                        marginBottom: 16
+                    }}
+                    items={STEP_TITLES.map(title => ({ title }))}
+                />
+            )}
 
             <Form
                 layout='vertical'
+                className='ev-form'
                 form={form}
                 preserve
                 onKeyDown={event => {
@@ -864,6 +900,7 @@ export const GlobalEventModal = ({
             >
                 {/* STEP 0: DETAILS */}
                 <div
+                    className={currentStep === 0 ? `ev-step is-${stepDirection}` : 'ev-step'}
                     style={{
                         display:
                             currentStep === 0
@@ -891,10 +928,7 @@ export const GlobalEventModal = ({
                             </Form.Item>
                         </Col>
 
-                        <Col
-                            xs={24}
-                            sm={12}
-                        >
+                        <Col span={24}>
                             <Form.Item
                                 name='eventType'
                                 label='Event Type'
@@ -906,32 +940,16 @@ export const GlobalEventModal = ({
                                     }
                                 ]}
                             >
-                                <Select
-                                    placeholder='Select type'
-                                >
-                                    <Option value='event'>
-                                        Event
-                                    </Option>
-
-                                    <Option value='webinar'>
-                                        Webinar
-                                    </Option>
-
-                                    <Option value='meeting'>
-                                        Meeting
-                                    </Option>
-
-                                    <Option value='workshop'>
-                                        Workshop
-                                    </Option>
-                                </Select>
+                                <ChoiceCards
+                                    compact
+                                    columns={4}
+                                    label='Event type'
+                                    options={EVENT_TYPE_OPTIONS}
+                                />
                             </Form.Item>
                         </Col>
 
-                        <Col
-                            xs={24}
-                            sm={12}
-                        >
+                        <Col span={24}>
                             <Form.Item
                                 name='format'
                                 label='Format'
@@ -944,8 +962,11 @@ export const GlobalEventModal = ({
                                     }
                                 ]}
                             >
-                                <Select
-                                    placeholder='In-person or Virtual'
+                                <ChoiceCards
+                                    compact
+                                    columns={2}
+                                    label='Format'
+                                    options={FORMAT_OPTIONS}
                                     onChange={(
                                         value: string
                                     ) => {
@@ -976,15 +997,7 @@ export const GlobalEventModal = ({
                                             )
                                         }
                                     }}
-                                >
-                                    <Option value='in-person'>
-                                        In-Person
-                                    </Option>
-
-                                    <Option value='virtual'>
-                                        Virtual
-                                    </Option>
-                                </Select>
+                                />
                             </Form.Item>
                         </Col>
 
@@ -1059,6 +1072,7 @@ export const GlobalEventModal = ({
 
                 {/* STEP 1: SCHEDULE */}
                 <div
+                    className={currentStep === 1 ? `ev-step is-${stepDirection}` : 'ev-step'}
                     style={{
                         display:
                             currentStep === 1
@@ -1073,6 +1087,7 @@ export const GlobalEventModal = ({
 
                 {/* STEP 2: PARTICIPANTS */}
                 <div
+                    className={currentStep === 2 ? `ev-step is-${stepDirection}` : 'ev-step'}
                     style={{
                         display:
                             currentStep === 2
@@ -1087,61 +1102,22 @@ export const GlobalEventModal = ({
                             </Text>
                         </Col>
 
-                        <Col
-                            xs={24}
-                            sm={10}
-                        >
-                            <Select
-                                placeholder='Select participant type'
-                                onChange={(
-                                    value:
-                                        | ParticipantFilter
-                                        | undefined
-                                ) =>
-                                    setTypeFilter(
-                                        value || ''
-                                    )
-                                }
-                                allowClear={
-                                    !isWebinar
-                                }
-                                disabled={
-                                    isWebinar
-                                }
-                                style={{
-                                    width: '100%'
-                                }}
-                                value={
-                                    isWebinar
-                                        ? 'incubatee'
-                                        : typeFilter ||
-                                        undefined
-                                }
-                            >
-                                <Option value='incubatee'>
-                                    Incubatees
-                                </Option>
-
-                                {!isWebinar && (
-                                    <Option value='coordinator'>
-                                        Coordinators
-                                    </Option>
-                                )}
-
-                                {!isWebinar &&
-                                    currentDepartmentIsMain && (
-                                        <Option value='hod'>
-                                            Heads of
-                                            Departments
-                                        </Option>
-                                    )}
-                            </Select>
+                        <Col span={24}>
+                            {/* Who to list: tap again to show everyone. A webinar is for SMEs only. */}
+                            <FilterCards<ParticipantFilter>
+                                label='Participant type'
+                                allowClear={!isWebinar}
+                                value={isWebinar ? 'incubatee' : typeFilter || null}
+                                onChange={value => setTypeFilter(isWebinar ? 'incubatee' : value || '')}
+                                options={[
+                                    { value: 'incubatee', label: 'Incubatees', icon: <UserOutlined /> },
+                                    ...(!isWebinar ? [{ value: 'coordinator' as const, label: 'Coordinators', icon: <TeamOutlined /> }] : []),
+                                    ...(!isWebinar && currentDepartmentIsMain ? [{ value: 'hod' as const, label: 'Heads of Departments', icon: <ApartmentOutlined /> }] : [])
+                                ]}
+                            />
                         </Col>
 
-                        <Col
-                            xs={24}
-                            sm={14}
-                        >
+                        <Col span={24}>
                             <Select
                                 showSearch
                                 placeholder='Search & add participant...'
@@ -1454,7 +1430,7 @@ export const GlobalEventModal = ({
                     {currentStep >
                         0 && (
                             <Col
-                                xs={24}
+                                xs={12}
                                 sm={12}
                             >
                                 <Button
@@ -1467,13 +1443,13 @@ export const GlobalEventModal = ({
                                         prev
                                     }
                                 >
-                                    Previous
+                                    Back
                                 </Button>
                             </Col>
                         )}
 
                     <Col
-                        xs={24}
+                        xs={currentStep > 0 ? 12 : 24}
                         sm={
                             currentStep >
                                 0
