@@ -35,6 +35,10 @@ import type { ColumnsType } from 'antd/es/table'
 import {
     BankOutlined,
     BellOutlined,
+    ClockCircleOutlined,
+    FieldTimeOutlined,
+    PercentageOutlined,
+    RiseOutlined,
     CalendarOutlined,
     CheckCircleOutlined,
     ArrowLeftOutlined,
@@ -81,7 +85,7 @@ import StoryReaderModal from './StoryReaderModal'
 import ChallengeSummaryModal from './ChallengeSummaryModal'
 import './story-reader.css'
 import { MotionCard } from '@/components/dashboards/metrics/Header'
-import { MetricTile } from '@/components/dashboards/metrics/MetricTile'
+import { MetricsGrid, type DashboardMetric } from '@/components/dashboards/metrics/MetricsGrid'
 import { useIsMobile } from '@/hooks/useIsMobile'
 const { Paragraph } = Typography
 const { TextArea } = Input
@@ -1283,16 +1287,10 @@ const SuccessChallengesPage: React.FC = () => {
      */
     const renderMobileChallenges = () => {
         if (loading) return <Space direction='vertical' size={12} style={{ width: '100%' }}>{[0, 1, 2].map(i => <Skeleton key={i} active paragraph={{ rows: 2 }} />)}</Space>
-        const chips: Array<{ key: ChallengeStatus | 'all'; label: string; count: number; dot?: string }> = [
-            { key: 'all', label: 'All', count: totalChallenges },
-            ...(['Open', 'In Progress', 'Resolved', 'Closed'] as ChallengeStatus[])
-                .map(status => ({ key: status, label: status, count: statusCount(status), dot: statusColor(status) }))
-                .filter(chip => chip.count > 0 || chip.key === statusFilter)
-        ]
         const visible = filteredChallenges.slice(0, mobileChallengeCount)
         return (
             <div className='challenge-mobile' style={{ fontFamily: token.fontFamily }}>
-                {totalChallenges > 0 && renderFilterChips('Filter by status', chips, statusFilter, key => { setStatusFilter(key); setMobileChallengeCount(10) })}
+                {totalChallenges > 0 && renderFilterChips('Filter by status', challengeChips, statusFilter, key => { setStatusFilter(key); setMobileChallengeCount(10) })}
                 {visible.length === 0 ? (
                     <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={totalChallenges ? 'No challenges match these filters' : 'No challenges recorded yet'} />
                 ) : (
@@ -1438,14 +1436,6 @@ const SuccessChallengesPage: React.FC = () => {
 
 
 
-    const challengeStatusData = [
-        { name: 'Open', y: challenges.filter(item => clean(item.status || 'Open') === 'Open').length, color: '#fa8c16' },
-        { name: 'In Progress', y: challenges.filter(item => clean(item.status) === 'In Progress').length, color: '#1677ff' },
-        { name: 'Resolved', y: challenges.filter(item => clean(item.status) === 'Resolved').length, color: '#52c41a' },
-        { name: 'Closed', y: challenges.filter(item => clean(item.status) === 'Closed').length, color: '#8c8c8c' }
-    ].filter(item => item.y > 0)
-
-    const largestStatusCount = Math.max(1, ...challengeStatusData.map(item => item.y))
 
     const storyCover = (record: SuccessStory) =>
         record.coverImageUrl || record.attachments?.find(file => file.type?.startsWith('image/'))?.url || ''
@@ -1515,6 +1505,45 @@ const SuccessChallengesPage: React.FC = () => {
         )
     }
 
+    // KPIs, not counts: the per-status and per-type counts live in the chips.
+    const resolvedAtOf = (record: Challenge) => {
+        const mitigated = [...(record.checkIns || [])].reverse().find(entry => entry.outcome === 'mitigated')
+        if (mitigated) return { at: dateLikeToDayjs(mitigated.answeredAt), due: dateLikeToDayjs(mitigated.previousDueDate) || dateLikeToDayjs(record.dueDate) }
+        if (isClosedStatus(record.status)) return { at: dateLikeToDayjs((record as any).updatedAt), due: dateLikeToDayjs(record.dueDate) }
+        return null
+    }
+    const resolvedChallenges = challenges
+        .map(record => ({ record, resolved: resolvedAtOf(record), created: dateLikeToDayjs(record.createdAt) }))
+        .filter(item => item.resolved?.at)
+    const turnaroundDays = resolvedChallenges
+        .filter(item => item.created)
+        .map(item => Math.max(0, item.resolved!.at!.diff(item.created!, 'hour') / 24))
+    const avgTurnaround = turnaroundDays.length ? turnaroundDays.reduce((sum, days) => sum + days, 0) / turnaroundDays.length : null
+    const withDue = resolvedChallenges.filter(item => item.resolved!.due)
+    const onTime = withDue.filter(item => !item.resolved!.at!.isAfter(item.resolved!.due!.endOf('day'))).length
+    const closedCount = challenges.filter(item => isClosedStatus(item.status)).length
+    const pct = (part: number, whole: number) => whole ? `${Math.round((part / whole) * 100)}%` : '—'
+    const challengeKpis: DashboardMetric[] = [
+        { key: 'turnaround', icon: <FieldTimeOutlined />, tone: 'info', title: 'Average turnaround', mobileTitle: 'Turnaround', value: avgTurnaround == null ? '—' : `${avgTurnaround < 10 ? avgTurnaround.toFixed(1) : Math.round(avgTurnaround)} days`, subtitle: 'Logged to resolved', important: true, loading },
+        { key: 'rate', icon: <PercentageOutlined />, tone: 'success', title: 'Resolution rate', mobileTitle: 'Resolved', value: pct(closedCount, challenges.length), subtitle: `${closedCount} of ${challenges.length} challenges`, important: true, loading },
+        { key: 'ontime', icon: <CheckCircleOutlined />, tone: 'accent', title: 'Resolved on time', value: pct(onTime, withDue.length), subtitle: 'By the due date at resolution', loading },
+        { key: 'overdue', icon: <ClockCircleOutlined />, tone: 'danger', title: 'Overdue now', value: challenges.filter(isOverdue).length, subtitle: 'Open past their due date', loading }
+    ]
+    const featuredSmes = new Set(stories.filter(item => (item.storyKind || 'SMME') === 'SMME').map(item => clean(item.smeName).toLowerCase()).filter(Boolean)).size
+    const peopleReached = stories.filter(item => item.storyKind === 'Event').reduce((sum, item) => sum + (Number(item.attendeeCount) || 0), 0)
+    const recentStories = stories.filter(item => { const at = dateLikeToDayjs(item.createdAt); return !!at && at.isAfter(dayjs().subtract(90, 'day')) }).length
+    const storyKpis: DashboardMetric[] = [
+        { key: 'smes', icon: <BankOutlined />, tone: 'info', title: 'SMEs featured', mobileTitle: 'SMEs featured', value: featuredSmes, subtitle: 'With at least one story', important: true, loading },
+        { key: 'reach', icon: <TeamOutlined />, tone: 'accent', title: 'People reached', mobileTitle: 'Reached', value: peopleReached.toLocaleString('en-ZA'), subtitle: 'Attendees across event stories', important: true, loading },
+        { key: 'recent', icon: <RiseOutlined />, tone: 'success', title: 'Last 90 days', value: recentStories, subtitle: 'Stories captured', loading }
+    ]
+    const challengeChips: Array<{ key: ChallengeStatus | 'all'; label: string; count: number; dot?: string }> = [
+        { key: 'all', label: 'All', count: totalChallenges },
+        ...(['Open', 'In Progress', 'Resolved', 'Closed'] as ChallengeStatus[])
+            .map(status => ({ key: status, label: status, count: statusCount(status), dot: statusColor(status) }))
+            .filter(chip => chip.count > 0 || chip.key === statusFilter)
+    ]
+
     return (
         <div className='success-challenges-page' style={{ padding: isMobile ? '16px 12px' : 24, minHeight: '100vh' }}>
             <Helmet>
@@ -1522,21 +1551,9 @@ const SuccessChallengesPage: React.FC = () => {
             </Helmet>
 
             <Space direction='vertical' size={16} style={{ width: '100%' }}>
-                {/* Desktop: two headline tiles per segment. Phones use filter
-                    chips on both segments instead (renderFilterChips). */}
-                {!isMobile && <Row gutter={[12, 12]} style={{ marginBottom: 0 }}>
-                    {(segment === 'stories' ? [
-                        { icon: <BankOutlined />, tone: 'info' as const, title: 'SMME Stories', mobileTitle: 'SMME', value: stories.filter(item => (item.storyKind || 'SMME') === 'SMME').length, active: storyKindFilter === 'SMME', onClick: () => setStoryKindFilter(storyKindFilter === 'SMME' ? 'all' : 'SMME') },
-                        { icon: <CalendarOutlined />, tone: 'accent' as const, title: 'Event Stories', mobileTitle: 'Events', value: stories.filter(item => item.storyKind === 'Event').length, active: storyKindFilter === 'Event', onClick: () => setStoryKindFilter(storyKindFilter === 'Event' ? 'all' : 'Event') }
-                    ] : [
-                        { icon: <ExclamationCircleOutlined />, tone: 'warning' as const, title: 'Open Challenges', mobileTitle: 'Open', value: statusCount('Open'), active: statusFilter === 'Open', onClick: () => setStatusFilter(statusFilter === 'Open' ? 'all' : 'Open') },
-                        { icon: <CheckCircleOutlined />, tone: 'success' as const, title: 'Resolved Challenges', mobileTitle: 'Resolved', value: statusCount('Resolved'), active: statusFilter === 'Resolved', onClick: () => setStatusFilter(statusFilter === 'Resolved' ? 'all' : 'Resolved') }
-                    ]).map(metric => (
-                        <Col xs={12} key={metric.title}>
-                            <MetricTile loading={loading} compact={isMobile} icon={metric.icon} tone={metric.tone} title={metric.title} mobileTitle={metric.mobileTitle} value={metric.value} onClick={metric.onClick} wrapperStyle={metric.active ? { border: '1px solid var(--app-accent, #1677ff)', boxShadow: '0 4px 14px rgba(22,119,255,0.15)' } : undefined} />
-                        </Col>
-                    ))}
-                </Row>}
+                {/* KPIs for the segment; phones show the first two (MetricsGrid).
+                    Status and type counts are the chips that filter the list. */}
+                <MetricsGrid gutter={[12, 12]} metrics={segment === 'stories' ? storyKpis : challengeKpis} />
 
                 <Segmented<PageSegment>
                     block
@@ -1564,7 +1581,7 @@ const SuccessChallengesPage: React.FC = () => {
                 )}
 
                 <div>
-                    {segment === 'stories' && isMobile && !loading && stories.length > 0 && renderFilterChips<'all' | 'SMME' | 'Event'>('Filter by story type', [
+                    {segment === 'stories' && !loading && stories.length > 0 && renderFilterChips<'all' | 'SMME' | 'Event'>('Filter by story type', [
                         { key: 'all', label: 'All', count: stories.length },
                         { key: 'SMME', label: 'SMME', count: stories.filter(item => (item.storyKind || 'SMME') === 'SMME').length },
                         { key: 'Event', label: 'Events', count: stories.filter(item => item.storyKind === 'Event').length }
@@ -1589,23 +1606,11 @@ const SuccessChallengesPage: React.FC = () => {
                             </Empty>
                         )
                     ) : isMobile ? renderMobileChallenges() : (
+                        <>
+                        {!loading && totalChallenges > 0 && renderFilterChips('Filter by status', challengeChips, statusFilter, setStatusFilter)}
                         <Row gutter={[16, 16]}>
-                            {(loading || totalChallenges > 0) && (
-                                <Col xs={24} lg={7} xl={5}>
-                                    <MotionCard loading={loading} skeletonRows={4}>
-                                        <Space direction='vertical' size={20} style={{ width: '100%' }}>
-                                            <Typography.Text type='secondary'>{totalChallenges} challenges in total</Typography.Text>
-                                            {challengeStatusData.map(item => <div key={item.name} aria-label={`${item.name}: ${item.y} challenges`}>
-                                                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}><Typography.Text>{item.name}</Typography.Text><Typography.Text strong>{item.y}</Typography.Text></div>
-                                                <div aria-hidden='true' style={{ height: 10, borderRadius: 5, background: token.colorFillSecondary, overflow: 'hidden' }}>
-                                                    <div style={{ height: '100%', width: `${item.y / largestStatusCount * 100}%`, borderRadius: 5, background: item.color }} />
-                                                </div>
-                                            </div>)}
-                                        </Space>
-                                    </MotionCard>
-                                </Col>
-                            )}
-                            <Col xs={24} lg={loading || totalChallenges > 0 ? 17 : 24} xl={loading || totalChallenges > 0 ? 19 : 24}>
+                            {/* Status counts are the chips above; the table gets the width. */}
+                            <Col xs={24}>
                                 <MotionCard
                                     loading={loading}
                                     skeleton='table'
@@ -1655,6 +1660,7 @@ const SuccessChallengesPage: React.FC = () => {
                                 </MotionCard>
                             </Col>
                         </Row>
+                        </>
                     )}
                 </div>
             </Space>
