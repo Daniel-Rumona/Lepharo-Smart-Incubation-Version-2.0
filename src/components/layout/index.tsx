@@ -99,6 +99,7 @@ import {
 import { useFullIdentity } from "@/hooks/useFullIdentity";
 import { preloadHomePageChunk } from "@/lib/routePreload";
 import { DepartmentRoleKey, useDepartmentRoles } from "@/services/departmentRoles";
+import { usesOversightCalendar } from "@/routes/shared/calendar/oversightCalendar";
 import { safeLocal } from "@/utils/safeStorage";
 import { RouteFallback } from "@/components/layout/RouteFallback";
 import { DashboardLoader } from "./DashboardLoader";
@@ -232,6 +233,8 @@ const OPERATIONS_PRIMARY_KEYS:Partial<Record<DepartmentRoleKey, string[]>> = {
     stakeholder: ["dashboard", "sme-incubatees", "engagement", "reports", "timesheet"],
     training: ["dashboard", "sme-incubatees", "course-builder", "appointments", "reports"],
     marketLinkages: ["dashboard", "sme-incubatees", "market-linkage", "assignments", "appointments"],
+    // ROM runs its appointments from the oversight Calendar.
+    rom: ["dashboard", "sme-incubatees", "assignments", "calendar", "reports"],
 };
 
 const DEFAULT_OPERATIONS_PRIMARY_KEYS = ["dashboard", "sme-incubatees", "assignments", "appointments", "reports"];
@@ -2886,11 +2889,26 @@ export const CustomLayout: React.FC = () => {
             const departmentAccess =
                 (departmentRole && OPERATIONS_ACCESS[departmentRole]) ||
                 { topLevel: SHARED_OPERATIONS_TOP };
+            // One calendar entry each: ROM and M&E oversee every department
+            // from the Calendar (ROM schedules there too), so they get it
+            // instead of Appointments; every other department works from
+            // Appointments alone.
+            const oversight = usesOversightCalendar(role, departmentRole);
             // Every department runs its own surveys, so the portal is on
             // every operations menu (SurveysAccess.tsx guards the route).
             return {
                 ...departmentAccess,
-                topLevel: uniq(["proposals", "kpis", "surveys-portal", ...departmentAccess.topLevel]),
+                topLevel: uniq([
+                    "proposals",
+                    "kpis",
+                    "surveys-portal",
+                    ...departmentAccess.topLevel,
+                    ...(oversight ? ["operations-calendar"] : []),
+                ]),
+                children: {
+                    ...(departmentAccess.children || {}),
+                    "operations-calendar": oversight ? ["calendar"] : ["appointments"],
+                },
             };
         }
 
@@ -2928,6 +2946,11 @@ export const CustomLayout: React.FC = () => {
                                     allowedChildKeys.has(child.key)
                                 )
                                 : item.children;
+
+                        // The calendar group narrowed to one page is that page.
+                        if (item.key === "operations-calendar" && filteredChildren.length === 1) {
+                            return filteredChildren[0];
+                        }
 
                         return {
                             ...item,
