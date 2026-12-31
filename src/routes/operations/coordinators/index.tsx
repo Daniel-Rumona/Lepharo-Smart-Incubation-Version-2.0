@@ -32,7 +32,10 @@ import {
     SearchOutlined,
     StarOutlined,
     TeamOutlined,
-    UserSwitchOutlined
+    UserSwitchOutlined,
+    SortAscendingOutlined,
+    RiseOutlined,
+    ClockCircleOutlined
 } from '@ant-design/icons'
 import { Helmet } from 'react-helmet'
 import { useNavigate } from 'react-router-dom'
@@ -41,7 +44,7 @@ import { useFullIdentity } from '@/hooks/useFullIdentity'
 import { isQuantilytixDomain } from '@/utils/quantilytixAccess'
 import { MotionCard } from '@/components/dashboards/metrics/Header'
 import { MetricTile } from '@/components/dashboards/metrics/MetricTile'
-import { EntityAvatar } from '@/components/workspace'
+import { EntityAvatar, SortSelect, type SortOption } from '@/components/workspace'
 import './coordinators.css'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
 import {
@@ -119,6 +122,16 @@ interface CoordinatorFormValues {
     assignedPrograms?: string[]
     coordinatorScope?: CoordinatorScope
 }
+
+type CoordinatorSort = 'name' | 'assigned' | 'rating' | 'newest'
+const COORDINATOR_SORT_OPTIONS: SortOption<CoordinatorSort>[] = [
+    { value: 'name', label: 'Name A–Z', icon: <SortAscendingOutlined /> },
+    { value: 'assigned', label: 'Most assigned', icon: <RiseOutlined /> },
+    { value: 'rating', label: 'Highest rating', icon: <StarOutlined /> },
+    { value: 'newest', label: 'Newest added', icon: <ClockCircleOutlined /> }
+]
+/** Firestore timestamps, dates or ISO strings as milliseconds (0 when missing). */
+const millisOf = (v: any): number => v?.toMillis?.() ?? (typeof v?.seconds === 'number' ? v.seconds * 1000 : v ? Date.parse(v) || 0 : 0)
 
 const CREATE_USER_URL =
     `${functionsBaseUrl}/createPlatformUser`
@@ -813,10 +826,11 @@ export const CoordinatorsPage: React.FC = () => {
         fetchCoordinators
     ])
 
+    const [coordinatorSort, setCoordinatorSort] = useState<CoordinatorSort>('name')
     const filteredCoordinators = useMemo(() => {
         const term = normalizeString(searchText)
 
-        return visibleCoordinators.filter(coordinator => {
+        const matched = visibleCoordinators.filter(coordinator => {
             const matchesSearch =
                 !term ||
                 normalizeString(coordinator.name).includes(term) ||
@@ -836,7 +850,16 @@ export const CoordinatorsPage: React.FC = () => {
 
             return matchesSearch && matchesEngagement && matchesStatus
         })
-    }, [visibleCoordinators, searchText, engagementFilter, statusFilter])
+        // One sort for the phone cards and the desktop table.
+        const byName = (a: Coordinator, b: Coordinator) => String(a.name || '').localeCompare(String(b.name || ''))
+        const sorters: Record<CoordinatorSort, (a: Coordinator, b: Coordinator) => number> = {
+            name: byName,
+            assigned: (a, b) => (b.assignmentsCount || 0) - (a.assignmentsCount || 0) || byName(a, b),
+            rating: (a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0) || byName(a, b),
+            newest: (a, b) => millisOf(b.createdAt) - millisOf(a.createdAt) || byName(a, b)
+        }
+        return [...matched].sort(sorters[coordinatorSort])
+    }, [visibleCoordinators, searchText, engagementFilter, statusFilter, coordinatorSort])
 
     const totals = useMemo(() => {
         const total = visibleCoordinators.length
@@ -1657,6 +1680,9 @@ export const CoordinatorsPage: React.FC = () => {
             {isMobile ? (
                 <>
                     {mobileToolbar}
+                    {!loading && filteredCoordinators.length > 0 && (
+                        <SortSelect value={coordinatorSort} options={COORDINATOR_SORT_OPTIONS} onChange={value => { setCoordinatorSort(value); setMobileCount(10) }} label='Sort coordinators' />
+                    )}
                     {renderMobileList()}
                 </>
             ) : (
@@ -1673,7 +1699,9 @@ export const CoordinatorsPage: React.FC = () => {
             >
                 <Space direction='vertical' size={16} style={{ width: '100%' }}>
                     <div data-guide='coordinators-table'>
+                        <SortSelect value={coordinatorSort} options={COORDINATOR_SORT_OPTIONS} onChange={setCoordinatorSort} label='Sort coordinators' />
                         <Table<Coordinator>
+                            key={coordinatorSort}
                             size='small'
                             tableLayout='fixed'
                             rowKey={record => record.authUid || record.uid || record.id}

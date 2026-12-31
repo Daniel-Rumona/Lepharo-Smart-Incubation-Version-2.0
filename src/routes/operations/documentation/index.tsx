@@ -44,8 +44,28 @@ import {
     FilterOutlined,
     CheckCircleOutlined,
     CloseCircleOutlined,
-    ClockCircleOutlined
+    ClockCircleOutlined,
+    SortAscendingOutlined,
+    OrderedListOutlined
 } from '@ant-design/icons'
+import { SortSelect, type SortOption } from '@/components/workspace'
+
+type DocSort = 'newest' | 'oldest' | 'title' | 'department' | 'status'
+const DOC_SORT_OPTIONS: SortOption<DocSort>[] = [
+    { value: 'newest', label: 'Newest first', icon: <ClockCircleOutlined /> },
+    { value: 'oldest', label: 'Oldest first', icon: <CalendarOutlined /> },
+    { value: 'title', label: 'Title A–Z', icon: <SortAscendingOutlined /> },
+    { value: 'department', label: 'Department A–Z', icon: <TeamOutlined /> },
+    { value: 'status', label: 'Status', icon: <CheckCircleOutlined /> }
+]
+type DeptCardSort = 'default' | 'name' | 'latest'
+const DEPT_CARD_SORT_OPTIONS: SortOption<DeptCardSort>[] = [
+    { value: 'default', label: 'Most missing first', icon: <OrderedListOutlined /> },
+    { value: 'name', label: 'Department A–Z', icon: <SortAscendingOutlined /> },
+    { value: 'latest', label: 'Latest upload', icon: <ClockCircleOutlined /> }
+]
+/** Firestore timestamps, dates or ISO strings as milliseconds (0 when missing). */
+const docMillis = (v: any): number => v?.toMillis?.() ?? (typeof v?.seconds === 'number' ? v.seconds * 1000 : v ? Date.parse(v) || 0 : 0)
 import dayjs, { Dayjs } from 'dayjs'
 import { Helmet } from 'react-helmet'
 
@@ -1251,6 +1271,8 @@ const DocumentationHub: React.FC = () => {
      * FILTERED DOCUMENTS
      * ---------------------------------------------------------
      */
+    const [docSort, setDocSort] = useState<DocSort>('newest')
+    const [cardSort, setCardSort] = useState<DeptCardSort>('default')
     const filteredDocs =
         useMemo(() => {
             return docPlans.filter(
@@ -1353,6 +1375,17 @@ const DocumentationHub: React.FC = () => {
 
                     return true
                 }
+            ).sort(
+                // One sort for the phone cards and the desktop table.
+                docSort === 'oldest'
+                    ? (a, b) => docMillis(a.createdAt) - docMillis(b.createdAt)
+                    : docSort === 'title'
+                        ? (a, b) => String(a.title || '').localeCompare(String(b.title || ''))
+                        : docSort === 'department'
+                            ? (a, b) => String(a.departmentName || '').localeCompare(String(b.departmentName || '')) || docMillis(b.createdAt) - docMillis(a.createdAt)
+                            : docSort === 'status'
+                                ? (a, b) => String(a.status || 'pending').localeCompare(String(b.status || 'pending')) || docMillis(b.createdAt) - docMillis(a.createdAt)
+                                : (a, b) => docMillis(b.createdAt) - docMillis(a.createdAt)
             )
         }, [
             docPlans,
@@ -1360,7 +1393,8 @@ const DocumentationHub: React.FC = () => {
             statusFilter,
             deptFilter,
             dateRange,
-            isInternalOps
+            isInternalOps,
+            docSort
         ])
 
     /*
@@ -2452,7 +2486,7 @@ const DocumentationHub: React.FC = () => {
 
     useEffect(() => {
         setCardPage(1)
-    }, [activeSegment, searchText, statusFilter, deptFilter, dateRange, activeProgramId])
+    }, [activeSegment, searchText, statusFilter, deptFilter, dateRange, activeProgramId, docSort, cardSort])
 
     // Weekly report windows. No range = the current week (still in progress).
     // With a range: consecutive 7-day blocks from its start, counting only
@@ -2578,11 +2612,15 @@ const DocumentationHub: React.FC = () => {
                 return true
             })
             .sort((a, b) =>
-                isWeeklySegment
-                    ? b.missingWeeks - a.missingWeeks || a.name.localeCompare(b.name)
-                    : Number(Boolean(a.latest)) - Number(Boolean(b.latest)) || a.name.localeCompare(b.name)
+                cardSort === 'name'
+                    ? a.name.localeCompare(b.name)
+                    : cardSort === 'latest'
+                        ? docMillis(b.latest?.createdAt) - docMillis(a.latest?.createdAt) || a.name.localeCompare(b.name)
+                        : isWeeklySegment
+                            ? b.missingWeeks - a.missingWeeks || a.name.localeCompare(b.name)
+                            : Number(Boolean(a.latest)) - Number(Boolean(b.latest)) || a.name.localeCompare(b.name)
             )
-    }, [showCards, isWeeklySegment, isProjectAdmin, myDeptId, docsByDept, expectedDeptIds, expectedDeptMap, searchText, deptFilter, statusFilter, dateRange, weekWindows])
+    }, [showCards, isWeeklySegment, isProjectAdmin, myDeptId, docsByDept, expectedDeptIds, expectedDeptMap, searchText, deptFilter, statusFilter, dateRange, weekWindows, cardSort])
 
     const pagedCards = useMemo(
         () => planCards.slice((cardPage - 1) * cardPageSize, cardPage * cardPageSize),
@@ -3107,6 +3145,7 @@ const DocumentationHub: React.FC = () => {
                             </MotionCard>
                         ) : (
                             <>
+                                <SortSelect value={cardSort} options={DEPT_CARD_SORT_OPTIONS} onChange={setCardSort} label='Sort departments' />
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                                     {[...(selfCard ? [selfCard] : []), ...pagedCards].map(card => {
                                         const reminded = remindedKeys.has(`${activeSegment}:${card.id}`)
@@ -3314,6 +3353,7 @@ const DocumentationHub: React.FC = () => {
                             </MotionCard>
                         ) : (
                             <>
+                                <SortSelect value={docSort} options={DOC_SORT_OPTIONS} onChange={setDocSort} label='Sort documents' />
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                                     {pagedInternal.map(record => {
                                         return (
@@ -3357,7 +3397,9 @@ const DocumentationHub: React.FC = () => {
                         )
                     ) : (
                         <MotionCard>
+                            <SortSelect value={docSort} options={DOC_SORT_OPTIONS} onChange={setDocSort} label='Sort documents' />
                             <Table
+                                key={docSort}
                                 rowKey='id'
                                 dataSource={filteredDocs}
                                 columns={docCols as any}

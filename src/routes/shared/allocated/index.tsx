@@ -34,7 +34,7 @@ import {
     Popover
 } from 'antd'
 import { DashboardFilterBar } from '@/components/dashboards/metrics/Header'
-import { FilterPanel } from '@/components/workspace'
+import { FilterPanel, SortSelect, type SortOption } from '@/components/workspace'
 import { QueryInbox } from '@/components/queries/QueryInbox'
 import { isCatchingUp } from '@/services/deliveryDisputeService'
 import { StatusPill } from '@/routes/operations/movs/movParts'
@@ -70,7 +70,10 @@ import {
     PlusOutlined,
     HistoryOutlined,
     ArrowRightOutlined,
-    ArrowLeftOutlined
+    ArrowLeftOutlined,
+    SortAscendingOutlined,
+    RiseOutlined,
+    OrderedListOutlined
 } from '@ant-design/icons'
 import {
     collection,
@@ -318,6 +321,15 @@ const clampPercent = (value: any) => {
     if (!Number.isFinite(num)) return 0
     return Math.max(0, Math.min(100, Math.round(num)))
 }
+
+type AllocatedSort = 'default' | 'due' | 'progress' | 'title' | 'sme'
+const ALLOCATED_SORT_OPTIONS: SortOption<AllocatedSort>[] = [
+    { value: 'default', label: 'Recommended', icon: <OrderedListOutlined /> },
+    { value: 'due', label: 'Due soonest', icon: <CalendarOutlined /> },
+    { value: 'progress', label: 'Least progress', icon: <RiseOutlined /> },
+    { value: 'title', label: 'Intervention A–Z', icon: <SortAscendingOutlined /> },
+    { value: 'sme', label: 'SME A–Z', icon: <SortAscendingOutlined /> }
+]
 
 const toJsDate = (raw?: Timestamp | Date | string | null): Date | null => {
     if (!raw) return null
@@ -4387,10 +4399,21 @@ const CoordinatorAllocatedInterventions: React.FC = () => {
         return counts
     }, [filteredData]) // eslint-disable-line react-hooks/exhaustive-deps
 
-    const listRows = useMemo(
-        () => (workStatus === 'all' ? filteredData : filteredData.filter(record => workStatusOf(record) === workStatus)),
-        [filteredData, workStatus] // eslint-disable-line react-hooks/exhaustive-deps
-    )
+    const [listSort, setListSort] = useState<AllocatedSort>('default')
+    const listRows = useMemo(() => {
+        const rows = workStatus === 'all' ? filteredData : filteredData.filter(record => workStatusOf(record) === workStatus)
+        if (listSort === 'default') return rows
+        const dueMs = (record: any) => toJsDate(record.dueDate)?.getTime() ?? Number.POSITIVE_INFINITY
+        const progressOf = (record: any) => Number(record.progressResolved ?? getProgressPercent(record)) || 0
+        const smeOf = (record: any) => String(record.participantName || record.beneficiaryName || '')
+        const sorters: Record<Exclude<AllocatedSort, 'default'>, (a: any, b: any) => number> = {
+            due: (a, b) => dueMs(a) - dueMs(b),
+            progress: (a, b) => progressOf(a) - progressOf(b),
+            title: (a, b) => String(a.interventionTitle || '').localeCompare(String(b.interventionTitle || '')),
+            sme: (a, b) => smeOf(a).localeCompare(smeOf(b))
+        }
+        return [...rows].sort(sorters[listSort])
+    }, [filteredData, workStatus, listSort]) // eslint-disable-line react-hooks/exhaustive-deps
 
     // Start where the work is: "Needs you" when there's anything in it, otherwise everything.
     const [startedOn, setStartedOn] = useState(false)
@@ -4400,7 +4423,7 @@ const CoordinatorAllocatedInterventions: React.FC = () => {
         if (!workCounts['needs-you']) setWorkStatus('all')
     }, [hasLoadedOnce]) // eslint-disable-line react-hooks/exhaustive-deps
 
-    useEffect(() => setListPage(1), [workStatus, searchText, dateRange])
+    useEffect(() => setListPage(1), [workStatus, searchText, dateRange, listSort])
 
     // The open intervention: kept in step with reloads, first row when none is chosen (not on phones).
     useEffect(() => {
@@ -4520,6 +4543,7 @@ const CoordinatorAllocatedInterventions: React.FC = () => {
         return (
             <div data-guide="allocated-table">
                 <MotionCard>
+                    <SortSelect value={listSort} options={ALLOCATED_SORT_OPTIONS} onChange={setListSort} label="Sort interventions" />
                     {listRows.length === 0 ? (
                         <Empty className="ws-list-empty" description={workStatus === 'needs-you' ? 'Nothing needs you right now.' : 'No interventions match.'} />
                     ) : (

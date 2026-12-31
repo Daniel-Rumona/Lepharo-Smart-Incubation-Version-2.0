@@ -39,7 +39,7 @@ import {
     Popover
 } from 'antd'
 import { DashboardFilterBar } from '@/components/dashboards/metrics/Header'
-import { FilterPanel } from '@/components/workspace'
+import { FilterPanel, SortSelect, type SortOption } from '@/components/workspace'
 import { StatusPill } from '@/routes/operations/movs/movParts'
 import '@/routes/operations/movs/movs.css'
 import './agenda.css'
@@ -74,7 +74,10 @@ import {
     FileDoneOutlined,
     UploadOutlined,
     DeleteOutlined,
-    BulbOutlined
+    BulbOutlined,
+    SortAscendingOutlined,
+    FieldTimeOutlined,
+    OrderedListOutlined
 } from '@ant-design/icons'
 import SessionBriefPanel from '@/components/appointments/SessionBriefPanel'
 import CoverageNotesCopilot from '@/components/appointments/CoverageNotesCopilot'
@@ -171,6 +174,15 @@ const { RangePicker } = DatePicker
 const { Text, Title, Paragraph } = Typography
 
 const AGENDA_PAGE_SIZE = 12
+
+type AgendaSort = 'default' | 'earliest' | 'latest' | 'title' | 'who'
+const AGENDA_SORT_OPTIONS: SortOption<AgendaSort>[] = [
+    { value: 'default', label: 'By view (soonest / newest)', icon: <OrderedListOutlined /> },
+    { value: 'earliest', label: 'Earliest first', icon: <ClockCircleOutlined /> },
+    { value: 'latest', label: 'Latest first', icon: <FieldTimeOutlined /> },
+    { value: 'title', label: 'Title A–Z', icon: <SortAscendingOutlined /> },
+    { value: 'who', label: 'SME A–Z', icon: <SortAscendingOutlined /> }
+]
 /** What's listed: what needs the facilitator first, then the day, what's next, what's done. */
 type AgendaView = 'action' | 'today' | 'upcoming' | 'done' | 'cancelled' | 'all'
 const AGENDA_SEGMENTS: { value: AgendaView; label: string; tone: string }[] = [
@@ -6778,15 +6790,21 @@ const Appointments: React.FC = () => {
         return counts
     }, [agendaBase, clockNow]) // eslint-disable-line react-hooks/exhaustive-deps
 
+    const [agendaSort, setAgendaSort] = useState<AgendaSort>('default')
     const agendaRows = useMemo(() => {
         const rows = agendaView === 'all' ? agendaBase : agendaBase.filter((row: Appt) => agendaOf(row) === agendaView)
+        const byTime = (a: Appt, b: Appt) => (apptStart(a).valueOf() || 0) - (apptStart(b).valueOf() || 0)
+        if (agendaSort === 'earliest') return [...rows].sort(byTime)
+        if (agendaSort === 'latest') return [...rows].sort((a, b) => byTime(b, a))
+        // Plain fields here: the display helpers (appointmentTitleOf, whoOf) are declared further down.
+        const titleKey = (row: Appt) => String((row as any).sessionTitle || (row as any).title || row.interventionTitle || '').replace(/^training\s*:\s*/i, '').trim()
+        const whoKey = (row: Appt) => row._displayType === 'group' ? '' : String(row.participantName || '')
+        if (agendaSort === 'title') return [...rows].sort((a: Appt, b: Appt) => titleKey(a).localeCompare(titleKey(b)) || byTime(a, b))
+        if (agendaSort === 'who') return [...rows].sort((a: Appt, b: Appt) => whoKey(a).localeCompare(whoKey(b)) || byTime(a, b))
         // What's coming reads forwards; what's past reads newest first.
         const forwards = ['action', 'today', 'upcoming'].includes(agendaView)
-        return [...rows].sort((a: Appt, b: Appt) => {
-            const diff = (apptStart(a).valueOf() || 0) - (apptStart(b).valueOf() || 0)
-            return forwards ? diff : -diff
-        })
-    }, [agendaBase, agendaView, clockNow]) // eslint-disable-line react-hooks/exhaustive-deps
+        return [...rows].sort((a: Appt, b: Appt) => (forwards ? byTime(a, b) : byTime(b, a)))
+    }, [agendaBase, agendaView, clockNow, agendaSort]) // eslint-disable-line react-hooks/exhaustive-deps
 
     // Start where the work is: "Needs action" when there's anything in it, else today, else what's next.
     const [agendaStarted, setAgendaStarted] = useState(false)
@@ -6796,7 +6814,7 @@ const Appointments: React.FC = () => {
         if (!agendaCounts.action) setAgendaView(agendaCounts.today ? 'today' : agendaCounts.upcoming ? 'upcoming' : 'all')
     }, [isInitialPageLoading]) // eslint-disable-line react-hooks/exhaustive-deps
 
-    useEffect(() => setAgendaPage(1), [agendaView, agendaSearch, filterDelivery, filterParticipant, filterDateRange])
+    useEffect(() => setAgendaPage(1), [agendaView, agendaSearch, filterDelivery, filterParticipant, filterDateRange, agendaSort])
 
     // The open appointment follows reloads; on wider screens the first row opens by itself.
     useEffect(() => {
@@ -6916,7 +6934,13 @@ const Appointments: React.FC = () => {
     const renderAgenda = () => {
         const pageRows = agendaRows.slice((agendaPage - 1) * AGENDA_PAGE_SIZE, agendaPage * AGENDA_PAGE_SIZE)
         const days: { key: string; day: Dayjs; rows: Appt[] }[] = []
+        const byDay = agendaSort !== 'title' && agendaSort !== 'who'
         pageRows.forEach((row: Appt) => {
+            if (!byDay) {
+                if (!days.length) days.push({ key: 'sorted', day: apptStart(row), rows: [] })
+                days[0].rows.push(row)
+                return
+            }
             const day = apptStart(row)
             const key = day.isValid() ? day.format('YYYY-MM-DD') : 'unknown'
             const last = days[days.length - 1]
@@ -6931,6 +6955,7 @@ const Appointments: React.FC = () => {
                     skeletonRows={6}
                     {...(isPhone ? { style: PHONE_FLAT_CARD, styles: { body: { padding: 0 } } } : {})}
                 >
+                    <SortSelect value={agendaSort} options={AGENDA_SORT_OPTIONS} onChange={setAgendaSort} label="Sort appointments" />
                     {agendaRows.length === 0 ? (
                         <Empty
                             className="ws-list-empty"
@@ -6940,7 +6965,7 @@ const Appointments: React.FC = () => {
                         <>
                             {days.map(group => (
                                 <section key={group.key} className="ap-day">
-                                    <h3 className="ap-day-label">{group.key === 'unknown' ? 'No date' : dayLabel(group.day)}</h3>
+                                    {group.key !== 'sorted' && <h3 className="ap-day-label">{group.key === 'unknown' ? 'No date' : dayLabel(group.day)}</h3>}
                                     <div className="ws-rows" role="listbox" aria-label={group.key}>
                                         {group.rows.map((row: Appt) => {
                                             const key = rowKeyOf(row)

@@ -61,7 +61,9 @@ import {
     EyeOutlined,
     SyncOutlined,
     CloseCircleOutlined,
-    SafetyCertificateOutlined
+    SafetyCertificateOutlined,
+    SortAscendingOutlined,
+    CalendarOutlined
 } from '@ant-design/icons'
 import {
     collection,
@@ -84,6 +86,7 @@ import dayjs from 'dayjs'
 import { Helmet } from 'react-helmet'
 import { motion, AnimatePresence } from 'framer-motion'
 import { DashboardFilterBar, MotionCard } from '@/components/dashboards/metrics/Header'
+import { SortSelect, type SortOption } from '@/components/workspace'
 import { MetricsGrid, type DashboardMetric } from '@/components/dashboards/metrics/MetricsGrid'
 import '@/components/workspace'
 import { StatusPill } from '@/routes/operations/movs/movParts'
@@ -1911,6 +1914,19 @@ const PROGRAM_DETAIL_SECTIONS: { value: ProgramDetailsSection; label: string }[]
     { value: 'onboarding', label: 'Onboarding' }
 ]
 
+type ProgramSort = 'name' | 'start' | 'starting' | 'ending'
+const PROGRAM_SORT_OPTIONS: SortOption<ProgramSort>[] = [
+    { value: 'name', label: 'Name A–Z', icon: <SortAscendingOutlined /> },
+    { value: 'start', label: 'Newest start date', icon: <CalendarOutlined /> },
+    { value: 'starting', label: 'Earliest start date', icon: <ClockCircleOutlined /> },
+    { value: 'ending', label: 'Ending soonest', icon: <FlagOutlined /> }
+]
+/** Programme dates are Firestore timestamps or 'YYYY-MM-DD' strings. */
+const programDateMs = (val: any): number => {
+    const date = typeof val === 'string' ? dayjs(val) : val?.toDate ? dayjs(val.toDate()) : null
+    return date && date.isValid() ? date.valueOf() : NaN
+}
+
 const formatProgramDate = (val: any) =>
     typeof val === 'string'
         ? val
@@ -2292,6 +2308,7 @@ const ProgramManager: React.FC = () => {
     const [searchText, setSearchText] = useState('')
     const [filteredStatus, setFilteredStatus] = useState<string>('Active')
     const [listPage, setListPage] = useState(1)
+    const [programSort, setProgramSort] = useState<ProgramSort>('name')
     const [editModalVisible, setEditModalVisible] = useState(false)
     const [selectedProgram, setSelectedProgram] = useState<any>(null)
     const [editForm] = Form.useForm()
@@ -2954,9 +2971,17 @@ const ProgramManager: React.FC = () => {
                 : searchedPrograms.filter(p => (p.status || 'Active') === segment.value).length
         return acc
     }, {})
+    const byName = (a: any, b: any) => String(a.name || '').localeCompare(String(b.name || ''))
+    // Undated programmes go last whichever way the dates run.
+    const byDate = (field: 'startDate' | 'endDate', dir: 1 | -1) => (a: any, b: any) => {
+        const x = programDateMs(a[field]), y = programDateMs(b[field])
+        if (Number.isNaN(x) || Number.isNaN(y)) return Number.isNaN(x) === Number.isNaN(y) ? byName(a, b) : Number.isNaN(x) ? 1 : -1
+        return (x - y) * dir || byName(a, b)
+    }
+    const programSorter = programSort === 'start' ? byDate('startDate', -1) : programSort === 'starting' ? byDate('startDate', 1) : programSort === 'ending' ? byDate('endDate', 1) : byName
     const filteredPrograms = searchedPrograms
         .filter(p => filteredStatus === 'all' || (p.status || 'Active') === filteredStatus)
-        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')))
+        .sort(programSorter)
 
     const LIST_PAGE_SIZE = 12
     const pageRows = filteredPrograms.slice((listPage - 1) * LIST_PAGE_SIZE, listPage * LIST_PAGE_SIZE)
@@ -3117,6 +3142,9 @@ const ProgramManager: React.FC = () => {
                     <div className='ws-layout'>
                         <div data-guide='program-table'>
                             <MotionCard loading={dataLoading || programsLoading}>
+                                {!(isProjectAdmin && scopedPrograms.length === 0) && (
+                                    <SortSelect value={programSort} options={PROGRAM_SORT_OPTIONS} onChange={value => { setProgramSort(value); setListPage(1) }} label='Sort programs' />
+                                )}
                                 {isProjectAdmin && scopedPrograms.length === 0 ? (
                                     <Empty
                                         className='ws-list-empty'

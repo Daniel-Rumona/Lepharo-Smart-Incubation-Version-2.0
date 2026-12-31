@@ -47,7 +47,20 @@ import {
     PieChartOutlined,
     ArrowLeftOutlined,
     RightOutlined,
+    OrderedListOutlined,
+    SortAscendingOutlined,
+    RiseOutlined,
+    FallOutlined,
 } from "@ant-design/icons";
+
+type BeneficiarySort = "default" | "name" | "unassigned" | "least-complete" | "most-required";
+const BENEFICIARY_SORT_OPTIONS: SortOption<BeneficiarySort>[] = [
+    { value: "default", label: "Recommended", icon: <OrderedListOutlined /> },
+    { value: "unassigned", label: "Most still to assign", icon: <UserAddOutlined /> },
+    { value: "least-complete", label: "Least completed", icon: <FallOutlined /> },
+    { value: "most-required", label: "Most required", icon: <RiseOutlined /> },
+    { value: "name", label: "SME A–Z", icon: <SortAscendingOutlined /> },
+];
 import { Helmet } from "react-helmet";
 import {
     collection,
@@ -74,7 +87,7 @@ import weekOfYear from "dayjs/plugin/weekOfYear";
 import { MotionCard, DashboardFilterBar } from "@/components/dashboards/metrics/Header";
 import { MetricTile } from "@/components/dashboards/metrics/MetricTile";
 import { useActiveProgramId } from "@/lib/useActiveProgramId";
-import { EntityAvatar } from "@/components/workspace";
+import { EntityAvatar, SortSelect, type SortOption } from "@/components/workspace";
 import "./assignments.css";
 import {
     guideTarget,
@@ -2487,8 +2500,9 @@ export const InterventionsAssignments: React.FC = () => {
         };
     };
 
+    const [beneficiarySort, setBeneficiarySort] = useState<BeneficiarySort>("default");
     const beneficiaryRows = useMemo(() => {
-        return filteredParticipants.filter((participant: any) => {
+        const rows = filteredParticipants.filter((participant: any) => {
             if (beneficiaryCoverageFilter === "all") return true;
 
             const coverage = getParticipantCoverage(String(participant.id));
@@ -2506,11 +2520,24 @@ export const InterventionsAssignments: React.FC = () => {
                 coverage.completed >= coverage.required
             );
         });
+        if (beneficiarySort === "default") return rows;
+        // One sort drives both the phone list and the desktop table.
+        const cov = (p: any) => getParticipantCoverage(String(p.id));
+        const byName = (a: any, b: any) => String(a.beneficiaryName || "").localeCompare(String(b.beneficiaryName || ""));
+        const share = (p: any) => { const c = cov(p); return c.required ? c.completed / c.required : 1; };
+        const sorters: Record<Exclude<BeneficiarySort, "default">, (a: any, b: any) => number> = {
+            name: byName,
+            unassigned: (a, b) => (cov(b).required - cov(b).assigned) - (cov(a).required - cov(a).assigned) || byName(a, b),
+            "least-complete": (a, b) => share(a) - share(b) || byName(a, b),
+            "most-required": (a, b) => cov(b).required - cov(a).required || byName(a, b),
+        };
+        return [...rows].sort(sorters[beneficiarySort]);
     }, [
         filteredParticipants,
         beneficiaryCoverageFilter,
         assignments,
         participantInterventionMap,
+        beneficiarySort,
     ]);
 
     const activeSmeCount = baseParticipants.length;
@@ -5512,7 +5539,10 @@ export const InterventionsAssignments: React.FC = () => {
                             }
                         />
                     ) : (
+                        <>
+                        <SortSelect value={beneficiarySort} options={BENEFICIARY_SORT_OPTIONS} onChange={setBeneficiarySort} label="Sort SMEs" />
                         <List
+                            key={beneficiarySort}
                             data-guide="beneficiaries-table"
                             dataSource={beneficiaryRows as any}
                             pagination={{ pageSize: 10, showSizeChanger: false, size: "small", simple: true, align: "center" } as any}
@@ -5545,6 +5575,7 @@ export const InterventionsAssignments: React.FC = () => {
                                 );
                             }}
                         />
+                        </>
                     )}
                 </div>
             ) : (
@@ -5577,13 +5608,17 @@ export const InterventionsAssignments: React.FC = () => {
                         }
                     />
                 ) : (
+                    <>
+                    <SortSelect value={beneficiarySort} options={BENEFICIARY_SORT_OPTIONS} onChange={setBeneficiarySort} label="Sort SMEs" />
                     <Table
+                        key={beneficiarySort}
                         data-guide="beneficiaries-table"
                         columns={participantColumns as any}
                         dataSource={beneficiaryRows as any}
                         rowKey="id"
                         pagination={{ pageSize: 4, position: ["bottomCenter"], showSizeChanger: false }}
                     />
+                    </>
                 )}
             </MotionCard>
             )}

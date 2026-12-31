@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { App, Button, Drawer, Dropdown, Empty, Grid, Input, Pagination, Progress, Segmented, Select } from 'antd'
-import { CheckCircleOutlined, DeleteOutlined, EditOutlined, EyeOutlined, FileTextOutlined, MoreOutlined, PlusOutlined, SearchOutlined, SyncOutlined } from '@ant-design/icons'
+import { CheckCircleOutlined, ClockCircleOutlined, DeleteOutlined, EditOutlined, EyeOutlined, FileTextOutlined, MoreOutlined, OrderedListOutlined, PlusOutlined, RiseOutlined, SearchOutlined, SortAscendingOutlined, SyncOutlined } from '@ant-design/icons'
+import { SortSelect, type SortOption } from '@/components/workspace'
 import { db } from '@/firebase'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
 import { DashboardFilterBar, MotionCard } from '@/components/dashboards/metrics/Header'
@@ -31,6 +32,23 @@ const PAGE_SIZE = 12
  * Reports: the list on the left, the chosen report's sections on the right.
  * One main action (New report); templates and "my sections" are links.
  */
+type ReportSort = 'default' | 'updated' | 'created' | 'progress' | 'title'
+const REPORT_SORT_OPTIONS: SortOption<ReportSort>[] = [
+    { value: 'default', label: 'Recommended', icon: <OrderedListOutlined /> },
+    { value: 'updated', label: 'Recently updated', icon: <ClockCircleOutlined /> },
+    { value: 'created', label: 'Newest first', icon: <FileTextOutlined /> },
+    { value: 'progress', label: 'Least progress', icon: <RiseOutlined /> },
+    { value: 'title', label: 'Title A–Z', icon: <SortAscendingOutlined /> }
+]
+/** Firestore timestamps, dates or ISO strings as milliseconds (0 when missing). */
+const millis = (v: any): number => v?.toMillis?.() ?? (typeof v?.seconds === 'number' ? v.seconds * 1000 : v ? Date.parse(v) || 0 : 0)
+const REPORT_SORTERS: Record<Exclude<ReportSort, 'default'>, (a: ReportDocument, b: ReportDocument) => number> = {
+    updated: (a, b) => millis(b.updatedAt || b.createdAt) - millis(a.updatedAt || a.createdAt),
+    created: (a, b) => millis(b.createdAt) - millis(a.createdAt),
+    progress: (a, b) => (Number(a.progressPercent) || 0) - (Number(b.progressPercent) || 0),
+    title: (a, b) => String(a.title || '').localeCompare(String(b.title || ''))
+}
+
 const ReportsHubPage: React.FC<Props> = ({ user, onCreate, onManageTemplates, onMyContributions, onOpenReport }) => {
     const { modal, message } = App.useApp()
     const isMobile = !Grid.useBreakpoint().md
@@ -43,6 +61,7 @@ const ReportsHubPage: React.FC<Props> = ({ user, onCreate, onManageTemplates, on
     const [status, setStatus] = useState<StatusFilter>('writing')
     const [program, setProgram] = useState('all')
     const [page, setPage] = useState(1)
+    const [sort, setSort] = useState<ReportSort>('default')
     const [selectedId, setSelectedId] = useState<string | null>(null)
     const [sections, setSections] = useState<ReportBlock[]>([])
     const [busyId, setBusyId] = useState<string | null>(null)
@@ -81,9 +100,10 @@ const ReportsHubPage: React.FC<Props> = ({ user, onCreate, onManageTemplates, on
         searched.forEach(item => c[stageOf(item)]++)
         return c
     }, [searched])
-    const rows = status === 'all' ? searched : searched.filter(item => stageOf(item) === status)
+    const filtered = status === 'all' ? searched : searched.filter(item => stageOf(item) === status)
+    const rows = sort === 'default' ? filtered : [...filtered].sort(REPORT_SORTERS[sort])
     const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
-    useEffect(() => setPage(1), [status, search, program])
+    useEffect(() => setPage(1), [status, search, program, sort])
 
     const selected = reports.find(item => item.id === selectedId) || null
     useEffect(() => {
@@ -278,6 +298,7 @@ const ReportsHubPage: React.FC<Props> = ({ user, onCreate, onManageTemplates, on
 
             <div className="ws-layout">
                 <MotionCard loading={!loaded}>
+                    <SortSelect value={sort} options={REPORT_SORT_OPTIONS} onChange={setSort} label="Sort reports" />
                     {rows.length === 0 ? (
                         <Empty
                             className="ws-list-empty"

@@ -31,7 +31,11 @@ import {
     ArrowRightOutlined,
     EyeOutlined,
     CheckOutlined,
-    CloseOutlined
+    CloseOutlined,
+    OrderedListOutlined,
+    SortAscendingOutlined,
+    RiseOutlined,
+    FallOutlined
 } from '@ant-design/icons'
 import { auth, db } from '@/firebase'
 import {
@@ -50,7 +54,7 @@ import {
 import { PageSkeleton } from '@/components/shared/PageSkeleton'
 import { DashboardFilterBar, MotionCard } from '@/components/dashboards/metrics/Header'
 import { MetricsGrid, type DashboardMetric } from '@/components/dashboards/metrics/MetricsGrid'
-import { EntityAvatar } from '@/components/workspace'
+import { EntityAvatar, SortSelect, type SortOption } from '@/components/workspace'
 import { StatusPill } from '@/routes/operations/movs/movParts'
 import '@/routes/operations/movs/movs.css'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
@@ -167,6 +171,14 @@ async function fetchApplicationRows(programId: string) {
     return snap.docs.map(d => ({ id: d.id, ...(d.data() as any) })).filter(isCurrentSme)
 }
 
+type PlanSort = 'default' | 'name' | 'most' | 'least'
+const PLAN_SORT_OPTIONS: SortOption<PlanSort>[] = [
+    { value: 'default', label: 'Recommended', icon: <OrderedListOutlined /> },
+    { value: 'name', label: 'SME A–Z', icon: <SortAscendingOutlined /> },
+    { value: 'most', label: 'Most departments in', icon: <RiseOutlined /> },
+    { value: 'least', label: 'Fewest departments in', icon: <FallOutlined /> }
+]
+
 export type DpRow = {
     participantId: string
     beneficiaryName: string
@@ -270,6 +282,7 @@ const DiagnosticPlanConfirmations: React.FC = () => {
     /** One of STATUS_SEGMENTS' values; '' until the role is known (then the first segment). */
     const [statusFilter, setStatusFilter] = useState<string>('')
     const [listPage, setListPage] = useState(1)
+    const [planSort, setPlanSort] = useState<PlanSort>('default')
 
     const [sendingReminders, setSendingReminders] = useState(false)
     const [sendingSmmeReminderPid, setSendingSmmeReminderPid] = useState<string | null>(null)
@@ -1606,12 +1619,18 @@ const DiagnosticPlanConfirmations: React.FC = () => {
         return counts
     }, [searchedRows, stageOf])
 
-    const filteredRows = useMemo(
-        () => (activeStatus === 'all' ? searchedRows : searchedRows.filter(r => stageOf(r) === activeStatus)),
-        [searchedRows, activeStatus, stageOf]
-    )
+    const filteredRows = useMemo(() => {
+        const rows = activeStatus === 'all' ? searchedRows : searchedRows.filter(r => stageOf(r) === activeStatus)
+        if (planSort === 'default') return rows
+        const byName = (a: DpRow, b: DpRow) => String(a.beneficiaryName || '').localeCompare(String(b.beneficiaryName || ''))
+        // Share of the required departments that have submitted.
+        const share = (r: DpRow) => (r.requiredDeptCount ? r.submittedDeptCount / r.requiredDeptCount : 0)
+        if (planSort === 'name') return [...rows].sort(byName)
+        const dir = planSort === 'most' ? -1 : 1
+        return [...rows].sort((a, b) => (share(a) - share(b)) * dir || byName(a, b))
+    }, [searchedRows, activeStatus, stageOf, planSort])
 
-    useEffect(() => setListPage(1), [activeStatus, searchText])
+    useEffect(() => setListPage(1), [activeStatus, searchText, planSort])
 
     const batchSmmeTargets = useMemo(() => {
         const canRemind = (r: DpRow) =>
@@ -1964,6 +1983,7 @@ const DiagnosticPlanConfirmations: React.FC = () => {
 
             <MotionCard loading={listLoading}>
                 <div data-guide="dp-confirmation-table">
+                    <SortSelect value={planSort} options={PLAN_SORT_OPTIONS} onChange={setPlanSort} label="Sort development plans" />
                     {filteredRows.length === 0 ? (
                         <Empty
                             className="ws-list-empty"

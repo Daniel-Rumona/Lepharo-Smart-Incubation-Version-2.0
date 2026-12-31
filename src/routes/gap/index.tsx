@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Empty, Input, Pagination, Segmented } from 'antd'
-import { CheckCircleOutlined, ClockCircleOutlined, ExclamationCircleOutlined, SearchOutlined, TeamOutlined } from '@ant-design/icons'
+import { CheckCircleOutlined, ClockCircleOutlined, ExclamationCircleOutlined, FieldTimeOutlined, SearchOutlined, SortAscendingOutlined, TeamOutlined } from '@ant-design/icons'
 import { Helmet } from 'react-helmet'
 import { collection, getDocs, query, where } from 'firebase/firestore'
 import { db } from '@/firebase'
@@ -10,7 +10,7 @@ import { useFullIdentity } from '@/hooks/useFullIdentity'
 import { isQuantilytixDomain } from '@/utils/quantilytixAccess'
 import { chunk } from '@/types/types'
 import { DashboardFilterBar, MotionCard } from '@/components/dashboards/metrics/Header'
-import { EntityAvatar } from '@/components/workspace'
+import { EntityAvatar, SortSelect, type SortOption } from '@/components/workspace'
 import { MetricsGrid } from '@/components/dashboards/metrics/MetricsGrid'
 import { StatusPill } from '@/routes/operations/movs/movParts'
 import '@/routes/operations/movs/movs.css'
@@ -41,6 +41,14 @@ const toJsDate = (v: any): Date | null => {
     return null
 }
 
+type GapSort = 'name' | 'newest' | 'oldest' | 'region'
+const GAP_SORT_OPTIONS: SortOption<GapSort>[] = [
+    { value: 'name', label: 'Company A–Z', icon: <SortAscendingOutlined /> },
+    { value: 'newest', label: 'Newest submitted', icon: <ClockCircleOutlined /> },
+    { value: 'oldest', label: 'Oldest submitted', icon: <FieldTimeOutlined /> },
+    { value: 'region', label: 'Region A–Z', icon: <SortAscendingOutlined /> }
+]
+
 const formatDate = (v: any, fmt = 'YYYY-MM-DD') => {
     const d = toJsDate(v)
     return d ? dayjs(d).format(fmt) : '-'
@@ -58,6 +66,7 @@ const GAPAnalysisTable: React.FC = () => {
     const [searchText, setSearchText] = useState('')
     const [statusFilter, setStatusFilter] = useState<'pending' | 'confirmed' | 'missing' | 'all'>('pending')
     const [page, setPage] = useState(1)
+    const [sort, setSort] = useState<GapSort>('name')
 
     /** Manual GAPs with nothing uploaded have no record to open yet. */
     const hasRecord = (r: any) => !r?.manuallyCreated || !!r?.gapAgreement?.raw
@@ -286,12 +295,21 @@ const GAPAnalysisTable: React.FC = () => {
             )
         }
 
-        return [...list].sort((x, y) =>
-            String(x?.company?.name || '').localeCompare(String(y?.company?.name || ''))
-        )
-    }, [domainFilteredRecords, searchText, statusFilter])
+        const byName = (x: any, y: any) => String(x?.company?.name || '').localeCompare(String(y?.company?.name || ''))
+        // Same date the row shows; unsubmitted SMEs go last either way.
+        const submitted = (r: any) => toJsDate(r?.manuallyCreated ? r?.gapAgreement?.acceptedAt : r?.submittedAt)?.getTime()
+        const byDate = (dir: 1 | -1) => (x: any, y: any) => {
+            const a = submitted(x), b = submitted(y)
+            if (a == null || b == null) return a == null && b == null ? byName(x, y) : a == null ? 1 : -1
+            return (a - b) * dir || byName(x, y)
+        }
+        const sorter = sort === 'newest' ? byDate(-1) : sort === 'oldest' ? byDate(1) : sort === 'region'
+            ? (x: any, y: any) => String(x?.company?.region || '').localeCompare(String(y?.company?.region || '')) || byName(x, y)
+            : byName
+        return [...list].sort(sorter)
+    }, [domainFilteredRecords, searchText, statusFilter, sort])
 
-    useEffect(() => setPage(1), [searchText, statusFilter])
+    useEffect(() => setPage(1), [searchText, statusFilter, sort])
 
     const PAGE_SIZE = 12
     const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
@@ -356,6 +374,7 @@ const GAPAnalysisTable: React.FC = () => {
                     </DashboardFilterBar>
 
                     <MotionCard>
+                        <SortSelect value={sort} options={GAP_SORT_OPTIONS} onChange={setSort} label='Sort GAP analyses' />
                         {rows.length === 0 ? (
                             <Empty
                                 className='ws-list-empty'
