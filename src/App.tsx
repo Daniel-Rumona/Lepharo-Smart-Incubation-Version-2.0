@@ -156,7 +156,6 @@ const ApplicationTracker = lazy(() => import("./routes/applicant/tracker"));
 const ApplicationsPage = lazy(() => import("./routes/applications"));
 const MarketLinkagePage = lazy(() => import("./routes/market-linkage"));
 const SmeOpportunitiesPage = lazy(() => import("./routes/incubatee/opportunities"));
-const Appointments = lazy(() => import("./routes/shared/appointments"));
 const BeneficiariesOverview = lazy(() => import("./routes/directors/reports"));
 const BranchManagement = lazy(() => import("@/components/branch-management/BranchManagement").then(m => ({ default: m.BranchManagement })));
 const CenterCoordinatorDashboard = lazy(() => import("./routes/projectadmin"));
@@ -232,7 +231,9 @@ const MeetingCheckInPage = lazy(() => import("./components/shared/AppointmentChe
 const MonitoringActivity = lazy(() => import("./routes/operations/monitoring/activity"));
 const MonitoringMOVApprovals = lazy(() => import("./routes/operations/monitoring/movs"));
 const MonthlyPerformanceForm = lazy(() => import("@/routes/incubatee/metrics").then(m => ({ default: m.MonthlyPerformanceForm })));
-const MyCalendarPage = lazy(() => import("./routes/shared/calendar"));
+// /calendar and /interventions/appointments pick the page by department (ROM and M&E use the oversight calendar).
+const CalendarRoute = lazy(() => import("./routes/shared/calendar/CalendarRoute").then(m => ({ default: m.CalendarRoute })));
+const AppointmentsRoute = lazy(() => import("./routes/shared/calendar/CalendarRoute").then(m => ({ default: m.AppointmentsRoute })));
 const NewInquiry = lazy(() => import("@/routes/receptionist/inquiries/new"));
 const NotFoundPage = lazy(() => import("./routes/not-found"));
 const OperationsInquiriesPage = lazy(() => import("./routes/operations/inquiries"));
@@ -803,7 +804,7 @@ const App = () => {
 
                                                         <Route
                                                             path="interventions/appointments"
-                                                            element={<Appointments />}
+                                                            element={<AppointmentsRoute />}
                                                         />
 
                                                         <Route
@@ -836,7 +837,7 @@ const App = () => {
                                                             path="metrics/incidents"
                                                             element={<IncidentManagementPage />}
                                                         />
-                                                        <Route path="calendar" element={<MyCalendarPage />} />
+                                                        <Route path="calendar" element={<CalendarRoute />} />
                                                         <Route path="timesheet" element={<ClockinPage />} />
                                                         <Route path="leave" element={<EmployeeLeave />} />
                                                         <Route path="leave-management" element={<AdminLeaveManagement />} />
