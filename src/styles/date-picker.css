@@ -1,0 +1,32 @@
+/* Date pickers on phones.
+   A range picker opens two months side by side (~600px), wider than a phone,
+   so it ran off the left edge of the screen. Phones get one month that pages
+   with its own arrows: the first month's next / next-year arrows exist but are
+   hidden while a second month sits beside them, so they're shown again here. */
+@media (max-width: 767px) {
+    .ant-picker-dropdown.ant-picker-dropdown-range {
+        max-width: calc(100vw - 16px);
+    }
+
+    .ant-picker-dropdown-range .ant-picker-panels > .ant-picker-panel:not(:first-child) {
+        display: none;
+    }
+
+    .ant-picker-dropdown-range .ant-picker-panels > .ant-picker-panel:first-child .ant-picker-header-next-btn,
+    .ant-picker-dropdown-range .ant-picker-panels > .ant-picker-panel:first-child .ant-picker-header-super-next-btn {
+        visibility: visible !important;
+    }
+
+    /* Presets sit above the month instead of beside it. */
+    .ant-picker-dropdown .ant-picker-panel-layout {
+        flex-direction: column;
+    }
+
+    .ant-picker-dropdown .ant-picker-presets ul {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        height: auto;
+        border-inline-end: 0;
+    }
+}
