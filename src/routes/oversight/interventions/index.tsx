@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Alert, Button, Col, Drawer, Empty, Input, Result, Row, Segmented, Select, Space, Table, Tag, Typography } from 'antd'
+import { Alert, Button, Col, Drawer, Empty, Grid, Input, Result, Row, Segmented, Select, Space, Table, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import {
     AlertOutlined,
@@ -76,6 +76,8 @@ export default function InterventionsControlTower() {
 
 /** Presentation only - everything it needs arrives as props, so it can be rendered with sample data. */
 export function ControlTowerView({ access, data, nameOf }: { access: Access; data: TowerData; nameOf?: (departmentId: string) => string }) {
+    // Phones show two metric tiles (the app-wide rule): tracked and stuck.
+    const isPhone = !Grid.useBreakpoint().md
     const ink = useChartInk()
     const location = useLocation()
 
@@ -409,9 +411,9 @@ export function ControlTowerView({ access, data, nameOf }: { access: Access; dat
             </Helmet>
 
             <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
-                {metrics.map(metric => (
+                {metrics.slice(0, isPhone ? 2 : undefined).map(metric => (
                     <Col xs={12} lg={6} key={metric.title}>
-                        <MetricTile loading={loading} {...metric} />
+                        <MetricTile loading={loading} {...metric} compact={isPhone} subtitle={isPhone ? undefined : metric.subtitle} wrapperStyle={isPhone ? { height: '100%' } : undefined} />
                     </Col>
                 ))}
             </Row>

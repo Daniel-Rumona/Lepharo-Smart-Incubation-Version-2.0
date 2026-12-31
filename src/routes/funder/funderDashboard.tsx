@@ -8,7 +8,8 @@ import {
     Empty,
     Spin,
     Tag,
-    message
+    message,
+    Grid
 } from 'antd'
 import {
     FileDoneOutlined,
@@ -103,6 +104,8 @@ type ProfileRow = { value: string; count: number }
 
 // ---------- component ----------
 const FunderDashboard: React.FC = () => {
+    // Phones show two metric tiles (the app-wide rule).
+    const isPhone = !Grid.useBreakpoint().md
     const { user, loading: identityLoading } = useFullIdentity()
     const { activeProgramId } = useActiveProgramId()
 
@@ -565,8 +568,8 @@ const FunderDashboard: React.FC = () => {
 
                     {/* Metrics */}
                     <Row gutter={[16, 16]}>
-                        <Col xs={24} sm={8}>
-                            <MetricTile
+                        <Col xs={12} md={8}>
+                            <MetricTile compact={isPhone} mobileSubtitle="" wrapperStyle={isPhone ? { height: "100%" } : undefined}
                                 title='Total Applied'
                                 value={filteredApps.length}
                                 icon={<FileDoneOutlined style={{ fontSize: 22 }} />}
@@ -574,8 +577,8 @@ const FunderDashboard: React.FC = () => {
                             />
                         </Col>
 
-                        <Col xs={24} sm={8}>
-                            <MetricTile
+                        <Col xs={12} md={8}>
+                            <MetricTile compact={isPhone} mobileSubtitle="" wrapperStyle={isPhone ? { height: "100%" } : undefined}
                                 title='Total Accepted'
                                 value={
                                     filteredApps.filter(
@@ -587,6 +590,7 @@ const FunderDashboard: React.FC = () => {
                             />
                         </Col>
 
+                        {!isPhone && (
                         <Col xs={24} sm={8}>
                             <MetricTile
                                 title='Total Declined'
@@ -601,6 +605,7 @@ const FunderDashboard: React.FC = () => {
                                 tone='danger'
                             />
                         </Col>
+                        )}
                     </Row>
 
                     <Row gutter={[16, 16]} style={{ marginTop: 16 }}>

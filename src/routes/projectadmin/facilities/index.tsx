@@ -9,6 +9,7 @@ import {
     DatePicker,
     Empty,
     Form,
+    Grid,
     Image,
     Input,
     InputNumber,
@@ -194,6 +195,8 @@ const ImageField: React.FC<{ value?: UploadFile[]; onChange?: (files: UploadFile
 )
 
 const FacilitiesManagementPage: React.FC = () => {
+    // Phones show two tiles: Open issues and High risk.
+    const isPhone = !Grid.useBreakpoint().md
     const { user } = useFullIdentity()
     const [segment, setSegment] = useState<Segment>('issues')
     // A project admin manages their own centre only.
@@ -663,9 +666,9 @@ const FacilitiesManagementPage: React.FC = () => {
                         { icon: <AlertOutlined />, tone: 'danger' as const, title: 'High risk', value: highRisk, onClick: () => { setSegment('issues'); setStatusFilter('active'); setRiskFilter('High') } },
                         { icon: <WarningOutlined />, tone: 'info' as const, title: 'Open gaps', value: openGaps, onClick: () => setSegment('gaps') },
                         { icon: <ShoppingCartOutlined />, tone: 'accent' as const, title: 'Needs list value', value: rand(needsTotal), subtitle: `${needs.length} items`, onClick: () => setSegment('needs') }
-                    ].map(metric => (
-                        <Col xs={24} sm={12} xl={6} key={metric.title}>
-                            <MetricTile {...metric} loading={loading} />
+                    ].filter((_, index) => !isPhone || index < 2).map(metric => (
+                        <Col xs={12} sm={12} xl={6} key={metric.title}>
+                            <MetricTile {...metric} loading={loading} compact={isPhone} subtitle={isPhone ? undefined : metric.subtitle} />
                         </Col>
                     ))}
                 </Row>

@@ -158,7 +158,8 @@ const MarketLinkageWorkspace: React.FC = () => {
             ) : (
             <>
             <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
-                {tiles.map((t, i) => (
+                {/* Phones: the first two tiles only (the app-wide rule). */}
+                {tiles.slice(0, isMobile ? 2 : undefined).map((t, i) => (
                     <Col key={t.title} xs={12} lg={6}>
                         <motion.div {...rise(i * 0.05)}>
                             <MetricTile icon={t.icon} tone={t.tone} title={t.title} value={t.value} loading={loading} compact={isMobile} />

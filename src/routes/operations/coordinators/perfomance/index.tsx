@@ -334,7 +334,8 @@ const CoordinatorPerformance: React.FC = () => {
                     {/* The system's metric tiles; each filters the interventions below. */}
                     <motion.div {...rise(0.08)}>
                         <Row gutter={isMobile ? [10, 10] : [16, 16]}>
-                            {STATUSES.map(st => {
+                            {/* Phones show two: Completed and Overdue. */}
+                            {(isMobile ? STATUSES.filter(st => st === 'Completed' || st === 'Overdue') : STATUSES).map(st => {
                                 const share = total ? Math.round((counts[st] / total) * 100) : 0
                                 const active = statusFilter === st
                                 return (
@@ -344,8 +345,7 @@ const CoordinatorPerformance: React.FC = () => {
                                             tone={METRIC_TONE[st]}
                                             title={st === 'Completed' ? 'Completed' : st}
                                             value={counts[st]}
-                                            subtitle={st === 'Completed' ? `${completionRate}% completion rate` : `${share}% of ${total} assigned`}
-                                            mobileSubtitle={`${share}% of total`}
+                                            subtitle={isMobile ? undefined : st === 'Completed' ? `${completionRate}% completion rate` : `${share}% of ${total} assigned`}
                                             compact={isMobile}
                                             onClick={() => setStatusFilter(active ? null : st)}
                                             wrapperStyle={active ? { border: `1px solid ${token.colorPrimary}`, boxShadow: `0 4px 14px color-mix(in srgb, ${token.colorPrimary} 18%, transparent)` } : undefined}

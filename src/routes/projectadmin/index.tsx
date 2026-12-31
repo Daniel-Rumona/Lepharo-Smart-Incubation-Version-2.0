@@ -13,7 +13,8 @@ import {
     Segmented,
     Empty,
     Typography,
-    Modal
+    Modal,
+    Grid
 } from 'antd'
 import type { Dayjs } from 'dayjs'
 import dayjs from 'dayjs'
@@ -216,6 +217,8 @@ const getParticipantKey = (row: any): string | null => {
 }
 
 const CenterCoordinatorDashboard: React.FC = () => {
+    // Phones show two tiles: Total Participants and MOVs submitted.
+    const isPhone = !Grid.useBreakpoint().md
     const { nameOf } = useDepartmentRoles()
     const {
         user,
@@ -1011,9 +1014,9 @@ const CenterCoordinatorDashboard: React.FC = () => {
                 gutter={[16, 16]}
                 style={{ marginBottom: 24 }}
             >
-                {metrics.map(metric => (
+                {metrics.filter((_, index) => !isPhone || index < 2).map(metric => (
                     <Col
-                        xs={24}
+                        xs={12}
                         sm={12}
                         xl={6}
                         key={metric.title}
@@ -1029,10 +1032,11 @@ const CenterCoordinatorDashboard: React.FC = () => {
                             tone='info'
                             title={metric.title}
                             value={metric.value}
-                            subtitle={metric.subtitle}
+                            subtitle={isPhone ? undefined : metric.subtitle}
+                            compact={isPhone}
                             clickable={'clickable' in metric ? metric.clickable : false}
                             onClick={'onClick' in metric ? metric.onClick : undefined}
-                            wrapperStyle={{ minHeight: 82 }}
+                            wrapperStyle={{ minHeight: isPhone ? undefined : 82, height: '100%' }}
                         />
                     </Col>
                 ))}

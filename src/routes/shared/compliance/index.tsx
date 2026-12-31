@@ -3422,7 +3422,7 @@ const ComplianceTrackingPage: React.FC = () => {
                     ) : (
                         <>
                             <Row data-guide='compliance-metrics' gutter={[12, 12]} style={{ marginBottom: 12 }}>
-                                {complianceTiles.map(tile => (
+                                {(isMobile ? complianceTiles.slice(0, 2) : complianceTiles).map(tile => (
                                     <Col key={tile.segment} xs={12} md={8} lg={{ flex: '1 1 0' }} style={{ minWidth: 0 }}>
                                         <MetricTile
                                             icon={tile.icon}

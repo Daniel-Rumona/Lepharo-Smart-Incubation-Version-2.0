@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Badge, Button, DatePicker, Drawer, Empty, Grid, Input, Popover, Segmented, Select } from 'antd'
-import { FilterOutlined, SearchOutlined, SendOutlined } from '@ant-design/icons'
+import { CheckCircleOutlined, ClockCircleOutlined, FileSearchOutlined, FilterOutlined, QuestionCircleOutlined, SearchOutlined, SendOutlined } from '@ant-design/icons'
 import { Helmet } from 'react-helmet'
 import { useSearchParams } from 'react-router-dom'
 import dayjs, { Dayjs } from 'dayjs'
@@ -8,6 +8,7 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { useFullIdentity } from '@/hooks/useFullIdentity'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
 import { DashboardFilterBar, MotionCard } from '@/components/dashboards/metrics/Header'
+import { MetricsGrid, type DashboardMetric } from '@/components/dashboards/metrics/MetricsGrid'
 import { ChoiceFilter, FilterPanel } from '@/components/workspace'
 import { usePageGuides } from '@/components/guide-me'
 import {
@@ -327,6 +328,55 @@ export const MovWorkspacePage: React.FC<{ role?: MovRole }> = ({ role = 'hod' })
                 <title>MOVs | Smart Incubation</title>
             </Helmet>
 
+            {/* MOV view summary; phones show the two marked important. On
+                desktop the pack view's stage tiles summarise packs; phones get
+                the same two-tile row as every page, and a strip to filter. */}
+            {view === 'packs' && isPhone && (
+                <motion.div {...rise(0)} style={{ marginBottom: 12 }}>
+                    <MetricsGrid
+                        gutter={[12, 12]}
+                        metrics={PACK_SEGMENTS.filter(seg => seg.value !== 'all').map((seg, index): DashboardMetric => {
+                            const label = segmentLabel(cfg.packLabels, seg)
+                            const movs = packMovCounts[seg.value]
+                            return {
+                                key: seg.value,
+                                title: label.label,
+                                value: packCounts[seg.value],
+                                subtitle: `${movs} MOV${movs === 1 ? '' : 's'}`,
+                                icon: index === 0 ? <FileSearchOutlined /> : index === 1 ? <ClockCircleOutlined /> : <CheckCircleOutlined />,
+                                tone: (label.tone === 'neutral' ? 'accent' : label.tone) as DashboardMetric['tone'],
+                                loading,
+                                important: index < 2
+                            }
+                        })}
+                    />
+                </motion.div>
+            )}
+            {view === 'movs' && (
+                <motion.div {...rise(0)} style={{ marginBottom: 12 }}>
+                    <MetricsGrid
+                        gutter={[12, 12]}
+                        metrics={([
+                            { key: 'review', icon: <FileSearchOutlined />, important: true },
+                            { key: 'queried', icon: <QuestionCircleOutlined />, important: true },
+                            { key: 'approved', icon: <CheckCircleOutlined /> },
+                            { key: 'all', icon: <ClockCircleOutlined /> }
+                        ] as const).map(({ key, icon, ...rest }): DashboardMetric => {
+                            const seg = segmentLabel(cfg.movLabels, MOV_SEGMENTS.find(s => s.value === key)!)
+                            return {
+                                key,
+                                title: key === 'all' ? 'All MOVs' : seg.label,
+                                value: counts[key],
+                                icon,
+                                tone: (seg.tone === 'neutral' ? 'accent' : seg.tone) as DashboardMetric['tone'],
+                                loading,
+                                ...rest
+                            }
+                        })}
+                    />
+                </motion.div>
+            )}
+
             <motion.div {...rise(0)}>
                 <DashboardFilterBar>
                     <div className='ws-toolbar' data-guide='mov-filter-bar'>
@@ -340,6 +390,15 @@ export const MovWorkspacePage: React.FC<{ role?: MovRole }> = ({ role = 'hod' })
                                 // Disputes only appear when the HOD has one to decide.
                                 options={segments(MOV_SEGMENTS.filter(s => s.value !== 'disputed' || counts.disputed > 0 || status === 'disputed').map(s => segmentLabel(cfg.movLabels, s)), counts)}
                                 aria-label='Filter by status'
+                            />
+                        ) : isPhone ? (
+                            <Segmented
+                                className='ws-toolbar-status mv-status-strip'
+                                block
+                                value={packFilter}
+                                onChange={v => setPackFilter(v as PackFilter)}
+                                options={segments(PACK_SEGMENTS.map(s => segmentLabel(cfg.packLabels, s)), packCounts)}
+                                aria-label='Filter by stage'
                             />
                         ) : (
                             // Packs get tiles: every stage stays in view (2 x 2 on a phone) and each

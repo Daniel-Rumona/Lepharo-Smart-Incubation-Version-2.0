@@ -461,7 +461,7 @@ const SMEOverview: React.FC = () => {
                         icon: <UsergroupAddOutlined />,
                         tone: 'warning' as const
                     }
-                ].map((t, i) => (
+                ].filter(t => !isPhone || t.key === 'smes' || t.key === 'revenue').map((t, i) => (
                     <Col key={t.key} xs={12} xl={6}>
                         <motion.div {...rise(i * 0.05)}>
                             <MetricTile

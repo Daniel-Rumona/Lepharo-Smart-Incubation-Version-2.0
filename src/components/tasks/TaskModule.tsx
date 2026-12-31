@@ -248,7 +248,8 @@ const TaskModule: React.FC = () => {
             </Helmet>
 
             <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
-                {TILES.map(t => {
+                {/* Phones: two tiles (In progress, Overdue), like every page. */}
+                {TILES.filter(t => !isMobile || t.key === 'in_progress' || t.key === 'overdue').map(t => {
                     const active = !showArchived && filters.status === t.key
                     return (
                         <Col key={t.key} xs={12} lg={6}>

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import { useIsMobile } from '@/hooks/useIsMobile'
 import {
     Row,
     List,
@@ -1196,6 +1197,7 @@ export const CoordinatorDashboard:
     React.FC = () => {
         const navigate =
             useNavigate()
+        const isMobile = useIsMobile()
 
         const {
             activeProgramId
@@ -2387,7 +2389,7 @@ export const CoordinatorDashboard:
                             {/*
                               Metrics
                             */}
-                            <Col
+                            {!isMobile && <Col
                                 xs={24}
                                 md={6}
                             >
@@ -2406,13 +2408,14 @@ export const CoordinatorDashboard:
                                     }
                                     subtitle='Required in coordinator scope'
                                 />
-                            </Col>
+                            </Col>}
 
                             <Col
-                                xs={24}
+                                xs={12}
                                 md={6}
                             >
                                 <MetricTile
+                                    compact={isMobile}
                                     icon={
                                         <TeamOutlined
                                             style={{
@@ -2425,11 +2428,11 @@ export const CoordinatorDashboard:
                                     value={
                                         smeCounts.supported
                                     }
-                                    subtitle='Unique SMEs allocated to you'
+                                    subtitle={isMobile ? undefined : 'Unique SMEs allocated to you'}
                                 />
                             </Col>
 
-                            <Col
+                            {!isMobile && <Col
                                 xs={24}
                                 md={6}
                             >
@@ -2448,10 +2451,11 @@ export const CoordinatorDashboard:
                                     }
                                     subtitle='Attended at least one session'
                                 />
-                            </Col>
+                            </Col>}
 
-                            <Col xs={24} md={6}>
+                            <Col xs={12} md={6}>
                                 <MetricTile
+                                    compact={isMobile}
                                     icon={
                                         <MessageOutlined
                                             style={{ fontSize: 18 }}
@@ -2460,7 +2464,7 @@ export const CoordinatorDashboard:
                                     tone='warning'
                                     title='Open Queries'
                                     value={openQueries.length}
-                                    subtitle='Click to view and resolve'
+                                    subtitle={isMobile ? undefined : 'Click to view and resolve'}
                                     onClick={() => setQueriesModalOpen(true)}
                                 />
                             </Col>

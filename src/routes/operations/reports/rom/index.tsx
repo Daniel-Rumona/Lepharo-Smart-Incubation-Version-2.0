@@ -6,6 +6,7 @@ import {
     Col,
     Drawer,
     Empty,
+    Grid,
     InputNumber,
     Modal,
     Progress,
@@ -427,6 +428,8 @@ const DataOrEmpty: React.FC<{
 };
 
 const ROMSegmentedReportsPage: React.FC = () => {
+    // Phones show two metric tiles per section (the app-wide rule).
+    const isPhone = !Grid.useBreakpoint().md;
     const { user } = useFullIdentity();
     const { nameOf } = useDepartmentRoles();
     const { activeProgramId, isAllPrograms } = useActiveProgramId();
@@ -1559,8 +1562,8 @@ const ROMSegmentedReportsPage: React.FC = () => {
     const renderRecruitment = () => (
         <>
             <Row gutter={[16, 16]}>
-                <Col xs={24} sm={12} md={6}>
-                    <MetricTile
+                <Col xs={12} sm={12} md={6}>
+                    <MetricTile compact={isPhone} mobileSubtitle="" wrapperStyle={isPhone ? { height: "100%" } : undefined}
                         title="Applicants"
                         value={timeFilteredApplications.length}
                         subtitle={`${dateFrom.format("DD MMM")} - ${dateTo.format(
@@ -1570,8 +1573,8 @@ const ROMSegmentedReportsPage: React.FC = () => {
                         tone='info'
                     />
                 </Col>
-                <Col xs={24} sm={12} md={6}>
-                    <MetricTile
+                <Col xs={12} sm={12} md={6}>
+                    <MetricTile compact={isPhone} mobileSubtitle="" wrapperStyle={isPhone ? { height: "100%" } : undefined}
                         title="Accepted"
                         value={acceptedApplications.length}
                         subtitle={`${timeFilteredApplications.length
@@ -1586,6 +1589,7 @@ const ROMSegmentedReportsPage: React.FC = () => {
                         tone='success'
                     />
                 </Col>
+                {!isPhone && (
                 <Col xs={24} sm={12} md={6}>
                     <MetricTile
                         title="Pending Review"
@@ -1599,6 +1603,8 @@ const ROMSegmentedReportsPage: React.FC = () => {
                         tone='warning'
                     />
                 </Col>
+                )}
+                {!isPhone && (
                 <Col xs={24} sm={12} md={6}>
                     <MetricTile
                         title="Exited"
@@ -1608,6 +1614,7 @@ const ROMSegmentedReportsPage: React.FC = () => {
                         tone='danger'
                     />
                 </Col>
+                )}
             </Row>
 
             <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
@@ -1693,8 +1700,8 @@ const ROMSegmentedReportsPage: React.FC = () => {
     const renderOnboarding = () => (
         <>
             <Row gutter={[16, 16]}>
-                <Col xs={24} md={8}>
-                    <MetricTile
+                <Col xs={12} md={8}>
+                    <MetricTile compact={isPhone} mobileSubtitle="" wrapperStyle={isPhone ? { height: "100%" } : undefined}
                         title="Accepted Applicants"
                         value={acceptedApplicationsFiltered.length}
                         subtitle="Onboarding cohort in selected window"
@@ -1702,6 +1709,7 @@ const ROMSegmentedReportsPage: React.FC = () => {
                         tone='info'
                     />
                 </Col>
+                {!isPhone && (
                 <Col xs={24} md={8}>
                     <MetricTile
                         title="Documents Signed"
@@ -1711,8 +1719,9 @@ const ROMSegmentedReportsPage: React.FC = () => {
                         tone='success'
                     />
                 </Col>
-                <Col xs={24} md={8}>
-                    <MetricTile
+                )}
+                <Col xs={12} md={8}>
+                    <MetricTile compact={isPhone} mobileSubtitle="" wrapperStyle={isPhone ? { height: "100%" } : undefined}
                         title="Documents Missing"
                         value={documentStats.totalMissing}
                         subtitle="GAP, pre-incubation and MOA checks"
@@ -1865,8 +1874,8 @@ const ROMSegmentedReportsPage: React.FC = () => {
     const renderMaintenance = () => (
         <>
             <Row gutter={[16, 16]}>
-                <Col xs={24} md={8}>
-                    <MetricTile
+                <Col xs={12} md={8}>
+                    <MetricTile compact={isPhone} mobileSubtitle="" wrapperStyle={isPhone ? { height: "100%" } : undefined}
                         title="Required / Gap Items"
                         value={gapAnalysis.required.reduce((sum, value) => sum + value, 0)}
                         subtitle="Still needing assignment"
@@ -1874,8 +1883,8 @@ const ROMSegmentedReportsPage: React.FC = () => {
                         tone='warning'
                     />
                 </Col>
-                <Col xs={24} md={8}>
-                    <MetricTile
+                <Col xs={12} md={8}>
+                    <MetricTile compact={isPhone} mobileSubtitle="" wrapperStyle={isPhone ? { height: "100%" } : undefined}
                         title="Assigned / In Progress"
                         value={gapAnalysis.assigned.reduce((sum, value) => sum + value, 0)}
                         subtitle="Active maintenance work"
@@ -1883,6 +1892,7 @@ const ROMSegmentedReportsPage: React.FC = () => {
                         tone='info'
                     />
                 </Col>
+                {!isPhone && (
                 <Col xs={24} md={8}>
                     <MetricTile
                         title="Completed"
@@ -1892,6 +1902,7 @@ const ROMSegmentedReportsPage: React.FC = () => {
                         tone='success'
                     />
                 </Col>
+                )}
             </Row>
 
             <Row gutter={[16, 16]} style={{ marginTop: 16 }}>

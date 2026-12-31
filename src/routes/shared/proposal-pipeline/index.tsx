@@ -283,27 +283,27 @@ export default function ProposalPipeline() {
                 <Col xs={12} xl={6}>
                     <MetricTile
                         title='Open pipeline' mobileTitle='Open' value={(isMobile ? moneyCompact : money)(metrics.openValue)}
-                        subtitle={`${metrics.openCount} proposal${metrics.openCount === 1 ? '' : 's'} not yet decided`}
+                        subtitle={isMobile ? undefined : `${metrics.openCount} proposal${metrics.openCount === 1 ? '' : 's'} not yet decided`}
                         icon={<GlobalOutlined />} tone='accent' compact={isMobile} />
                 </Col>
-                <Col xs={12} xl={6}>
+                {!isMobile && <Col xs={12} xl={6}>
                     <MetricTile
                         title='Won value' mobileTitle='Won' value={(isMobile ? moneyCompact : money)(metrics.wonValue)}
                         subtitle={`${metrics.wonCount} accepted`}
                         icon={<TrophyOutlined />} tone='success' compact={isMobile} />
-                </Col>
-                <Col xs={12} xl={6}>
+                </Col>}
+                {!isMobile && <Col xs={12} xl={6}>
                     <MetricTile
                         title='Win rate' value={metrics.winRate === null ? '–' : `${metrics.winRate}%`}
                         subtitle={metrics.decided
                             ? `Of ${metrics.decided} decided by the client`
                             : 'No client decisions yet'}
                         icon={<CheckCircleFilled />} tone='info' compact={isMobile} />
-                </Col>
+                </Col>}
                 <Col xs={12} xl={6}>
                     <MetricTile
                         title='Deadlines at risk' mobileTitle='At risk' value={metrics.atRisk}
-                        subtitle={metrics.overdue
+                        subtitle={isMobile ? undefined : metrics.overdue
                             ? `${metrics.overdue} overdue · due within 7 days`
                             : 'Due within 7 days'}
                         icon={<ClockCircleOutlined />}

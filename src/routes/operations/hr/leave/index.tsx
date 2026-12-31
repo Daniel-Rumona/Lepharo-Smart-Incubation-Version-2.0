@@ -41,6 +41,8 @@ const STATUS_LABEL: Record<LeaveStatus, string> = { pending: 'Pending', approved
 const AdminLeaveManagement: React.FC = () => {
     const screens = Grid.useBreakpoint()
     const isMobile = !screens.lg
+    // Phones (< md) show two tiles: Pending and On leave today.
+    const isPhone = !screens.md
     const data = useLeaveData()
     const { employees, employeeById, requests, settings, canManage } = data
 
@@ -227,8 +229,8 @@ const AdminLeaveManagement: React.FC = () => {
                     setStatus('pending')
                 })}
                 {tile('onLeave', 'On leave today', tiles.onLeave, <TeamOutlined />, 'info')}
-                {tile('upcoming', 'Starting in 30 days', tiles.upcoming, <CalendarOutlined />, 'accent')}
-                {tile('days', 'Days taken this year', tiles.daysThisYear, <FieldTimeOutlined />, 'success')}
+                {!isPhone && tile('upcoming', 'Starting in 30 days', tiles.upcoming, <CalendarOutlined />, 'accent')}
+                {!isPhone && tile('days', 'Days taken this year', tiles.daysThisYear, <FieldTimeOutlined />, 'success')}
             </Row>
 
             <DashboardFilterBar>

@@ -49,6 +49,7 @@ import {
 } from 'firebase/firestore'
 import { PageSkeleton } from '@/components/shared/PageSkeleton'
 import { DashboardFilterBar, MotionCard } from '@/components/dashboards/metrics/Header'
+import { MetricsGrid, type DashboardMetric } from '@/components/dashboards/metrics/MetricsGrid'
 import { EntityAvatar } from '@/components/workspace'
 import { StatusPill } from '@/routes/operations/movs/movParts'
 import '@/routes/operations/movs/movs.css'
@@ -1846,6 +1847,26 @@ const DiagnosticPlanConfirmations: React.FC = () => {
                     content="Track departmental and SME confirmations for Development Plans."
                 />
             </Helmet>
+
+            {/* The role's stages as figures; phones show the first two (the
+                waiting ones), as on every page. */}
+            <div style={{ marginBottom: 12 }}>
+                <MetricsGrid
+                    gutter={[12, 12]}
+                    metrics={[
+                        ...STATUS_SEGMENTS.filter(segment => segment.value !== 'all').map((segment, index): DashboardMetric => ({
+                            key: segment.value,
+                            title: segment.label,
+                            value: statusCounts[segment.value] || 0,
+                            icon: segment.tone === 'success' ? <CheckCircleOutlined /> : segment.tone === 'info' ? <TeamOutlined /> : <ClockCircleOutlined />,
+                            tone: segment.tone as DashboardMetric['tone'],
+                            important: index < 2,
+                            loading: listLoading
+                        })),
+                        { key: 'all', title: 'All plans', value: statusCounts.all || 0, icon: <FileTextOutlined />, tone: 'accent', loading: listLoading }
+                    ]}
+                />
+            </div>
 
             <DashboardFilterBar>
                 <div className="ws-toolbar" data-guide="dp-confirmation-filters">

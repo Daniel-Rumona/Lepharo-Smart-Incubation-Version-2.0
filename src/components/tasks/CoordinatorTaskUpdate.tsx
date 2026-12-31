@@ -1193,15 +1193,19 @@ export default function CoordinatorTasksOnly() {
                 />
             ) : null}
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12, marginBottom: 16 }}>
-                {metricDefinitions.filter(metric => metric.alwaysVisible || metric.count > 0).map(metric => (
+            {/* Phones: two tiles (In Progress, Overdue), compact, no subtitles. */}
+            <div style={{ display: 'grid', gridTemplateColumns: screens.md ? 'repeat(auto-fit, minmax(190px, 1fr))' : 'repeat(2, minmax(0, 1fr))', gap: 12, marginBottom: 16 }}>
+                {metricDefinitions.filter(metric => screens.md
+                    ? metric.alwaysVisible || metric.count > 0
+                    : metric.key === 'in_progress' || metric.key === 'overdue').map(metric => (
                     <MetricTile
                         key={metric.key}
                         icon={metric.icon}
                         tone={metric.tone}
                         title={metric.title}
                         value={metric.value}
-                        subtitle={metric.subtitle}
+                        subtitle={screens.md ? metric.subtitle : undefined}
+                        compact={!screens.md}
                         onClick={metric.filter ? () => setStatusFilter(current => current === metric.filter ? 'all' : metric.filter!) : undefined}
                         wrapperStyle={metric.filter && statusFilter === metric.filter ? {
                             borderColor: token.colorPrimary,

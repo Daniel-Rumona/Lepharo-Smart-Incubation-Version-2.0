@@ -173,7 +173,8 @@ const ApplicationsPage: React.FC = () => {
             </Helmet>
 
             <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
-                {STAT_TILES.map(t => (
+                {/* Phones: the first two tiles only (the app-wide rule). */}
+                {STAT_TILES.slice(0, isMobile ? 2 : undefined).map(t => (
                     // Read-only summaries; status is filtered from the toolbar.
                     <Col key={t.key} xs={12} lg={6}>
                         <MetricTile

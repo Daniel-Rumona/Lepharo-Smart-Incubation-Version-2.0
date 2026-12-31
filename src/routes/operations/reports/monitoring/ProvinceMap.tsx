@@ -19,6 +19,7 @@ import {
     Skeleton,
     Segmented,
     Progress,
+    Grid,
     theme,
 } from "antd";
 import {
@@ -1366,6 +1367,9 @@ const SAProvincesDrillMap: React.FC<Props> = ({
                     ? `In ${selectedProvince}`
                     : "Nationally";
 
+    // Phones show two tiles without subtitles (the app-wide rule).
+    const isPhone = !Grid.useBreakpoint().md;
+
     // Same thresholds as the pin colours.
     const completionTone: MetricTone = !scopeStats.interventions
         ? "neutral"
@@ -1414,7 +1418,7 @@ const SAProvincesDrillMap: React.FC<Props> = ({
                     <div
                         style={{
                             display: "grid",
-                            gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))",
+                            gridTemplateColumns: isPhone ? "repeat(2, minmax(0, 1fr))" : "repeat(auto-fit, minmax(135px, 1fr))",
                             gap: 8,
                             marginBottom: 16,
                         }}
@@ -1427,7 +1431,7 @@ const SAProvincesDrillMap: React.FC<Props> = ({
                                     tone="accent"
                                     title="Accepted"
                                     value={scopeStats.incubatees}
-                                    subtitle={scopeLabel}
+                                    subtitle={isPhone ? undefined : scopeLabel}
                                     wrapperStyle={{ height: "100%" }}
                                 />
                             ) : (
@@ -1437,7 +1441,7 @@ const SAProvincesDrillMap: React.FC<Props> = ({
                                     tone="accent"
                                     title="Interventions"
                                     value={scopeStats.interventions}
-                                    subtitle={scopeLabel}
+                                    subtitle={isPhone ? undefined : scopeLabel}
                                     wrapperStyle={{ height: "100%" }}
                                 />
                             )}
@@ -1449,11 +1453,11 @@ const SAProvincesDrillMap: React.FC<Props> = ({
                                 tone={completionTone}
                                 title="Completed"
                                 value={`${completionRate(scopeStats)}%`}
-                                subtitle={`${scopeStats.completed} of ${scopeStats.interventions} done`}
+                                subtitle={isPhone ? undefined : `${scopeStats.completed} of ${scopeStats.interventions} done`}
                                 wrapperStyle={{ height: "100%" }}
                             />
                         </div>
-                        <div>
+                        {!isPhone && <div>
                             <MetricTile
                                 compact
                                 icon={<TeamOutlined />}
@@ -1463,7 +1467,7 @@ const SAProvincesDrillMap: React.FC<Props> = ({
                                 subtitle="With interventions"
                                 wrapperStyle={{ height: "100%" }}
                             />
-                        </div>
+                        </div>}
                     </div>
 
                     <HighchartsReact highcharts={Highcharts} options={monthlyChartOptions} />

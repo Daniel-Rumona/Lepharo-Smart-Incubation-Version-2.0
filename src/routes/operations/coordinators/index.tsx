@@ -1610,8 +1610,7 @@ export const CoordinatorsPage: React.FC = () => {
                         mobileTitle='Total'
                         compact={isMobile}
                         value={totals.total}
-                        subtitle='Deduped view'
-                        mobileSubtitle='All centers'
+                        subtitle={isMobile ? undefined : 'Deduped view'}
                     />
                 </Col>
 
@@ -1623,11 +1622,12 @@ export const CoordinatorsPage: React.FC = () => {
                         mobileTitle='Active'
                         compact={isMobile}
                         value={totals.active}
-                        subtitle={`${totals.inactive} inactive`}
+                        subtitle={isMobile ? undefined : `${totals.inactive} inactive`}
                     />
                 </Col>
 
-                <Col xs={12} md={12} xl={6}>
+                {/* Phones show two tiles: Total and Active. */}
+                {!isMobile && <Col xs={12} md={12} xl={6}>
                     <MetricTile
                         icon={<StarOutlined />}
                         tone='warning'
@@ -1638,9 +1638,9 @@ export const CoordinatorsPage: React.FC = () => {
                         subtitle='Across visible coordinators'
                         mobileSubtitle='Visible ones'
                     />
-                </Col>
+                </Col>}
 
-                <Col xs={12} md={12} xl={6}>
+                {!isMobile && <Col xs={12} md={12} xl={6}>
                     <MetricTile
                         icon={<UserSwitchOutlined />}
                         tone='info'
@@ -1651,7 +1651,7 @@ export const CoordinatorsPage: React.FC = () => {
                         subtitle='Mapped across all assignees'
                         mobileSubtitle='All assignees'
                     />
-                </Col>
+                </Col>}
             </Row>
 
             {isMobile ? (

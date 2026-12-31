@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { useIsMobile } from '@/hooks/useIsMobile'
 import {
     Alert,
     Button,
@@ -394,6 +395,7 @@ const TableSkeleton: React.FC<{ borderColor: string }> = ({ borderColor }) => (
 )
 
 const DataExportPage: React.FC = () => {
+    const isMobile = useIsMobile()
     const { token } = theme.useToken()
     const { user, loading: identityLoading } = useFullIdentity()
     const { nameOf } = useDepartmentRoles()
@@ -1103,7 +1105,8 @@ const DataExportPage: React.FC = () => {
                                 tone='info'
                                 title="Sources selected"
                                 value={selected.length}
-                                subtitle="Exported as separate Excel sheets"
+                                subtitle={isMobile ? undefined : "Exported as separate Excel sheets"}
+                                compact={isMobile}
                             />
                         </Col>
 
@@ -1113,7 +1116,8 @@ const DataExportPage: React.FC = () => {
                                 tone='success'
                                 title="Records loaded"
                                 value={totalLoaded.toLocaleString()}
-                                subtitle="Ready for export"
+                                subtitle={isMobile ? undefined : "Ready for export"}
+                                compact={isMobile}
                             />
                         </Col>
                     </Row>

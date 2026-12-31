@@ -382,7 +382,8 @@ const SurveysDetailsPage: React.FC = () => {
             </Helmet>
 
             <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
-                {tiles.map((tile, i) => (
+                {/* Phones: two tiles (Response rate, Awaiting), like every page. */}
+                {tiles.filter(tile => !isMobile || tile.key === 'rate' || tile.key === 'awaiting').map((tile, i) => (
                     <Col key={tile.key} xs={12} lg={6}>
                         <motion.div {...rise(i * 0.05)}>
                             <MetricTile

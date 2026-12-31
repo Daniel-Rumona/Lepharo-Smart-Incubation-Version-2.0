@@ -355,7 +355,7 @@ const DataExportSettingsPage: React.FC = () => {
             </Helmet>
 
             <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
-                {tiles.map((t, i) => (
+                {(isMobile ? tiles.filter(t => t.key === 'with' || t.key === 'none') : tiles).map((t, i) => (
                     <Col key={t.key} xs={12} lg={6}>
                         <motion.div {...rise(i * 0.05)}>
                             <MetricTile

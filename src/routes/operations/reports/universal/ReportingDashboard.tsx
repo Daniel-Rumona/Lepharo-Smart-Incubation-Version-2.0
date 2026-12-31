@@ -802,8 +802,8 @@ const ReportingDashboard: React.FC = () => {
                         ),
                         tone: METRIC_TONES.overdue,
                     },
-                ].map((metric, index, all) => (
-                    // Phones: two tiles a row, the odd one out spans the row.
+                    // Phones show two tiles (the app-wide rule): reach and completion.
+                ].slice(0, isMobile ? 2 : undefined).map((metric, index, all) => (
                     <Col
                         {...(isMobile
                             ? { span: index === all.length - 1 && all.length % 2 ? 24 : 12 }

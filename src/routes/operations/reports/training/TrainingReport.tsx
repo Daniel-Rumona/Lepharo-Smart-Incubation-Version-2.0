@@ -464,7 +464,8 @@ export default function TrainingReport({ training }: { training: Training }) {
     return (
         <div className={isMobile ? "reporting-dashboard reporting-dashboard-mobile" : "reporting-dashboard"} style={{ padding: isMobile ? "8px 12px" : "10px 24px" }}>
             <Row gutter={isMobile ? [10, 10] : [16, 16]} style={{ marginBottom: 16, marginTop: isMobile ? 8 : 16 }}>
-                {metrics.map((m, index, all) => (
+                {/* Phones: two tiles (the app-wide rule), enrolled and attendance. */}
+                {metrics.slice(0, isMobile ? 2 : undefined).map((m, index, all) => (
                     <Col key={m.title} {...(isMobile ? { span: index === all.length - 1 && all.length % 2 ? 24 : 12 } : { flex: "1 1 190px" })}>
                         <MetricTile title={m.title} mobileTitle={m.mobileTitle} compact={isMobile} value={m.value} icon={m.icon} tone={m.tone} />
                     </Col>

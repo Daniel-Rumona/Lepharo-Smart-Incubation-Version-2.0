@@ -223,6 +223,9 @@ export default function GroupMovementTimeline() {
                 graduatedTile
             ]
 
+    // Phones show the two tiles each role acts on.
+    const phoneTileKeys = isROM ? ['ready', 'needs'] : isME ? ['pending', 'confirmed'] : ['ready', 'pending']
+
     return (
         <div className='ws-page'>
             <Helmet>
@@ -231,7 +234,7 @@ export default function GroupMovementTimeline() {
             {contextHolder}
 
             <Row className='gpx-metrics' gutter={[12, 12]} style={{ marginBottom: 12 }}>
-                {tiles.map((t, i) => (
+                {(isMobile ? tiles.filter(t => phoneTileKeys.includes(t.key)) : tiles).map((t, i) => (
                     // Read-only summaries; groups and movement states are filtered from the toolbar.
                     <Col key={t.key} xs={12} lg={6}>
                         <motion.div {...rise(i * 0.05)}>

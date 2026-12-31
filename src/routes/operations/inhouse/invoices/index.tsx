@@ -475,10 +475,13 @@ const ConsolidatedInvoicePacks: React.FC = () => {
                         title='Awaiting Decision'
                         value={metrics.awaiting}
                         subtitle={
-                            metrics.awaitingMissingInvoice
-                                ? `${metrics.awaitingMissingInvoice} without an invoice`
-                                : 'All have invoices'
+                            isMobile
+                                ? undefined
+                                : metrics.awaitingMissingInvoice
+                                    ? `${metrics.awaitingMissingInvoice} without an invoice`
+                                    : 'All have invoices'
                         }
+                        compact={isMobile}
                         loading={loading}
                     />
                 </Col>
@@ -488,7 +491,8 @@ const ConsolidatedInvoicePacks: React.FC = () => {
                         tone='success'
                         title='Approved'
                         value={metrics.approved}
-                        subtitle={`${formatMoney(metrics.approvedAmount)} paid`}
+                        subtitle={isMobile ? undefined : `${formatMoney(metrics.approvedAmount)} paid`}
+                        compact={isMobile}
                         loading={loading}
                     />
                 </Col>

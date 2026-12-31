@@ -1265,7 +1265,7 @@ const ClockinPage = () => {
                     )}
                     {isMobile && <div style={{ marginBottom: 12 }}>{todayCard}</div>}
                     <Row gutter={isMobile ? [10, 10] : [16, 16]} className='timesheet-metrics'>
-                        <Col xs={12} sm={12} xl={6}>
+                        {!isMobile && <Col xs={12} sm={12} xl={6}>
                             <MetricTile
                                 icon={<ClockCircleOutlined />}
                                 tone='info'
@@ -1275,7 +1275,7 @@ const ClockinPage = () => {
                                 value={branchSchedule.error ? 'Unavailable' : formatMinutes(filteredExpectedMinutes)}
                                 subtitle={`Days worked: ${filteredWorkedDaysCount}/${filteredExpectedDays}`}
                             />
-                        </Col>
+                        </Col>}
                         <Col xs={12} sm={12} xl={6}>
                             <MetricTile
                                 icon={<CheckCircleOutlined />}
@@ -1284,8 +1284,7 @@ const ClockinPage = () => {
                                 mobileTitle='Worked'
                                 compact={isMobile}
                                 value={formatMinutes(filteredWorkedMinutes)}
-                                subtitle='Recorded in selected period'
-                                mobileSubtitle='In this period'
+                                subtitle={isMobile ? undefined : 'Recorded in selected period'}
                             />
                         </Col>
                         <Col xs={12} sm={12} xl={6}>
@@ -1296,11 +1295,10 @@ const ClockinPage = () => {
                                 mobileTitle='Late'
                                 compact={isMobile}
                                 value={`${filteredLateMinutes}m`}
-                                subtitle='Accumulated late minutes'
-                                mobileSubtitle='Minutes late'
+                                subtitle={isMobile ? undefined : 'Accumulated late minutes'}
                             />
                         </Col>
-                        <Col xs={12} sm={12} xl={6}>
+                        {!isMobile && <Col xs={12} sm={12} xl={6}>
                             <MetricTile
                                 icon={<ExclamationCircleOutlined />}
                                 tone='info'
@@ -1311,7 +1309,7 @@ const ClockinPage = () => {
                                 subtitle='In the selected period'
                                 mobileSubtitle='In this period'
                             />
-                        </Col>
+                        </Col>}
                     </Row>
 
                     <Row gutter={[16, 16]}>

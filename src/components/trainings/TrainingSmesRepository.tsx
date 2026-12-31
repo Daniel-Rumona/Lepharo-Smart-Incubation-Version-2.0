@@ -321,7 +321,8 @@ export default function TrainingSmesRepository({
           { key: "enrolled", title: "Enrolled", value: counts.enrolled, icon: <CheckCircleOutlined />, tone: "success" as const },
           { key: "unassigned", title: isPhone ? "Awaiting" : "Awaiting training", value: counts.unassigned, icon: <ClockCircleOutlined />, tone: "warning" as const },
           { key: "discontinued", title: "Discontinued", value: counts.discontinued, icon: <StopOutlined />, tone: "danger" as const },
-        ].map((t) => (
+        // Phones: two tiles (SMEs, Awaiting), like every page.
+        ].filter((t) => !isPhone || t.key === "all" || t.key === "unassigned").map((t) => (
           <Col key={t.key} xs={12} xl={6}>
             <MetricTile title={t.title} value={t.value} icon={t.icon} tone={t.tone} loading={loading} compact={isPhone} />
           </Col>

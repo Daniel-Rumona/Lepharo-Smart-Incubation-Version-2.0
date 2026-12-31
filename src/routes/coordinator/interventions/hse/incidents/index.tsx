@@ -319,7 +319,7 @@ const IncidentsPage: React.FC = () => {
 
             <motion.div {...rise(0)}>
                 <Row data-guide='incident-metrics' gutter={[12, 12]} style={{ marginBottom: 12 }}>
-                    {tiles.map(tile => (
+                    {(isMobile ? tiles.filter(tile => tile.key === 'total' || tile.key === 'serious') : tiles).map(tile => (
                         <Col key={tile.key} xs={12} md={8} lg={{ flex: '1 1 0' }} style={{ minWidth: 0 }}>
                             <MetricTile
                                 icon={tile.icon}
@@ -327,7 +327,7 @@ const IncidentsPage: React.FC = () => {
                                 title={tile.title}
                                 mobileTitle={tile.mobileTitle}
                                 value={tile.value}
-                                subtitle={tile.subtitle}
+                                subtitle={isMobile ? undefined : tile.subtitle}
                                 loading={loading}
                                 compact={isMobile}
                                 clickable={Boolean(tile.segment)}

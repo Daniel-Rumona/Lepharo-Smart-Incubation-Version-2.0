@@ -16,7 +16,8 @@ import {
   Form,
   Typography,
   Alert,
-  Tooltip
+  Tooltip,
+  Grid
 } from 'antd'
 import {
   ClockCircleOutlined,
@@ -56,6 +57,8 @@ const UNASSIGNED = '__unassigned'
 const looksLikeId = (value?: string) => !value || /^[A-Za-z0-9]{20,}$/.test(value.trim())
 
 const CenterCoordinatorFollowUps: React.FC = () => {
+  // Phones show two tiles (the actionable pair): Pending and Overdue.
+  const isPhone = !Grid.useBreakpoint().md
   const [followUps, setFollowUps] = useState<FollowUp[]>([])
   const [filteredFollowUps, setFilteredFollowUps] = useState<FollowUp[]>([])
   const [loading, setLoading] = useState(true)
@@ -585,7 +588,7 @@ const CenterCoordinatorFollowUps: React.FC = () => {
     <div style={{ padding: '24px', minHeight: '100vh' }}>
       {/* Statistics */}
       <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
-        <Col xs={24} sm={12} xl={6}>
+        {!isPhone && <Col xs={24} sm={12} xl={6}>
           <MetricTile
             {...metricProps('all')}
             loading={loading}
@@ -595,30 +598,32 @@ const CenterCoordinatorFollowUps: React.FC = () => {
             value={stats.total}
             subtitle='Click to show all'
           />
-        </Col>
-        <Col xs={24} sm={12} xl={6}>
+        </Col>}
+        <Col xs={12} sm={12} xl={6}>
           <MetricTile
             {...metricProps('Pending')}
+            compact={isPhone}
             loading={loading}
             icon={<ClockCircleOutlined />}
             tone='warning'
             title='Pending'
             value={stats.pending}
-            subtitle='Waiting to be actioned'
+            subtitle={isPhone ? undefined : 'Waiting to be actioned'}
           />
         </Col>
-        <Col xs={24} sm={12} xl={6}>
+        <Col xs={12} sm={12} xl={6}>
           <MetricTile
             {...metricProps('Overdue')}
+            compact={isPhone}
             loading={loading}
             icon={<ExclamationCircleOutlined />}
             tone='danger'
             title='Overdue'
             value={stats.overdue}
-            subtitle='Past their scheduled date'
+            subtitle={isPhone ? undefined : 'Past their scheduled date'}
           />
         </Col>
-        <Col xs={24} sm={12} xl={6}>
+        {!isPhone && <Col xs={24} sm={12} xl={6}>
           <MetricTile
             {...metricProps('Completed')}
             loading={loading}
@@ -628,7 +633,7 @@ const CenterCoordinatorFollowUps: React.FC = () => {
             value={stats.completed}
             subtitle='Done and closed'
           />
-        </Col>
+        </Col>}
       </Row>
 
       {/* Follow-ups Table */}

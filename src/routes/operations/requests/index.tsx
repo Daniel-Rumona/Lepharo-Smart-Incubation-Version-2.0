@@ -41,7 +41,7 @@ import {
   getDoc
 } from 'firebase/firestore'
 import { MotionCard } from '@/components/dashboards/metrics/Header'
-import { MetricTile } from '@/components/dashboards/metrics/MetricTile'
+import { MetricsGrid } from '@/components/dashboards/metrics/MetricsGrid'
 import { useDepartmentRoles } from '@/services/departmentRoles'
 const { Title, Text } = Typography
 const { Option } = Select
@@ -308,23 +308,17 @@ const InterventionsRequests: React.FC = () => {
         <title>Intervention Requests</title>
       </Helmet>
 
-      <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
-        <Col xs={24} sm={12} md={6}>
-          <MotionCard><MetricTile title='Total Requests' value={interventions.length} icon={<InboxOutlined />} tone='accent' /></MotionCard>
-        </Col>
-
-        <Col xs={24} sm={12} md={6}>
-          <MotionCard><MetricTile title='Pending' value={interventions.filter(item => item.status === 'pending').length} icon={<ClockCircleOutlined />} tone='warning' /></MotionCard>
-        </Col>
-
-        <Col xs={24} sm={12} md={6}>
-          <MotionCard><MetricTile title='Accepted' value={interventions.filter(item => item.status === 'accepted').length} icon={<CheckCircleOutlined />} tone='success' /></MotionCard>
-        </Col>
-
-        <Col xs={24} sm={12} md={6}>
-          <MotionCard><MetricTile title='Rejected' value={interventions.filter(item => item.status === 'rejected').length} icon={<CloseCircleOutlined />} tone='danger' /></MotionCard>
-        </Col>
-      </Row>
+      {/* Phones show two tiles (MetricsGrid): Total and Pending. */}
+      <div style={{ marginBottom: 24 }}>
+        <MetricsGrid
+          metrics={[
+            { key: 'total', title: 'Total Requests', value: interventions.length, icon: <InboxOutlined />, tone: 'accent', important: true },
+            { key: 'pending', title: 'Pending', value: interventions.filter(item => item.status === 'pending').length, icon: <ClockCircleOutlined />, tone: 'warning', important: true },
+            { key: 'accepted', title: 'Accepted', value: interventions.filter(item => item.status === 'accepted').length, icon: <CheckCircleOutlined />, tone: 'success' },
+            { key: 'rejected', title: 'Rejected', value: interventions.filter(item => item.status === 'rejected').length, icon: <CloseCircleOutlined />, tone: 'danger' }
+          ]}
+        />
+      </div>
       <MotionCard
         filterBar={
           <Row gutter={[12, 12]} style={{ width: '100%' }}>

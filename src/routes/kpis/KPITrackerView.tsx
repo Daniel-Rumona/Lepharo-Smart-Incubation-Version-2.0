@@ -10,6 +10,8 @@ import { useDepartmentRoles } from '@/services/departmentRoles'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
 import { useColorMode } from '@/contexts/ThemeContext'
 import { DashboardFilterBar, MotionCard } from '@/components/dashboards/metrics/Header'
+import { MetricsGrid } from '@/components/dashboards/metrics/MetricsGrid'
+import { AimOutlined, EditOutlined, FallOutlined, RiseOutlined, TrophyOutlined } from '@ant-design/icons'
 import { DepartmentSelect } from '@/components/kpis/builder/DepartmentSelect'
 import {
     STATUS_ORDER,
@@ -328,6 +330,19 @@ const KPITrackerView: React.FC = () => {
 
     return (
         <div className='ws-page'>
+            {/* Phones show the two marked important (MetricsGrid). */}
+            <motion.div {...rise(0)} style={{ marginBottom: 12 }}>
+                <MetricsGrid
+                    gutter={[12, 12]}
+                    metrics={[
+                        { key: 'total', title: 'KPIs tracked', mobileTitle: 'KPIs', value: counts.total, icon: <AimOutlined />, tone: 'accent', loading: defsLoading || rowsLoading },
+                        { key: 'achieved', title: 'Achieved', value: counts.achieved, icon: <TrophyOutlined />, tone: 'success', loading: defsLoading || rowsLoading },
+                        { key: 'on-track', title: 'On track', value: counts.onTrack, icon: <RiseOutlined />, tone: 'info', loading: defsLoading || rowsLoading },
+                        { key: 'behind', title: 'Behind target', mobileTitle: 'Behind', value: counts.behind, icon: <FallOutlined />, tone: 'danger', important: true, loading: defsLoading || rowsLoading },
+                        { key: 'update', title: 'Need an update', mobileTitle: 'To update', value: counts.update, icon: <EditOutlined />, tone: 'warning', important: true, loading: defsLoading || rowsLoading }
+                    ]}
+                />
+            </motion.div>
             <motion.div {...rise(0)}>
                 <DashboardFilterBar>
                     <div className='ws-toolbar'>

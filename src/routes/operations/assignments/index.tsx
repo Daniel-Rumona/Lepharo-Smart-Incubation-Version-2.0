@@ -5402,7 +5402,10 @@ export const InterventionsAssignments: React.FC = () => {
                 style={{ marginBottom: 12 }}
                 wrap
             >
-                {progressCards.map((c, i) => (
+                {(isMobile
+                    ? progressCards.filter(c => ['Assigned / Required', 'Completed / Assigned'].includes(c.title))
+                    : progressCards
+                ).map((c, i) => (
                     <Col xs={12} sm={12} lg={6} key={c.title} className="asx-metric-col">
                         <MetricTile
                             loading={loading}

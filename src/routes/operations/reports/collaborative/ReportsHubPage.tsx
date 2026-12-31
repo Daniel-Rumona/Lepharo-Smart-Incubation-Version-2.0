@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { App, Button, Drawer, Dropdown, Empty, Grid, Input, Pagination, Progress, Segmented, Select } from 'antd'
-import { DeleteOutlined, FileTextOutlined, MoreOutlined, PlusOutlined, SearchOutlined, SyncOutlined } from '@ant-design/icons'
+import { CheckCircleOutlined, DeleteOutlined, EditOutlined, EyeOutlined, FileTextOutlined, MoreOutlined, PlusOutlined, SearchOutlined, SyncOutlined } from '@ant-design/icons'
 import { db } from '@/firebase'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
 import { DashboardFilterBar, MotionCard } from '@/components/dashboards/metrics/Header'
+import { MetricsGrid } from '@/components/dashboards/metrics/MetricsGrid'
 import { StatusPill } from '@/routes/operations/movs/movParts'
 import { deleteReport, getReportTemplateSignature, listenReportBlocks, listenReportsForUser, syncReportWithTemplate } from './services/reportsService'
 import { listenReportTemplatesForUser } from './services/reportTemplatesService'
@@ -208,6 +209,18 @@ const ReportsHubPage: React.FC<Props> = ({ user, onCreate, onManageTemplates, on
 
     return (
         <>
+            {/* Phones show the two marked important, as on every page. */}
+            <div style={{ marginBottom: 12 }}>
+                <MetricsGrid
+                    gutter={[12, 12]}
+                    metrics={[
+                        { key: 'writing', title: 'Writing', value: counts.writing, icon: <EditOutlined />, tone: 'info', important: true, loading: !loaded },
+                        { key: 'review', title: 'Waiting for review', mobileTitle: 'In review', value: counts.review, icon: <EyeOutlined />, tone: 'warning', important: true, loading: !loaded },
+                        { key: 'done', title: 'Done', value: counts.done, icon: <CheckCircleOutlined />, tone: 'success', loading: !loaded },
+                        { key: 'all', title: 'All reports', value: counts.all, icon: <FileTextOutlined />, tone: 'accent', loading: !loaded }
+                    ]}
+                />
+            </div>
             <DashboardFilterBar>
                 <div className="ws-toolbar">
                     <Segmented

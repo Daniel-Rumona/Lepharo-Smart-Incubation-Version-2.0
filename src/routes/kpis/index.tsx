@@ -1060,7 +1060,7 @@ const KPIManager: React.FC = () => {
     return (
         <div className='ws-page'>
             <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
-                {tiles.map((t, i) => (
+                {(isPhone ? tiles.filter(t => t.key === 'total' || t.key === 'missing') : tiles).map((t, i) => (
                     <Col key={t.key} xs={12} xl={6}>
                         <motion.div {...rise(i * 0.05)}>
                             <MetricTile title={t.title} value={t.value} icon={t.icon} tone={t.tone} loading={loading} compact={isPhone} />

@@ -535,10 +535,10 @@ const ImpactAnalyticsPage: React.FC = () => {
             <Helmet><title>Impact Analytics | Smart Incubation</title></Helmet>
             <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
                 <Col xs={12} lg={6}>
-                    <MetricTile compact={isMobile} loading={loading} icon={<RiseOutlined />} tone='success' title='Reportable' value={counts.reportable} subtitle='10+ SMEs each side' />
+                    <MetricTile compact={isMobile} loading={loading} icon={<RiseOutlined />} tone='success' title='Reportable' value={counts.reportable} subtitle={isMobile ? undefined : '10+ SMEs each side'} />
                 </Col>
                 <Col xs={12} lg={6}>
-                    <MetricTile compact={isMobile} loading={loading} icon={<ExperimentOutlined />} tone='warning' title='Early signals' value={counts.early} subtitle='5 to 9 SMEs' />
+                    <MetricTile compact={isMobile} loading={loading} icon={<ExperimentOutlined />} tone='warning' title='Early signals' value={counts.early} subtitle={isMobile ? undefined : '5 to 9 SMEs'} />
                 </Col>
                 {isMobile ? null : (
                 <>

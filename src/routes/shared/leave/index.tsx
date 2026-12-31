@@ -42,6 +42,7 @@ import {
 import { db } from '@/firebase'
 import { MotionCard } from '@/components/dashboards/metrics/Header'
 import { MetricTile } from '@/components/dashboards/metrics/MetricTile'
+import { useIsMobile } from '@/hooks/useIsMobile'
 import { PageSkeleton } from '@/components/shared/PageSkeleton'
 import { useFullIdentity } from '@/hooks/useFullIdentity'
 import { countLeaveDays } from '@/routes/operations/hr/leave/types'
@@ -53,6 +54,7 @@ const { RangePicker } = DatePicker
 
 const EmployeeLeave = () => {
     const { user, isViewingAs } = useFullIdentity()
+    const isMobile = useIsMobile()
     const [requestModalOpen, setRequestModalOpen] = useState(false)
     const [submitting, setSubmitting] = useState(false)
     const [requestSearch, setRequestSearch] = useState('')
@@ -523,29 +525,31 @@ const EmployeeLeave = () => {
             }}
         >
             <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
-                <Col xs={24} sm={12} xl={6}>
+                <Col xs={12} sm={12} xl={6}>
                     <MotionCard>
                         <MetricTile
                             title='Total Requests'
                             value={requestMetrics.total}
-                            subtitle='All leave applications'
+                            subtitle={isMobile ? undefined : 'All leave applications'}
+                            compact={isMobile}
                             icon={<FileTextOutlined />}
                             tone='accent'
                         />
                     </MotionCard>
                 </Col>
-                <Col xs={24} sm={12} xl={6}>
+                <Col xs={12} sm={12} xl={6}>
                     <MotionCard>
                         <MetricTile
                             title='Pending'
                             value={requestMetrics.pending}
-                            subtitle='Awaiting a decision'
+                            subtitle={isMobile ? undefined : 'Awaiting a decision'}
+                            compact={isMobile}
                             icon={<ClockCircleOutlined />}
                             tone='warning'
                         />
                     </MotionCard>
                 </Col>
-                <Col xs={24} sm={12} xl={6}>
+                {!isMobile && (<Col xs={12} sm={12} xl={6}>
                     <MotionCard>
                         <MetricTile
                             title='Approved'
@@ -555,8 +559,8 @@ const EmployeeLeave = () => {
                             tone='success'
                         />
                     </MotionCard>
-                </Col>
-                <Col xs={24} sm={12} xl={6}>
+                </Col>)}
+                {!isMobile && (<Col xs={12} sm={12} xl={6}>
                     <MotionCard>
                         <MetricTile
                             title='Rejected'
@@ -566,7 +570,7 @@ const EmployeeLeave = () => {
                             tone='danger'
                         />
                     </MotionCard>
-                </Col>
+                </Col>)}
             </Row>
 
             <Row gutter={[16, 16]} align='top'>

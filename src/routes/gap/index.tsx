@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Empty, Input, Pagination, Segmented } from 'antd'
-import { SearchOutlined } from '@ant-design/icons'
+import { CheckCircleOutlined, ClockCircleOutlined, ExclamationCircleOutlined, SearchOutlined, TeamOutlined } from '@ant-design/icons'
 import { Helmet } from 'react-helmet'
 import { collection, getDocs, query, where } from 'firebase/firestore'
 import { db } from '@/firebase'
@@ -11,6 +11,7 @@ import { isQuantilytixDomain } from '@/utils/quantilytixAccess'
 import { chunk } from '@/types/types'
 import { DashboardFilterBar, MotionCard } from '@/components/dashboards/metrics/Header'
 import { EntityAvatar } from '@/components/workspace'
+import { MetricsGrid } from '@/components/dashboards/metrics/MetricsGrid'
 import { StatusPill } from '@/routes/operations/movs/movParts'
 import '@/routes/operations/movs/movs.css'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
@@ -310,6 +311,18 @@ const GAPAnalysisTable: React.FC = () => {
                 <PageSkeleton variant='list' />
             ) : (
                 <>
+                    {/* Phones show the two marked important (MetricsGrid). */}
+                    <div style={{ marginBottom: 12 }}>
+                        <MetricsGrid
+                            gutter={[12, 12]}
+                            metrics={[
+                                { key: 'all', title: 'SMEs with a GAP', mobileTitle: 'SMEs', value: counts.all, icon: <TeamOutlined />, tone: 'accent' },
+                                { key: 'pending', title: 'To confirm', value: counts.pending, icon: <ClockCircleOutlined />, tone: 'warning', important: true },
+                                { key: 'confirmed', title: 'Confirmed', value: counts.confirmed, icon: <CheckCircleOutlined />, tone: 'success', important: true },
+                                { key: 'missing', title: 'Not uploaded', value: counts.missing, icon: <ExclamationCircleOutlined />, tone: 'danger' }
+                            ]}
+                        />
+                    </div>
                     <DashboardFilterBar>
                         <div className='ws-toolbar'>
                             <Segmented

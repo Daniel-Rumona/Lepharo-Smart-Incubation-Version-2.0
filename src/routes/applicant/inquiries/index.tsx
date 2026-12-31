@@ -2833,7 +2833,7 @@ const ApplicantInquiries: React.FC = () => {
                     marginBottom: 16
                 }}
             >
-                {metricCards.map(
+                {(isMobile ? metricCards.slice(0, 2) : metricCards).map(
                     metric => (
                         <Col
                             key={

@@ -404,10 +404,11 @@ const FinanceRequests: React.FC = () => {
                         tone='warning'
                         title='Needs Finance Action'
                         value={metrics.actionCount}
-                        subtitle={`${plural(metrics.quotations, 'quotation')} · ${plural(
+                        subtitle={isMobile ? undefined : `${plural(metrics.quotations, 'quotation')} · ${plural(
                             metrics.invoices,
                             'invoice'
                         )}`}
+                        compact={isMobile}
                         loading={loading}
                     />
                 </Col>
@@ -417,7 +418,8 @@ const FinanceRequests: React.FC = () => {
                         tone='success'
                         title='Paid'
                         value={formatMoney(metrics.paidAmount)}
-                        subtitle={plural(metrics.paidCount, 'request')}
+                        subtitle={isMobile ? undefined : plural(metrics.paidCount, 'request')}
+                        compact={isMobile}
                         loading={loading}
                     />
                 </Col>

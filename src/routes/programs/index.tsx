@@ -84,6 +84,7 @@ import dayjs from 'dayjs'
 import { Helmet } from 'react-helmet'
 import { motion, AnimatePresence } from 'framer-motion'
 import { DashboardFilterBar, MotionCard } from '@/components/dashboards/metrics/Header'
+import { MetricsGrid, type DashboardMetric } from '@/components/dashboards/metrics/MetricsGrid'
 import '@/components/workspace'
 import { StatusPill } from '@/routes/operations/movs/movParts'
 import '@/routes/operations/movs/movs.css'
@@ -3020,6 +3021,26 @@ const ProgramManager: React.FC = () => {
                 <DashboardLoader label='Getting your programs ready' />
             ) : (
                 <>
+                    {/* Programmes by status; phones show Active and Upcoming. */}
+                    <div style={{ marginBottom: 12 }}>
+                        <MetricsGrid
+                            gutter={[12, 12]}
+                            metrics={STATUS_SEGMENTS.filter(segment => segment.value !== 'all').map((segment): DashboardMetric => ({
+                                key: segment.value,
+                                title: segment.label,
+                                value: statusCounts[segment.value] || 0,
+                                icon: {
+                                    Active: <FlagOutlined />,
+                                    Upcoming: <ClockCircleOutlined />,
+                                    Completed: <SafetyCertificateOutlined />,
+                                    Inactive: <PauseCircleOutlined />
+                                }[segment.value],
+                                tone: (segment.tone === 'neutral' ? 'accent' : segment.tone) as DashboardMetric['tone'],
+                                important: segment.value === 'Active' || segment.value === 'Upcoming',
+                                loading: dataLoading
+                            }))}
+                        />
+                    </div>
                     <DashboardFilterBar>
                         <div className='ws-toolbar' data-guide='program-filters'>
                             <Segmented
