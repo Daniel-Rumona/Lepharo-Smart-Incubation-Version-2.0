@@ -246,7 +246,7 @@ async function escalate(snapshot: FirebaseFirestore.DocumentSnapshot, owner: Own
     } catch (error) {
       logger.error("chasers.escalate_email_failed", { id: snapshot.id, item: item.id, error: String(error) });
     }
-    await notifyInApp({ type: "chaser_escalation", message: text, recipientIds: managers.map((m) => m.uid), link: "/operations/movs", chaserId: snapshot.id });
+    await notifyInApp({ type: "chaser_escalation", message: text, recipientIds: managers.map((m) => m.uid), link: "/operations/movs", chaserId: snapshot.id, programId: clean(data.spec?.programId) || null });
     results.push(`${item.label}: sent to ${managers.map((m) => m.name || m.email).join(", ")}`);
     next[index] = { ...item, escalated: true };
   }
@@ -316,7 +316,7 @@ async function runChaser(snapshot: FirebaseFirestore.DocumentSnapshot, owner: Ow
 
   const update: Record<string, unknown> = { lastRunAt: now };
   const tell = async (title: string, message: string) =>
-    notifyInApp({ type: "chaser_update", title, message, link: LINK, recipientIds: [owner.uid], chaserId: snapshot.id });
+    notifyInApp({ type: "chaser_update", title, message, link: LINK, recipientIds: [owner.uid], chaserId: snapshot.id, programId: clean(spec.programId) || null });
 
   if (plan.allDone) {
     update.status = "done";

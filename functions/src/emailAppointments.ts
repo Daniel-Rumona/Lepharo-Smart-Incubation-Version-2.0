@@ -4,7 +4,7 @@ import { onDocumentUpdated, onDocumentWritten } from "firebase-functions/v2/fire
 import { suppressRecordNotifications } from "./syntheticData";
 import { buildAppointmentEmailHTML, buildICS, coreChanged } from "./emailHelpers";
 import { admin, db, getTransporter, toDate, formatWhere, APP_BASE_URL, ApptDoc } from "./emailShared";
-import { notifyInApp, uidForParticipant } from "./inAppNotifications";
+import { notifyInApp, programIdFor, uidForParticipant } from "./inAppNotifications";
 
 const timestampKey = (value: any) => {
   if (typeof value?.toMillis === "function") return String(value.toMillis());
@@ -102,6 +102,7 @@ async function notifyAssigneeOfRescheduleProposal(apptId: string, appt: ApptDoc)
     recipientIds: [appt.assigneeId || appt.consultantId],
     appointmentId: apptId,
     link: actionPath,
+    programId: await programIdFor({ programId: appt.programId, assignedInterventionId: (appt as any).assignedInterventionId, participantId: appt.participantId }),
   });
 }
 
@@ -158,6 +159,7 @@ async function sendSmeAppointmentEmail(
     appointmentId: apptId,
     participantId: appt.participantId,
     link: "/incubatee/appointments",
+    programId: await programIdFor({ programId: appt.programId, assignedInterventionId: (appt as any).assignedInterventionId, participantId: appt.participantId }),
   });
 
   if (!participantEmail) {
@@ -387,6 +389,7 @@ export const appointmentCompletionNotifier = scheduledJob("appointmentCompletion
           recipientIds: [appt.assigneeId || appt.consultantId],
           appointmentId: apptId,
           link: updateUrl.slice(base.length),
+          programId: await programIdFor({ programId: appt.programId, assignedInterventionId: (appt as any).assignedInterventionId, participantId: appt.participantId }),
         });
 
         await Promise.all(appointmentDocs.map(appointmentDoc => {

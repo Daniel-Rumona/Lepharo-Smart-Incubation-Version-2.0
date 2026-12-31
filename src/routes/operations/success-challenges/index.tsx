@@ -7,19 +7,19 @@ import {
     Col,
     DatePicker,
     Divider,
+    Drawer,
     Empty,
     Form,
     Image,
     Input,
-    List,
     Modal,
+    Pagination,
     Progress,
     Row,
     Segmented,
     Select,
     Skeleton,
     Space,
-    Table,
     Tag,
     Tooltip,
     Typography,
@@ -31,10 +31,17 @@ import './success-story.css'
 import { listEvents, type EventRecord } from '@/services/eventService'
 import { departmentHasRole, departmentNameOf, loadDepartmentRoles } from '@/services/departmentRoles'
 import { getStoryInvitees } from './storyEvent'
-import type { ColumnsType } from 'antd/es/table'
+import { SortSelect, type SortOption } from '@/components/workspace'
+import './challenge-workspace.css'
 import {
     BankOutlined,
     BellOutlined,
+    ClockCircleOutlined,
+    FieldTimeOutlined,
+    HistoryOutlined,
+    SortAscendingOutlined,
+    PercentageOutlined,
+    RiseOutlined,
     CalendarOutlined,
     CheckCircleOutlined,
     ArrowLeftOutlined,
@@ -81,7 +88,7 @@ import StoryReaderModal from './StoryReaderModal'
 import ChallengeSummaryModal from './ChallengeSummaryModal'
 import './story-reader.css'
 import { MotionCard } from '@/components/dashboards/metrics/Header'
-import { MetricTile } from '@/components/dashboards/metrics/MetricTile'
+import { MetricsGrid, type DashboardMetric } from '@/components/dashboards/metrics/MetricsGrid'
 import { useIsMobile } from '@/hooks/useIsMobile'
 const { Paragraph } = Typography
 const { TextArea } = Input
@@ -197,6 +204,16 @@ type CommunicationAttempt = {
     notes: string
 }
 type PageSegment = 'stories' | 'challenges'
+type ChallengeSort = 'overdue' | 'due' | 'newest' | 'oldest' | 'title'
+
+const CHALLENGE_SORT_OPTIONS: SortOption<ChallengeSort>[] = [
+    { value: 'overdue', label: 'Overdue first', icon: <WarningOutlined /> },
+    { value: 'due', label: 'Due soonest', icon: <CalendarOutlined /> },
+    { value: 'newest', label: 'Newest', icon: <ClockCircleOutlined /> },
+    { value: 'oldest', label: 'Oldest', icon: <HistoryOutlined /> },
+    { value: 'title', label: 'Title A–Z', icon: <SortAscendingOutlined /> }
+]
+const CHALLENGE_PAGE_SIZE = 10
 
 const acceptedStatuses = new Set(['accepted', 'approved', 'onboarded', 'active'])
 const challengeStatuses: ChallengeStatus[] = ['Open', 'In Progress', 'Resolved', 'Closed']
@@ -480,6 +497,11 @@ const SuccessChallengesPage: React.FC = () => {
     const [editingChallenge, setEditingChallenge] = useState<Challenge | null>(null)
     const [challengeInitial, setChallengeInitial] = useState<Record<string, any>>(newChallengeValues)
     const [viewChallenge, setViewChallenge] = useState<Challenge | null>(null)
+    // Two-panel challenges: the selected one, list order and page; phones open it in a drawer.
+    const [selectedChallengeId, setSelectedChallengeId] = useState<string | null>(null)
+    const [challengeSort, setChallengeSort] = useState<ChallengeSort>('overdue')
+    const [challengePage, setChallengePage] = useState(1)
+    const [challengeDrawerOpen, setChallengeDrawerOpen] = useState(false)
     const [checkInChallenge, setCheckInChallenge] = useState<Challenge | null>(null)
     const [savingCheckIn, setSavingCheckIn] = useState(false)
     const [searchParams, setSearchParams] = useSearchParams()
@@ -1197,42 +1219,6 @@ const SuccessChallengesPage: React.FC = () => {
         }
     }
 
-    const renderDueDate = (record: Challenge, inline = false) => {
-        const value: any = record.dueDate
-        if (!value?.toDate?.()) return '-'
-        const due = dayjs(value.toDate())
-        const open = !isClosedStatus(record.status)
-        return (
-            <Space direction={inline ? 'horizontal' : 'vertical'} size={inline ? 6 : 2} wrap>
-                <span>{due.format('YYYY-MM-DD')}</span>
-                {open && due.isBefore(dayjs(), 'day') && <Tag color='red'>Overdue</Tag>}
-                {open && due.isSame(dayjs(), 'day') && <Tag color='orange'>Due today</Tag>}
-            </Space>
-        )
-    }
-    const renderStatus = (value?: ChallengeStatus | string) =>
-        <Tag color={isClosedStatus(value) ? 'green' : value === 'In Progress' ? 'blue' : 'gold'}>{value || 'Open'}</Tag>
-    const renderChallengeActions = (record: Challenge) => (
-        <Space size={6} wrap>
-            <Button size='small' icon={<EyeOutlined />} onClick={() => setViewChallenge(record)}>View</Button>
-            {!isClosedStatus(record.status) && (ownsChallenge(record) ? (
-                <Button size='small' icon={<CheckCircleOutlined />} onClick={() => setCheckInChallenge(record)}>Check in</Button>
-            ) : followsUpOn(record) && (
-                <Tooltip title={record.lastFollowUpAt ? `Last followed up ${formatDateTime(record.lastFollowUpAt)}` : 'Ask the department whether this has been mitigated'}>
-                    <Button
-                        size='small'
-                        danger={isOverdue(record)}
-                        icon={<BellOutlined />}
-                        onClick={() => { setFollowUpNote(''); setFollowUpChallenge(record) }}
-                    >
-                        Follow up
-                    </Button>
-                </Tooltip>
-            ))}
-            {ownsChallenge(record) && <Button size='small' onClick={() => openChallengeModal(record)}>Update</Button>}
-        </Space>
-    )
-
     const STATUS_COLORS: Record<string, string> = { Open: '#fa8c16', 'In Progress': '#1677ff', Resolved: '#52c41a', Closed: '#8c8c8c' }
     const statusColor = (status?: string) => STATUS_COLORS[clean(status) || 'Open'] || STATUS_COLORS.Open
     const smeSummary = (names?: string[]) =>
@@ -1283,16 +1269,11 @@ const SuccessChallengesPage: React.FC = () => {
      */
     const renderMobileChallenges = () => {
         if (loading) return <Space direction='vertical' size={12} style={{ width: '100%' }}>{[0, 1, 2].map(i => <Skeleton key={i} active paragraph={{ rows: 2 }} />)}</Space>
-        const chips: Array<{ key: ChallengeStatus | 'all'; label: string; count: number; dot?: string }> = [
-            { key: 'all', label: 'All', count: totalChallenges },
-            ...(['Open', 'In Progress', 'Resolved', 'Closed'] as ChallengeStatus[])
-                .map(status => ({ key: status, label: status, count: statusCount(status), dot: statusColor(status) }))
-                .filter(chip => chip.count > 0 || chip.key === statusFilter)
-        ]
-        const visible = filteredChallenges.slice(0, mobileChallengeCount)
+        const visible = sortedChallenges.slice(0, mobileChallengeCount)
         return (
             <div className='challenge-mobile' style={{ fontFamily: token.fontFamily }}>
-                {totalChallenges > 0 && renderFilterChips('Filter by status', chips, statusFilter, key => { setStatusFilter(key); setMobileChallengeCount(10) })}
+                {totalChallenges > 0 && renderFilterChips('Filter by status', challengeChips, statusFilter, key => { setStatusFilter(key); setMobileChallengeCount(10) })}
+                {totalChallenges > 0 && <SortSelect value={challengeSort} options={CHALLENGE_SORT_OPTIONS} onChange={value => { setChallengeSort(value); setMobileChallengeCount(10) }} label='Sort challenges' />}
                 {visible.length === 0 ? (
                     <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={totalChallenges ? 'No challenges match these filters' : 'No challenges recorded yet'} />
                 ) : (
@@ -1312,8 +1293,8 @@ const SuccessChallengesPage: React.FC = () => {
                                     role='button'
                                     tabIndex={0}
                                     aria-label={`${record.title}, ${record.status || 'Open'}. Open details`}
-                                    onClick={() => setViewChallenge(record)}
-                                    onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setViewChallenge(record) } }}
+                                    onClick={() => openChallenge(record)}
+                                    onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openChallenge(record) } }}
                                 >
                                     <div className='challenge-mcard-head'>
                                         <h3 className='challenge-mcard-title'>{record.title}</h3>
@@ -1347,51 +1328,6 @@ const SuccessChallengesPage: React.FC = () => {
             </div>
         )
     }
-
-    const challengeColumns: ColumnsType<Challenge> = [
-        {
-            title: 'Challenge',
-            dataIndex: 'title',
-            render: (value, record) => (
-                <Space direction='vertical' size={2}>
-                    <span>{value}</span>
-                    {record.challengeType === 'Unresponsive SMEs' && <Tag color='volcano'>Unresponsive SMEs</Tag>}
-                </Space>
-            )
-        },
-        ...(showDepartmentColumn ? [{
-            title: 'Department',
-            key: 'department',
-            render: (_: unknown, record: Challenge) => record.departmentName || '-',
-            sorter: (a: Challenge, b: Challenge) => clean(a.departmentName).localeCompare(clean(b.departmentName)),
-            filters: Array.from(new Set(challenges.map(item => clean(item.departmentName)).filter(Boolean)))
-                .sort()
-                .map(name => ({ text: name, value: name })),
-            onFilter: (value: any, record: Challenge) => clean(record.departmentName) === value
-        }] : []),
-        {
-            title: 'SMEs',
-            render: (_, record) => record.smeNames?.length ? record.smeNames.join(', ') : '-'
-        },
-        {
-            title: 'Mitigation Steps',
-            render: (_, record) => record.mitigationSteps?.length || 0
-        },
-        {
-            title: 'Due Date',
-            dataIndex: 'dueDate',
-            render: (_: any, record) => renderDueDate(record)
-        },
-        {
-            title: 'Status',
-            dataIndex: 'status',
-            render: (value: ChallengeStatus) => renderStatus(value)
-        },
-        {
-            title: 'Action',
-            render: (_, record) => renderChallengeActions(record)
-        }
-    ]
 
     const statusCount = (status: ChallengeStatus) => challenges.filter(item => clean(item.status || 'Open') === status).length
     const totalChallenges = challenges.length
@@ -1429,6 +1365,248 @@ const SuccessChallengesPage: React.FC = () => {
         })
     }, [challengeSearchText, challenges, challengeTypeFilter, statusFilter])
 
+    const dueOf = (record: Challenge) => dateLikeToDayjs(record.dueDate)
+    const createdOf = (record: Challenge) => dateLikeToDayjs(record.createdAt)?.valueOf() || 0
+    const sortedChallenges = useMemo(() => {
+        const byDue = (a: Challenge, b: Challenge) => {
+            const da = dueOf(a), db = dueOf(b)
+            if (da && db) return da.valueOf() - db.valueOf()
+            return da ? -1 : db ? 1 : createdOf(b) - createdOf(a)
+        }
+        const sorters: Record<ChallengeSort, (a: Challenge, b: Challenge) => number> = {
+            // Overdue first, then open work by due date, closed work last.
+            overdue: (a, b) =>
+                Number(isOverdue(b)) - Number(isOverdue(a)) ||
+                Number(isClosedStatus(a.status)) - Number(isClosedStatus(b.status)) ||
+                byDue(a, b),
+            due: (a, b) => Number(isClosedStatus(a.status)) - Number(isClosedStatus(b.status)) || byDue(a, b),
+            newest: (a, b) => createdOf(b) - createdOf(a),
+            oldest: (a, b) => createdOf(a) - createdOf(b),
+            title: (a, b) => clean(a.title).localeCompare(clean(b.title))
+        }
+        return [...filteredChallenges].sort(sorters[challengeSort])
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [filteredChallenges, challengeSort])
+    const selectedChallenge = challenges.find(item => item.id === selectedChallengeId) || null
+
+    useEffect(() => setChallengePage(1), [challengeSearchText, challengeTypeFilter, statusFilter, challengeSort])
+    // Desktop keeps one challenge open, as the other two-panel pages do.
+    useEffect(() => {
+        if (isMobile || segment !== 'challenges') return
+        if (!sortedChallenges.length) { setSelectedChallengeId(null); return }
+        if (!selectedChallengeId || !sortedChallenges.some(item => item.id === selectedChallengeId)) {
+            setSelectedChallengeId(sortedChallenges[0].id)
+        }
+    }, [isMobile, segment, sortedChallenges, selectedChallengeId])
+
+    const openChallenge = (record: Challenge) => {
+        setSelectedChallengeId(record.id)
+        if (isMobile) setChallengeDrawerOpen(true)
+    }
+
+    const challengeMeta = (record: Challenge) => [
+        record.challengeType && record.challengeType !== 'General' ? record.challengeType : '',
+        showDepartmentColumn ? record.departmentName : ''
+    ].map(clean).filter(Boolean).join(' · ')
+
+    const statusTag = (record: Challenge) => (
+        <Tag color={isClosedStatus(record.status) ? 'green' : record.status === 'In Progress' ? 'blue' : 'gold'} style={{ marginInlineEnd: 0 }}>{record.status || 'Open'}</Tag>
+    )
+    const dueTag = (record: Challenge) => {
+        const due = dueOf(record)
+        if (!due) return null
+        const open = !isClosedStatus(record.status)
+        if (open && due.isBefore(dayjs(), 'day')) return <Tag color='red' style={{ marginInlineEnd: 0 }}>Overdue · {due.format('D MMM')}</Tag>
+        if (open && due.isSame(dayjs(), 'day')) return <Tag color='orange' style={{ marginInlineEnd: 0 }}>Due today</Tag>
+        return <span className='chx-row-due'>Due {due.format('D MMM YYYY')}</span>
+    }
+
+    const renderChallengeList = () => {
+        const page = Math.min(challengePage, Math.max(1, Math.ceil(sortedChallenges.length / CHALLENGE_PAGE_SIZE)))
+        const items = sortedChallenges.slice((page - 1) * CHALLENGE_PAGE_SIZE, page * CHALLENGE_PAGE_SIZE)
+        return (
+            <MotionCard loading={loading} skeleton='list' skeletonRows={6}>
+                <SortSelect value={challengeSort} options={CHALLENGE_SORT_OPTIONS} onChange={setChallengeSort} label='Sort challenges' />
+                {sortedChallenges.length === 0 ? (
+                    <Empty className='ws-list-empty' description={totalChallenges ? 'No challenges match these filters' : 'No challenges recorded yet'} />
+                ) : (
+                    <>
+                        <div className='ws-rows' role='listbox' aria-label='Challenges'>
+                            {items.map(record => {
+                                const meta = challengeMeta(record)
+                                const sme = smeSummary(record.smeNames)
+                                return (
+                                    <button
+                                        key={record.id}
+                                        type='button'
+                                        role='option'
+                                        aria-selected={record.id === selectedChallengeId}
+                                        className={`ws-row chx-row${record.id === selectedChallengeId ? ' is-selected' : ''}`}
+                                        onClick={() => openChallenge(record)}
+                                    >
+                                        <span className='chx-dot' style={{ background: statusColor(record.status) }} aria-hidden='true' />
+                                        <span className='ws-row-main'>
+                                            <span className='ws-row-name'>{record.title}</span>
+                                            {(meta || sme) && <span className='ws-row-meta'>{[meta, sme].filter(Boolean).join(' · ')}</span>}
+                                        </span>
+                                        <span className='ws-row-side'>
+                                            {statusTag(record)}
+                                            {dueTag(record)}
+                                        </span>
+                                    </button>
+                                )
+                            })}
+                        </div>
+                        {sortedChallenges.length > CHALLENGE_PAGE_SIZE && (
+                            <div className='ws-pagination'>
+                                <Pagination size='small' current={page} pageSize={CHALLENGE_PAGE_SIZE} total={sortedChallenges.length} onChange={setChallengePage} showSizeChanger={false} showLessItems />
+                            </div>
+                        )}
+                    </>
+                )}
+            </MotionCard>
+        )
+    }
+
+    const outcomeLabel: Record<ChallengeCheckIn['outcome'], { label: string; color: string }> = {
+        mitigated: { label: 'Mitigated', color: 'green' },
+        in_progress: { label: 'Still in progress', color: 'blue' },
+        not_mitigated: { label: 'Not mitigated', color: 'red' }
+    }
+
+    const renderChallengeDetail = (record: Challenge | null, onBack?: () => void) => {
+        if (!record) {
+            return (
+                <MotionCard loading={loading} skeleton='text' skeletonRows={8}>
+                    <Empty className='ws-detail-empty' description='Select a challenge to see its details' />
+                </MotionCard>
+            )
+        }
+        const open = !isClosedStatus(record.status)
+        const canCheckIn = open && ownsChallenge(record)
+        const canFollowUp = open && followsUpOn(record)
+        const sub = [
+            record.departmentName,
+            record.createdAt ? `Logged ${formatDateTime(record.createdAt)}` : '',
+            record.createdByName ? `by ${record.createdByName}` : ''
+        ].map(clean).filter(Boolean).join(' · ')
+        type Entry = { key: string; at: number; when: string; title: React.ReactNode; body?: React.ReactNode }
+        const timeline: Entry[] = [
+            ...(record.checkIns || []).map((entry, index): Entry => {
+                const outcome = outcomeLabel[entry.outcome] || outcomeLabel.in_progress
+                const newDue = dateLikeToDayjs(entry.newDueDate)
+                return {
+                    key: `c${index}`,
+                    at: dateLikeToDayjs(entry.answeredAt)?.valueOf() || 0,
+                    when: formatDateTime(entry.answeredAt),
+                    title: <><Tag color={outcome.color} style={{ marginInlineEnd: 6 }}>{outcome.label}</Tag>Check-in{entry.answeredByName ? ` by ${entry.answeredByName}` : ''}</>,
+                    body: [
+                        entry.resolutionNote,
+                        entry.reasonCategory || entry.reason ? [entry.reasonCategory, entry.reason].map(clean).filter(Boolean).join(': ') : '',
+                        entry.supportNeeded ? `Support needed: ${entry.supportNeeded}` : '',
+                        newDue ? `New due date ${newDue.format('D MMM YYYY')}` : ''
+                    ].map(clean).filter(Boolean).map((line, i) => <div key={i}>{line}</div>)
+                }
+            }),
+            ...(record.followUps || []).map((entry, index): Entry => ({
+                key: `f${index}`,
+                at: dateLikeToDayjs(entry.at)?.valueOf() || 0,
+                when: formatDateTime(entry.at),
+                title: <><Tag color='purple' style={{ marginInlineEnd: 6 }}>Follow-up</Tag>{entry.byName ? `from ${entry.byName}` : 'Sent'}</>,
+                body: entry.note ? <div>{entry.note}</div> : undefined
+            }))
+        ].sort((a, b) => b.at - a.at)
+
+        return (
+            <div className={onBack ? 'ws-detail ws-phone-detail' : 'ws-detail'}>
+                <MotionCard>
+                    {onBack && (
+                        <div className='ws-sheet-bar'>
+                            <button type='button' className='ws-sheet-back' onClick={onBack} aria-label='Back to challenges'>
+                                <ArrowLeftOutlined />
+                            </button>
+                            <span className='ws-sheet-bar-title'>Challenge</span>
+                        </div>
+                    )}
+                    <header className='ws-detail-head'>
+                        <div className='ws-detail-identity'>
+                            <h2 className='ws-detail-name'>{record.title}</h2>
+                            {sub && <div className='ws-detail-sub'>{sub}</div>}
+                            <div className='ws-detail-tags'>
+                                {statusTag(record)}
+                                {record.challengeType && record.challengeType !== 'General' && <Tag color={record.challengeType === 'Unresponsive SMEs' ? 'volcano' : undefined}>{record.challengeType}</Tag>}
+                                {dueTag(record)}
+                            </div>
+                        </div>
+                        {(canCheckIn || canFollowUp || ownsChallenge(record)) && (
+                            <div className='ws-detail-actions'>
+                                {canCheckIn && <Button type='primary' icon={<CheckCircleOutlined />} onClick={() => setCheckInChallenge(record)}>Check in</Button>}
+                                {canFollowUp && (
+                                    <Tooltip title={record.lastFollowUpAt ? `Last followed up ${formatDateTime(record.lastFollowUpAt)}` : 'Ask the department whether this has been mitigated'}>
+                                        <Button danger={isOverdue(record)} icon={<BellOutlined />} onClick={() => { setFollowUpNote(''); setFollowUpChallenge(record) }}>Follow up</Button>
+                                    </Tooltip>
+                                )}
+                                {ownsChallenge(record) && <Button onClick={() => openChallengeModal(record)}>Update</Button>}
+                            </div>
+                        )}
+                    </header>
+                    <div className='ws-detail-tabs'>
+                        <div className='ws-detail-pane'>
+                            <div className='ws-detail-body'>
+                                <section>
+                                    <h4 className='ws-section-title'>Details</h4>
+                                    <p className='chx-text'>{clean(record.details) || <span className='ws-muted'>No details captured.</span>}</p>
+                                </section>
+                                {!!record.smeNames?.length && (
+                                    <section>
+                                        <h4 className='ws-section-title'>SMEs ({record.smeNames.length})</h4>
+                                        <div className='chx-smes'>{record.smeNames.map(name => <Tag key={name} icon={<TeamOutlined />}>{name}</Tag>)}</div>
+                                    </section>
+                                )}
+                                <section>
+                                    <h4 className='ws-section-title'>Mitigation steps</h4>
+                                    {record.mitigationSteps?.length ? (
+                                        <ol className='chx-steps'>{record.mitigationSteps.map((step, index) => <li key={index}>{step}</li>)}</ol>
+                                    ) : <span className='ws-muted'>No mitigation steps listed.</span>}
+                                </section>
+                                {(!!record.communicationAttempts?.length || !!record.communicationItems?.length) && (
+                                    <section>
+                                        <h4 className='ws-section-title'>Communication attempts</h4>
+                                        {!!record.communicationItems?.length && <p className='chx-text'>Unanswered: {record.communicationItems.join(', ')}</p>}
+                                        <ul className='chx-timeline'>
+                                            {(record.communicationAttempts || []).map((attempt, index) => (
+                                                <li key={index}>
+                                                    <div className='chx-timeline-head'><strong>{attempt.channel}</strong><time>{attempt.attemptedAt ? formatDateTime(attempt.attemptedAt) : ''}</time></div>
+                                                    <div className='chx-timeline-body'>
+                                                        {attempt.items?.length ? <div>{attempt.items.join(', ')}</div> : null}
+                                                        {attempt.notes && <div>{attempt.notes}</div>}
+                                                    </div>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </section>
+                                )}
+                                <section>
+                                    <h4 className='ws-section-title'>Timeline</h4>
+                                    {timeline.length ? (
+                                        <ul className='chx-timeline'>
+                                            {timeline.map(entry => (
+                                                <li key={entry.key}>
+                                                    <div className='chx-timeline-head'><span>{entry.title}</span><time>{entry.when}</time></div>
+                                                    {entry.body && <div className='chx-timeline-body'>{entry.body}</div>}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    ) : <span className='ws-muted'>No check-ins or follow-ups yet.</span>}
+                                </section>
+                            </div>
+                        </div>
+                    </div>
+                </MotionCard>
+            </div>
+        )
+    }
+
     const resetStoryFilters = () => {
         setStorySearchText('')
         setStoryKindFilter('all')
@@ -1438,14 +1616,6 @@ const SuccessChallengesPage: React.FC = () => {
 
 
 
-    const challengeStatusData = [
-        { name: 'Open', y: challenges.filter(item => clean(item.status || 'Open') === 'Open').length, color: '#fa8c16' },
-        { name: 'In Progress', y: challenges.filter(item => clean(item.status) === 'In Progress').length, color: '#1677ff' },
-        { name: 'Resolved', y: challenges.filter(item => clean(item.status) === 'Resolved').length, color: '#52c41a' },
-        { name: 'Closed', y: challenges.filter(item => clean(item.status) === 'Closed').length, color: '#8c8c8c' }
-    ].filter(item => item.y > 0)
-
-    const largestStatusCount = Math.max(1, ...challengeStatusData.map(item => item.y))
 
     const storyCover = (record: SuccessStory) =>
         record.coverImageUrl || record.attachments?.find(file => file.type?.startsWith('image/'))?.url || ''
@@ -1515,6 +1685,45 @@ const SuccessChallengesPage: React.FC = () => {
         )
     }
 
+    // KPIs, not counts: the per-status and per-type counts live in the chips.
+    const resolvedAtOf = (record: Challenge) => {
+        const mitigated = [...(record.checkIns || [])].reverse().find(entry => entry.outcome === 'mitigated')
+        if (mitigated) return { at: dateLikeToDayjs(mitigated.answeredAt), due: dateLikeToDayjs(mitigated.previousDueDate) || dateLikeToDayjs(record.dueDate) }
+        if (isClosedStatus(record.status)) return { at: dateLikeToDayjs((record as any).updatedAt), due: dateLikeToDayjs(record.dueDate) }
+        return null
+    }
+    const resolvedChallenges = challenges
+        .map(record => ({ record, resolved: resolvedAtOf(record), created: dateLikeToDayjs(record.createdAt) }))
+        .filter(item => item.resolved?.at)
+    const turnaroundDays = resolvedChallenges
+        .filter(item => item.created)
+        .map(item => Math.max(0, item.resolved!.at!.diff(item.created!, 'hour') / 24))
+    const avgTurnaround = turnaroundDays.length ? turnaroundDays.reduce((sum, days) => sum + days, 0) / turnaroundDays.length : null
+    const withDue = resolvedChallenges.filter(item => item.resolved!.due)
+    const onTime = withDue.filter(item => !item.resolved!.at!.isAfter(item.resolved!.due!.endOf('day'))).length
+    const closedCount = challenges.filter(item => isClosedStatus(item.status)).length
+    const pct = (part: number, whole: number) => whole ? `${Math.round((part / whole) * 100)}%` : '—'
+    const challengeKpis: DashboardMetric[] = [
+        { key: 'turnaround', icon: <FieldTimeOutlined />, tone: 'info', title: 'Average turnaround', mobileTitle: 'Turnaround', value: avgTurnaround == null ? '—' : `${avgTurnaround < 10 ? avgTurnaround.toFixed(1) : Math.round(avgTurnaround)} days`, subtitle: 'Logged to resolved', important: true, loading },
+        { key: 'rate', icon: <PercentageOutlined />, tone: 'success', title: 'Resolution rate', mobileTitle: 'Resolved', value: pct(closedCount, challenges.length), subtitle: `${closedCount} of ${challenges.length} challenges`, important: true, loading },
+        { key: 'ontime', icon: <CheckCircleOutlined />, tone: 'accent', title: 'Resolved on time', value: pct(onTime, withDue.length), subtitle: 'By the due date at resolution', loading },
+        { key: 'overdue', icon: <ClockCircleOutlined />, tone: 'danger', title: 'Overdue now', value: challenges.filter(isOverdue).length, subtitle: 'Open past their due date', loading }
+    ]
+    const featuredSmes = new Set(stories.filter(item => (item.storyKind || 'SMME') === 'SMME').map(item => clean(item.smeName).toLowerCase()).filter(Boolean)).size
+    const peopleReached = stories.filter(item => item.storyKind === 'Event').reduce((sum, item) => sum + (Number(item.attendeeCount) || 0), 0)
+    const recentStories = stories.filter(item => { const at = dateLikeToDayjs(item.createdAt); return !!at && at.isAfter(dayjs().subtract(90, 'day')) }).length
+    const storyKpis: DashboardMetric[] = [
+        { key: 'smes', icon: <BankOutlined />, tone: 'info', title: 'SMEs featured', mobileTitle: 'SMEs featured', value: featuredSmes, subtitle: 'With at least one story', important: true, loading },
+        { key: 'reach', icon: <TeamOutlined />, tone: 'accent', title: 'People reached', mobileTitle: 'Reached', value: peopleReached.toLocaleString('en-ZA'), subtitle: 'Attendees across event stories', important: true, loading },
+        { key: 'recent', icon: <RiseOutlined />, tone: 'success', title: 'Last 90 days', value: recentStories, subtitle: 'Stories captured', loading }
+    ]
+    const challengeChips: Array<{ key: ChallengeStatus | 'all'; label: string; count: number; dot?: string }> = [
+        { key: 'all', label: 'All', count: totalChallenges },
+        ...(['Open', 'In Progress', 'Resolved', 'Closed'] as ChallengeStatus[])
+            .map(status => ({ key: status, label: status, count: statusCount(status), dot: statusColor(status) }))
+            .filter(chip => chip.count > 0 || chip.key === statusFilter)
+    ]
+
     return (
         <div className='success-challenges-page' style={{ padding: isMobile ? '16px 12px' : 24, minHeight: '100vh' }}>
             <Helmet>
@@ -1522,21 +1731,9 @@ const SuccessChallengesPage: React.FC = () => {
             </Helmet>
 
             <Space direction='vertical' size={16} style={{ width: '100%' }}>
-                {/* Desktop: two headline tiles per segment. Phones use filter
-                    chips on both segments instead (renderFilterChips). */}
-                {!isMobile && <Row gutter={[12, 12]} style={{ marginBottom: 0 }}>
-                    {(segment === 'stories' ? [
-                        { icon: <BankOutlined />, tone: 'info' as const, title: 'SMME Stories', mobileTitle: 'SMME', value: stories.filter(item => (item.storyKind || 'SMME') === 'SMME').length, active: storyKindFilter === 'SMME', onClick: () => setStoryKindFilter(storyKindFilter === 'SMME' ? 'all' : 'SMME') },
-                        { icon: <CalendarOutlined />, tone: 'accent' as const, title: 'Event Stories', mobileTitle: 'Events', value: stories.filter(item => item.storyKind === 'Event').length, active: storyKindFilter === 'Event', onClick: () => setStoryKindFilter(storyKindFilter === 'Event' ? 'all' : 'Event') }
-                    ] : [
-                        { icon: <ExclamationCircleOutlined />, tone: 'warning' as const, title: 'Open Challenges', mobileTitle: 'Open', value: statusCount('Open'), active: statusFilter === 'Open', onClick: () => setStatusFilter(statusFilter === 'Open' ? 'all' : 'Open') },
-                        { icon: <CheckCircleOutlined />, tone: 'success' as const, title: 'Resolved Challenges', mobileTitle: 'Resolved', value: statusCount('Resolved'), active: statusFilter === 'Resolved', onClick: () => setStatusFilter(statusFilter === 'Resolved' ? 'all' : 'Resolved') }
-                    ]).map(metric => (
-                        <Col xs={12} key={metric.title}>
-                            <MetricTile loading={loading} compact={isMobile} icon={metric.icon} tone={metric.tone} title={metric.title} mobileTitle={metric.mobileTitle} value={metric.value} onClick={metric.onClick} wrapperStyle={metric.active ? { border: '1px solid var(--app-accent, #1677ff)', boxShadow: '0 4px 14px rgba(22,119,255,0.15)' } : undefined} />
-                        </Col>
-                    ))}
-                </Row>}
+                {/* KPIs for the segment; phones show the first two (MetricsGrid).
+                    Status and type counts are the chips that filter the list. */}
+                <MetricsGrid gutter={[12, 12]} metrics={segment === 'stories' ? storyKpis : challengeKpis} />
 
                 <Segmented<PageSegment>
                     block
@@ -1564,7 +1761,7 @@ const SuccessChallengesPage: React.FC = () => {
                 )}
 
                 <div>
-                    {segment === 'stories' && isMobile && !loading && stories.length > 0 && renderFilterChips<'all' | 'SMME' | 'Event'>('Filter by story type', [
+                    {segment === 'stories' && !loading && stories.length > 0 && renderFilterChips<'all' | 'SMME' | 'Event'>('Filter by story type', [
                         { key: 'all', label: 'All', count: stories.length },
                         { key: 'SMME', label: 'SMME', count: stories.filter(item => (item.storyKind || 'SMME') === 'SMME').length },
                         { key: 'Event', label: 'Events', count: stories.filter(item => item.storyKind === 'Event').length }
@@ -1589,75 +1786,32 @@ const SuccessChallengesPage: React.FC = () => {
                             </Empty>
                         )
                     ) : isMobile ? renderMobileChallenges() : (
-                        <Row gutter={[16, 16]}>
-                            {(loading || totalChallenges > 0) && (
-                                <Col xs={24} lg={7} xl={5}>
-                                    <MotionCard loading={loading} skeletonRows={4}>
-                                        <Space direction='vertical' size={20} style={{ width: '100%' }}>
-                                            <Typography.Text type='secondary'>{totalChallenges} challenges in total</Typography.Text>
-                                            {challengeStatusData.map(item => <div key={item.name} aria-label={`${item.name}: ${item.y} challenges`}>
-                                                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}><Typography.Text>{item.name}</Typography.Text><Typography.Text strong>{item.y}</Typography.Text></div>
-                                                <div aria-hidden='true' style={{ height: 10, borderRadius: 5, background: token.colorFillSecondary, overflow: 'hidden' }}>
-                                                    <div style={{ height: '100%', width: `${item.y / largestStatusCount * 100}%`, borderRadius: 5, background: item.color }} />
-                                                </div>
-                                            </div>)}
-                                        </Space>
-                                    </MotionCard>
-                                </Col>
-                            )}
-                            <Col xs={24} lg={loading || totalChallenges > 0 ? 17 : 24} xl={loading || totalChallenges > 0 ? 19 : 24}>
-                                <MotionCard
-                                    loading={loading}
-                                    skeleton='table'
-                                    skeletonRows={6}
-                                    skeletonColumns={showDepartmentColumn ? 7 : 6}
-                                >
-                                    <Table
-                                        rowKey='id'
-                                        columns={challengeColumns}
-                                        dataSource={filteredChallenges}
-                                        scroll={{ x: 900 }}
-                                        expandable={{
-                                            expandedRowRender: record => (
-                                                <div>
-                                                    <Paragraph>{record.details}</Paragraph>
-                                                    {record.challengeType === 'Unresponsive SMEs' && (
-                                                        <Space direction='vertical' style={{ width: '100%', marginBottom: 12 }}>
-                                                            <div><strong>SMEs:</strong> {record.smeNames?.join(', ') || '-'}</div>
-                                                            <div><strong>Unanswered items:</strong> {record.communicationItems?.join(', ') || '-'}</div>
-                                                            <List
-                                                                size='small'
-                                                                header={<strong>Communication attempts</strong>}
-                                                                dataSource={record.communicationAttempts || []}
-                                                                renderItem={attempt => (
-                                                                    <List.Item>
-                                                                        <div>
-                                                                            <strong>{attempt.channel}</strong>
-                                                                            {attempt.attemptedAt ? ` · ${dateLikeToDayjs(attempt.attemptedAt)?.format('YYYY-MM-DD HH:mm') || '-'}` : ''}
-                                                                            {attempt.items?.length ? ` · ${attempt.items.join(', ')}` : ''}
-                                                                            <div>{attempt.notes}</div>
-                                                                        </div>
-                                                                    </List.Item>
-                                                                )}
-                                                            />
-                                                        </Space>
-                                                    )}
-                                                    {record.mitigationSteps?.length ? (
-                                                        <List size='small' dataSource={record.mitigationSteps} renderItem={item => <List.Item>{item}</List.Item>} />
-                                                    ) : (
-                                                        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description='No mitigation steps listed' />
-                                                    )}
-                                                </div>
-                                            )
-                                        }}
-                                        pagination={{ pageSize: 8 }}
-                                    />
-                                </MotionCard>
-                            </Col>
-                        </Row>
+                        <>
+                        {!loading && totalChallenges > 0 && renderFilterChips('Filter by status', challengeChips, statusFilter, setStatusFilter)}
+                        <div className='ws-layout'>
+                            {renderChallengeList()}
+                            <div className='ws-detail-sticky'>
+                                {renderChallengeDetail(selectedChallenge)}
+                            </div>
+                        </div>
+                        </>
                     )}
                 </div>
             </Space>
+
+            {isMobile && (
+                <Drawer
+                    className='ws-drawer'
+                    open={challengeDrawerOpen && !!selectedChallenge}
+                    onClose={() => setChallengeDrawerOpen(false)}
+                    placement='right'
+                    width='100%'
+                    title={null}
+                    closable={false}
+                >
+                    {renderChallengeDetail(selectedChallenge, () => setChallengeDrawerOpen(false))}
+                </Drawer>
+            )}
 
             <StoryReaderModal
                 story={selectedStory}
@@ -1856,6 +2010,12 @@ const SuccessChallengesPage: React.FC = () => {
                 onClose={() => setViewChallenge(null)}
                 onCheckIn={viewChallenge && ownsChallenge(viewChallenge) && !isClosedStatus(viewChallenge.status)
                     ? () => { const target = viewChallenge; setViewChallenge(null); setCheckInChallenge(target) }
+                    : undefined}
+                onFollowUp={viewChallenge && !isClosedStatus(viewChallenge.status) && followsUpOn(viewChallenge)
+                    ? () => { const target = viewChallenge; setViewChallenge(null); setFollowUpNote(''); setFollowUpChallenge(target) }
+                    : undefined}
+                onUpdate={viewChallenge && ownsChallenge(viewChallenge)
+                    ? () => { const target = viewChallenge; setViewChallenge(null); openChallengeModal(target) }
                     : undefined}
             />
 

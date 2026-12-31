@@ -7,7 +7,7 @@ import { archiveReportTemplate, duplicateReportTemplate, listenReportTemplatesFo
 import type { ReportTemplate, ReportUserContext } from './types'
 import { PageHeader, formatTimestamp } from './shared'
 
-import { MetricTile } from '@/components/dashboards/metrics/MetricTile'
+import { MetricsGrid } from '@/components/dashboards/metrics/MetricsGrid'
 const { Text, Title } = Typography
 
 type Props = {
@@ -74,12 +74,15 @@ const TemplatesManagementPage: React.FC<Props> = ({ user, onBack, onUploadTempla
                     actions={<Button type="primary" icon={<PlusOutlined />} onClick={onUploadTemplate}>Upload Template</Button>}
                 />
 
-                <Row gutter={[12, 12]}>
-                    <Col xs={24} sm={12} lg={6}><MetricTile icon={<FileTextOutlined />} title="Active Templates" value={activeCount} subtitle="Available for new reports" tone='info' /></Col>
-                    <Col xs={24} sm={12} lg={6}><MetricTile icon={<SettingOutlined />} title="Linked to Word" value={mappedBlocks} subtitle="Across all templates" tone='info' /></Col>
-                    <Col xs={24} sm={12} lg={6}><MetricTile icon={<CopyOutlined />} title="With a department" value={assignedBlocks} subtitle="With editor ownership" tone='success' /></Col>
-                    <Col xs={24} sm={12} lg={6}><MetricTile icon={<FileTextOutlined />} title="Archived" value={archivedCount} subtitle="Hidden from create report" tone='neutral' /></Col>
-                </Row>
+                <MetricsGrid
+                    gutter={[12, 12]}
+                    metrics={[
+                        { key: 'active', important: true, icon: <FileTextOutlined />, title: 'Active Templates', value: activeCount, subtitle: 'Available for new reports', tone: 'info' },
+                        { key: 'linked', icon: <SettingOutlined />, title: 'Linked to Word', value: mappedBlocks, subtitle: 'Across all templates', tone: 'info' },
+                        { key: 'assigned', important: true, icon: <CopyOutlined />, title: 'With a department', value: assignedBlocks, subtitle: 'With editor ownership', tone: 'success' },
+                        { key: 'archived', icon: <FileTextOutlined />, title: 'Archived', value: archivedCount, subtitle: 'Hidden from create report', tone: 'neutral' },
+                    ]}
+                />
 
                 <Card className="report-soft-card" styles={{ body: { padding: 14 } }}>
                     <Row gutter={[10, 10]} align="middle">

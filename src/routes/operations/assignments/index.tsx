@@ -30,6 +30,7 @@ import {
     InputNumber,
     Checkbox,
     Popconfirm,
+    Skeleton,
     theme,
 } from "antd";
 import {
@@ -45,7 +46,21 @@ import {
     BarChartOutlined,
     PieChartOutlined,
     ArrowLeftOutlined,
+    RightOutlined,
+    OrderedListOutlined,
+    SortAscendingOutlined,
+    RiseOutlined,
+    FallOutlined,
 } from "@ant-design/icons";
+
+type BeneficiarySort = "default" | "name" | "unassigned" | "least-complete" | "most-required";
+const BENEFICIARY_SORT_OPTIONS: SortOption<BeneficiarySort>[] = [
+    { value: "default", label: "Recommended", icon: <OrderedListOutlined /> },
+    { value: "unassigned", label: "Most still to assign", icon: <UserAddOutlined /> },
+    { value: "least-complete", label: "Least completed", icon: <FallOutlined /> },
+    { value: "most-required", label: "Most required", icon: <RiseOutlined /> },
+    { value: "name", label: "SME A–Z", icon: <SortAscendingOutlined /> },
+];
 import { Helmet } from "react-helmet";
 import {
     collection,
@@ -72,6 +87,8 @@ import weekOfYear from "dayjs/plugin/weekOfYear";
 import { MotionCard, DashboardFilterBar } from "@/components/dashboards/metrics/Header";
 import { MetricTile } from "@/components/dashboards/metrics/MetricTile";
 import { useActiveProgramId } from "@/lib/useActiveProgramId";
+import { EntityAvatar, SortSelect, type SortOption } from "@/components/workspace";
+import "./assignments.css";
 import {
     guideTarget,
     usePageGuides,
@@ -2483,8 +2500,9 @@ export const InterventionsAssignments: React.FC = () => {
         };
     };
 
+    const [beneficiarySort, setBeneficiarySort] = useState<BeneficiarySort>("default");
     const beneficiaryRows = useMemo(() => {
-        return filteredParticipants.filter((participant: any) => {
+        const rows = filteredParticipants.filter((participant: any) => {
             if (beneficiaryCoverageFilter === "all") return true;
 
             const coverage = getParticipantCoverage(String(participant.id));
@@ -2502,11 +2520,24 @@ export const InterventionsAssignments: React.FC = () => {
                 coverage.completed >= coverage.required
             );
         });
+        if (beneficiarySort === "default") return rows;
+        // One sort drives both the phone list and the desktop table.
+        const cov = (p: any) => getParticipantCoverage(String(p.id));
+        const byName = (a: any, b: any) => String(a.beneficiaryName || "").localeCompare(String(b.beneficiaryName || ""));
+        const share = (p: any) => { const c = cov(p); return c.required ? c.completed / c.required : 1; };
+        const sorters: Record<Exclude<BeneficiarySort, "default">, (a: any, b: any) => number> = {
+            name: byName,
+            unassigned: (a, b) => (cov(b).required - cov(b).assigned) - (cov(a).required - cov(a).assigned) || byName(a, b),
+            "least-complete": (a, b) => share(a) - share(b) || byName(a, b),
+            "most-required": (a, b) => cov(b).required - cov(a).required || byName(a, b),
+        };
+        return [...rows].sort(sorters[beneficiarySort]);
     }, [
         filteredParticipants,
         beneficiaryCoverageFilter,
         assignments,
         participantInterventionMap,
+        beneficiarySort,
     ]);
 
     const activeSmeCount = baseParticipants.length;
@@ -4921,38 +4952,47 @@ export const InterventionsAssignments: React.FC = () => {
         },
     ];
 
+    // KPIs: rates and time to complete, not raw counts. Phones show the first two.
+    const pctOf = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : "—");
+    const completionDays = visibleAssignments
+        .filter((a: any) => getCompositeStatus(a).label === "Completed")
+        .map((a: any) => {
+            const start = a?.assignedAt?.toDate?.() || a?.createdAt?.toDate?.() || null;
+            const end = a?.completedAt?.toDate?.() || null;
+            return start && end ? (end.getTime() - start.getTime()) / 86_400_000 : NaN;
+        })
+        .filter((days: number) => Number.isFinite(days) && days >= 0);
+    const avgCompletionDays = completionDays.length
+        ? completionDays.reduce((sum: number, days: number) => sum + days, 0) / completionDays.length
+        : null;
     const progressCards = [
         {
-            title: "Total SMEs",
-            value: `${activeSmeCount}`,
-            icon: <PayCircleOutlined style={{ fontSize: 18 }} />,
-            tone: METRIC_ACCENT.purple.tone,
-            subtitle: "Confirmed SMEs currently available.",
-        },
-        {
-            title: "Assigned / Required",
-            value: `${totalAssigned} / ${totalRequired}`,
+            title: "Assignment coverage",
+            value: pctOf(totalAssigned, totalRequired),
             icon: <CheckCircleOutlined style={{ fontSize: 18 }} />,
             tone: METRIC_ACCENT.blue.tone,
-            subtitle: "Allocated against total required.",
+            subtitle: `${totalAssigned} of ${totalRequired} required interventions assigned`,
         },
         {
-            title: "Completed / Assigned",
-            value: `${totalCompleted} / ${totalAssigned}`,
+            title: "Completion rate",
+            value: pctOf(totalCompleted, totalAssigned),
             icon: <CalendarOutlined style={{ fontSize: 18 }} />,
             tone: METRIC_ACCENT.green.tone,
-            subtitle: "Completed out of assigned.",
+            subtitle: `${totalCompleted} of ${totalAssigned} assigned completed`,
         },
         {
-            title: "Completion Rate",
-            value: `${completionRate}%`,
+            title: "Average time to complete",
+            value: avgCompletionDays == null ? "—" : `${avgCompletionDays < 10 ? avgCompletionDays.toFixed(1) : Math.round(avgCompletionDays)} days`,
             icon: <CommentOutlined style={{ fontSize: 18 }} />,
             tone: METRIC_ACCENT.orange.tone,
-            subtitle: (
-                <div>
-                    <div>Overall completion.</div>
-                </div>
-            ),
+            subtitle: avgCompletionDays == null ? "No completed assignments with dates yet" : "Assigned to completed",
+        },
+        {
+            title: "Needs reassignment",
+            value: `${needsReassignCount}`,
+            icon: <PayCircleOutlined style={{ fontSize: 18 }} />,
+            tone: needsReassignCount ? "danger" as const : METRIC_ACCENT.purple.tone,
+            subtitle: `Across ${activeSmeCount} SMEs in view`,
         },
     ];
 
@@ -5372,8 +5412,8 @@ export const InterventionsAssignments: React.FC = () => {
     );
 
     const MOBILE_METRIC_TITLES: Record<string, string> = {
-        "Assigned / Required": "Assigned",
-        "Completed / Assigned": "Completed",
+        "Assignment coverage": "Coverage",
+        "Completion rate": "Completion",
     };
 
     const noData = !loading && beneficiaryRows.length === 0;
@@ -5397,22 +5437,49 @@ export const InterventionsAssignments: React.FC = () => {
                 wrap
             >
                 {(isMobile
-                    ? progressCards.filter(c => ['Assigned / Required', 'Completed / Assigned'].includes(c.title))
+                    ? progressCards.slice(0, 2)
                     : progressCards
                 ).map((c, i) => (
-                    <Col xs={12} sm={12} lg={6} key={c.title}>
+                    <Col xs={12} sm={12} lg={6} key={c.title} className="asx-metric-col">
                         <MetricTile
                             loading={loading}
                             title={isMobile ? (MOBILE_METRIC_TITLES[c.title] || c.title) : c.title}
                             value={c.value}
                             icon={c.icon}
                             tone={c.tone}
-                            subtitle={c.subtitle}
+                            subtitle={isMobile ? undefined : c.subtitle}
+                            compact={isMobile}
                         />
                     </Col>
                 ))}
             </Row>
 
+            {isMobile ? (
+                <DashboardFilterBar marginBottom={12}>
+                    <div className="asx-phone-toolbar">
+                        {hasGroupedInterventions && (
+                            <Segmented
+                                block
+                                value={viewMode}
+                                onChange={(value) => setViewMode(value as any)}
+                                options={[
+                                    { label: "SMEs", value: "beneficiaries" },
+                                    { label: <span data-guide="grouped-view-option">Grouped</span>, value: "groups" },
+                                ]}
+                            />
+                        )}
+                        {assignmentFilterBar}
+                        <div className="asx-pair">
+                            <Button icon={<BarChartOutlined />} onClick={() => setStatusesModalVisible(true)}>
+                                Statuses
+                            </Button>
+                            <Button icon={<PieChartOutlined />} onClick={() => setDemandModalVisible(true)}>
+                                Demand
+                            </Button>
+                        </div>
+                    </div>
+                </DashboardFilterBar>
+            ) : (
             <DashboardFilterBar marginBottom={16}>
                 <div style={{ display: "flex", flexDirection: "column", gap: 12, width: "100%" }}>
                     <Row
@@ -5462,8 +5529,64 @@ export const InterventionsAssignments: React.FC = () => {
                     </Row>
                 </div>
             </DashboardFilterBar>
+            )}
 
-            <MotionCard loading={loading} filterBar={assignmentFilterBar}>
+            {isMobile && viewMode !== "groups" ? (
+                <div className="asx-phone-list">
+                    {loading ? (
+                        <Skeleton active avatar paragraph={{ rows: 6 }} />
+                    ) : noData ? (
+                        <Result
+                            status="info"
+                            title="No SMEs found"
+                            subTitle={
+                                isMonitoringDepartment
+                                    ? "Make sure this programme has accepted SMEs and your monitoring department has compulsory interventions configured."
+                                    : "Compulsory interventions can be assigned without DP sign-off. Other interventions require department and SME confirmation."
+                            }
+                        />
+                    ) : (
+                        <>
+                        <SortSelect value={beneficiarySort} options={BENEFICIARY_SORT_OPTIONS} onChange={setBeneficiarySort} label="Sort SMEs" />
+                        <List
+                            key={beneficiarySort}
+                            data-guide="beneficiaries-table"
+                            dataSource={beneficiaryRows as any}
+                            pagination={{ pageSize: 10, showSizeChanger: false, size: "small", simple: true, align: "center" } as any}
+                            renderItem={(p: any) => {
+                                const { assigned, required, completed } = getParticipantCoverage(String(p.id));
+                                const pct = required ? Math.round((assigned / required) * 100) : 0;
+                                const meta = [p.sector, activeProgramId ? null : p.programName].filter(Boolean).join(" · ");
+                                return (
+                                    <button
+                                        type="button"
+                                        className="ws-row asx-row"
+                                        data-guide="manage-beneficiary"
+                                        onClick={() => handleManageParticipant(p)}
+                                    >
+                                        <EntityAvatar name={p.beneficiaryName} photo={p.imageUrl} size={40} />
+                                        <span className="ws-row-main">
+                                            <span className="ws-row-name">{p.beneficiaryName}</span>
+                                            {meta && <span className="ws-row-meta">{meta}</span>}
+                                            <span className="asx-coverage">
+                                                <span className="asx-bar" aria-hidden="true">
+                                                    <span style={{ width: `${pct}%` }} />
+                                                </span>
+                                                <span className="asx-counts">
+                                                    <b>{assigned}/{required}</b> assigned · <b>{completed}</b> done
+                                                </span>
+                                            </span>
+                                        </span>
+                                        <RightOutlined className="asx-chevron" aria-hidden="true" />
+                                    </button>
+                                );
+                            }}
+                        />
+                        </>
+                    )}
+                </div>
+            ) : (
+            <MotionCard loading={loading} filterBar={isMobile ? undefined : assignmentFilterBar}>
                 {viewMode === "groups" ? (
                     <Space direction="vertical" style={{ width: "100%" }} size={12}>
                         <div data-guide="grouped-interventions-table">
@@ -5491,83 +5614,21 @@ export const InterventionsAssignments: React.FC = () => {
                                 : "Compulsory interventions can be assigned without DP sign-off. Other interventions require department and SME confirmation."
                         }
                     />
-                ) : isMobile ? (
-                    <List
-                        data-guide="beneficiaries-table"
-                        dataSource={beneficiaryRows as any}
-                        loading={loading}
-                        pagination={{ pageSize: 4, showSizeChanger: false }}
-                        renderItem={(p: any) => {
-                            const pid = String(p.id);
-                            const { assigned, required, completed } =
-                                getParticipantCoverage(pid);
-
-                            return (
-                                <Card
-                                    style={{
-                                        marginBottom: 12,
-                                        borderRadius: 14,
-                                        border: `1px solid ${token.colorBorderSecondary}`,
-                                    }}
-                                >
-                                    <Space
-                                        direction="vertical"
-                                        style={{ width: "100%" }}
-                                        size={8}
-                                    >
-                                        <div
-                                            style={{
-                                                display: "flex",
-                                                justifyContent: "space-between",
-                                                gap: 12,
-                                            }}
-                                        >
-                                            <div style={{ minWidth: 0 }}>
-                                                <Text strong style={{ display: "block" }}>
-                                                    {p.beneficiaryName}
-                                                </Text>
-                                                <Text
-                                                    type="secondary"
-                                                    style={{ display: "block", fontSize: 12 }}
-                                                >
-                                                    {(p as any).sector || "—"}{" "}
-                                                    {p.programName ? `• ${p.programName}` : ""}
-                                                </Text>
-                                            </div>
-                                        </div>
-
-                                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                                            <Tag color="blue" style={{ marginInlineEnd: 0 }}>
-                                                Assigned / Required: {assigned}/{required}
-                                            </Tag>
-                                            <Tag color="green" style={{ marginInlineEnd: 0 }}>
-                                                Completed: {completed}/{assigned}
-                                            </Tag>
-                                        </div>
-                                        <Button
-                                            data-guide="manage-beneficiary"
-                                            type="primary"
-                                            shape="round"
-                                            block
-                                            onClick={() => handleManageParticipant(p)}
-                                        >
-                                            Manage
-                                        </Button>
-                                    </Space>
-                                </Card>
-                            );
-                        }}
-                    />
                 ) : (
+                    <>
+                    <SortSelect value={beneficiarySort} options={BENEFICIARY_SORT_OPTIONS} onChange={setBeneficiarySort} label="Sort SMEs" />
                     <Table
+                        key={beneficiarySort}
                         data-guide="beneficiaries-table"
                         columns={participantColumns as any}
                         dataSource={beneficiaryRows as any}
                         rowKey="id"
                         pagination={{ pageSize: 4, position: ["bottomCenter"], showSizeChanger: false }}
                     />
+                    </>
                 )}
             </MotionCard>
+            )}
 
             <Modal
  wrapClassName="mobile-sheet"

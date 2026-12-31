@@ -54,14 +54,15 @@ import {
     FileTextOutlined,
     UploadOutlined,
     RightOutlined,
-    PauseCircleOutlined,
     FlagOutlined,
     ClockCircleOutlined,
     SendOutlined,
     EyeOutlined,
     SyncOutlined,
     CloseCircleOutlined,
-    SafetyCertificateOutlined
+    SafetyCertificateOutlined,
+    SortAscendingOutlined,
+    CalendarOutlined
 } from '@ant-design/icons'
 import {
     collection,
@@ -84,6 +85,8 @@ import dayjs from 'dayjs'
 import { Helmet } from 'react-helmet'
 import { motion, AnimatePresence } from 'framer-motion'
 import { DashboardFilterBar, MotionCard } from '@/components/dashboards/metrics/Header'
+import { SortSelect, type SortOption } from '@/components/workspace'
+import { MetricsGrid, type DashboardMetric } from '@/components/dashboards/metrics/MetricsGrid'
 import '@/components/workspace'
 import { StatusPill } from '@/routes/operations/movs/movParts'
 import '@/routes/operations/movs/movs.css'
@@ -1910,6 +1913,19 @@ const PROGRAM_DETAIL_SECTIONS: { value: ProgramDetailsSection; label: string }[]
     { value: 'onboarding', label: 'Onboarding' }
 ]
 
+type ProgramSort = 'name' | 'start' | 'starting' | 'ending'
+const PROGRAM_SORT_OPTIONS: SortOption<ProgramSort>[] = [
+    { value: 'name', label: 'Name A–Z', icon: <SortAscendingOutlined /> },
+    { value: 'start', label: 'Newest start date', icon: <CalendarOutlined /> },
+    { value: 'starting', label: 'Earliest start date', icon: <ClockCircleOutlined /> },
+    { value: 'ending', label: 'Ending soonest', icon: <FlagOutlined /> }
+]
+/** Programme dates are Firestore timestamps or 'YYYY-MM-DD' strings. */
+const programDateMs = (val: any): number => {
+    const date = typeof val === 'string' ? dayjs(val) : val?.toDate ? dayjs(val.toDate()) : null
+    return date && date.isValid() ? date.valueOf() : NaN
+}
+
 const formatProgramDate = (val: any) =>
     typeof val === 'string'
         ? val
@@ -2291,6 +2307,7 @@ const ProgramManager: React.FC = () => {
     const [searchText, setSearchText] = useState('')
     const [filteredStatus, setFilteredStatus] = useState<string>('Active')
     const [listPage, setListPage] = useState(1)
+    const [programSort, setProgramSort] = useState<ProgramSort>('name')
     const [editModalVisible, setEditModalVisible] = useState(false)
     const [selectedProgram, setSelectedProgram] = useState<any>(null)
     const [editForm] = Form.useForm()
@@ -2953,9 +2970,17 @@ const ProgramManager: React.FC = () => {
                 : searchedPrograms.filter(p => (p.status || 'Active') === segment.value).length
         return acc
     }, {})
+    const byName = (a: any, b: any) => String(a.name || '').localeCompare(String(b.name || ''))
+    // Undated programmes go last whichever way the dates run.
+    const byDate = (field: 'startDate' | 'endDate', dir: 1 | -1) => (a: any, b: any) => {
+        const x = programDateMs(a[field]), y = programDateMs(b[field])
+        if (Number.isNaN(x) || Number.isNaN(y)) return Number.isNaN(x) === Number.isNaN(y) ? byName(a, b) : Number.isNaN(x) ? 1 : -1
+        return (x - y) * dir || byName(a, b)
+    }
+    const programSorter = programSort === 'start' ? byDate('startDate', -1) : programSort === 'starting' ? byDate('startDate', 1) : programSort === 'ending' ? byDate('endDate', 1) : byName
     const filteredPrograms = searchedPrograms
         .filter(p => filteredStatus === 'all' || (p.status || 'Active') === filteredStatus)
-        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')))
+        .sort(programSorter)
 
     const LIST_PAGE_SIZE = 12
     const pageRows = filteredPrograms.slice((listPage - 1) * LIST_PAGE_SIZE, listPage * LIST_PAGE_SIZE)
@@ -3020,6 +3045,41 @@ const ProgramManager: React.FC = () => {
                 <DashboardLoader label='Getting your programs ready' />
             ) : (
                 <>
+                    {/* KPIs (the status counts are on the strip); phones show the first two. */}
+                    <div style={{ marginBottom: 12 }}>
+                        <MetricsGrid
+                            gutter={[12, 12]}
+                            metrics={(() => {
+                                const dayOf = (v: any) => {
+                                    const raw = v?.toDate ? v.toDate() : v?.seconds ? new Date(v.seconds * 1000) : v
+                                    const parsed = raw ? dayjs(raw) : null
+                                    return parsed && parsed.isValid() ? parsed : null
+                                }
+                                const today = dayjs().startOf('day')
+                                const active = searchedPrograms.filter(p => (p.status || 'Active') === 'Active')
+                                const endingSoon = active.filter(p => {
+                                    const end = dayOf(p.endDate)
+                                    return !!end && !end.isBefore(today) && !end.isAfter(today.add(30, 'day'))
+                                }).length
+                                const startingSoon = searchedPrograms.filter(p => {
+                                    const start = dayOf(p.startDate)
+                                    return !!start && !start.isBefore(today) && !start.isAfter(today.add(30, 'day'))
+                                }).length
+                                const capacity = active.reduce((sum, p) => sum + (Number(p.maxCapacity) || 0), 0)
+                                const lengths = searchedPrograms
+                                    .map(p => [dayOf(p.startDate), dayOf(p.endDate)] as const)
+                                    .filter(([start, end]) => start && end && end.isAfter(start))
+                                    .map(([start, end]) => end!.diff(start!, 'month', true))
+                                const avgMonths = lengths.length ? lengths.reduce((t, m) => t + m, 0) / lengths.length : null
+                                return [
+                                    { key: 'ending', title: 'Ending in 30 days', mobileTitle: 'Ending soon', value: endingSoon, subtitle: `Of ${active.length} active`, icon: <ClockCircleOutlined />, tone: endingSoon ? 'warning' : 'neutral', important: true, loading: dataLoading },
+                                    { key: 'capacity', title: 'Active capacity', mobileTitle: 'Capacity', value: capacity ? capacity.toLocaleString('en-ZA') : '—', subtitle: 'SME places across active programmes', icon: <FlagOutlined />, tone: 'success', important: true, loading: dataLoading },
+                                    { key: 'starting', title: 'Starting in 30 days', value: startingSoon, subtitle: 'Programmes about to begin', icon: <CalendarOutlined />, tone: 'info', loading: dataLoading },
+                                    { key: 'length', title: 'Average length', value: avgMonths == null ? '—' : `${avgMonths < 10 ? avgMonths.toFixed(1) : Math.round(avgMonths)} months`, subtitle: 'Start to end', icon: <CalendarOutlined />, tone: 'accent', loading: dataLoading }
+                                ] as DashboardMetric[]
+                            })()}
+                        />
+                    </div>
                     <DashboardFilterBar>
                         <div className='ws-toolbar' data-guide='program-filters'>
                             <Segmented
@@ -3096,6 +3156,9 @@ const ProgramManager: React.FC = () => {
                     <div className='ws-layout'>
                         <div data-guide='program-table'>
                             <MotionCard loading={dataLoading || programsLoading}>
+                                {!(isProjectAdmin && scopedPrograms.length === 0) && (
+                                    <SortSelect value={programSort} options={PROGRAM_SORT_OPTIONS} onChange={value => { setProgramSort(value); setListPage(1) }} label='Sort programs' />
+                                )}
                                 {isProjectAdmin && scopedPrograms.length === 0 ? (
                                     <Empty
                                         className='ws-list-empty'

@@ -12,7 +12,7 @@ import {
     type GroupRequirement
 } from '@/services/groupLifecycleService'
 import { resolveComplianceRequirements, type RequirementsSource } from '@/services/complianceResolver'
-import { resolveSmePhoto } from '@/routes/shared/incubatees/participantsData'
+import { lookupSmePhotos, photoFrom } from '@/routes/shared/incubatees/participantsData'
 import {
     getEmail,
     getName,
@@ -90,21 +90,30 @@ export const useGroupRows = ({ activeProgramId, isAllPrograms }: Scope) => {
         if (activeProgramId) loadConfigs([activeProgramId])
 
         let disposed = false
+        // Rows already built in this listener, reused while their application
+        // is unchanged: a snapshot (the cached one, then the server's, then
+        // every later edit) otherwise re-reads ~6 documents for every SME.
+        const built = new Map<string, SmeGroupRow>()
         const constraints: QueryConstraint[] = [where('applicationStatus', 'in', ['accepted', 'Accepted'])]
         if (activeProgramId) constraints.unshift(where('programId', '==', activeProgramId))
 
         const unsubscribe = onSnapshot(query(collection(db, 'applications'), ...constraints), async snapshot => {
             try {
+                const changed = new Set(snapshot.docChanges().map(change => change.doc.id))
                 const loaded = await Promise.all(snapshot.docs.map(async applicationSnapshot => {
+                    const reuse = built.get(applicationSnapshot.id)
+                    if (reuse && !changed.has(applicationSnapshot.id)) return reuse
                     const application = { id: applicationSnapshot.id, ...(applicationSnapshot.data() as any) }
                     const programId = String(application.programId || '').trim()
                     const participant = await resolveParticipant(application)
                     const participantData = participant?.data || {}
-                    const [evidence, interventions, photoUrl] = await Promise.all([
+                    const [evidence, interventions] = await Promise.all([
                         loadEvidence(application, participantData),
-                        loadInterventions(participant?.id, application.id, programId),
-                        resolveSmePhoto(participantData, application)
+                        loadInterventions(participant?.id, application.id, programId)
                     ])
+                    // Stored photos only here; the rest are looked up in
+                    // batches once the list is on screen (below).
+                    const photoUrl = String(participantData.photoURL || application.photoURL || '').trim() || reuse?.photoUrl || undefined
                     return {
                         key: application.id,
                         applicationId: application.id,
@@ -125,8 +134,23 @@ export const useGroupRows = ({ activeProgramId, isAllPrograms }: Scope) => {
                     } as SmeGroupRow
                 }))
                 if (disposed) return
+                built.clear()
+                loaded.forEach(row => built.set(row.key, row))
                 loadConfigs(Array.from(new Set(loaded.map(row => row.programId))))
                 setRows(loaded)
+                const missing = loaded.filter(row => !row.photoUrl)
+                if (missing.length) {
+                    void lookupSmePhotos(missing).then(found => {
+                        if (disposed || !found.size) return
+                        setRows(current => current.map(row => {
+                            const photo = row.photoUrl ? undefined : photoFrom(found, row)
+                            if (!photo) return row
+                            const next = { ...row, photoUrl: photo }
+                            built.set(row.key, next)
+                            return next
+                        }))
+                    })
+                }
             } catch (error) {
                 console.error(error)
                 message.error('Failed to load group progression data.')

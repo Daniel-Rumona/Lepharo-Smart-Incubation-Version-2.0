@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Avatar, Col, Empty, Row, Segmented, Skeleton, Tooltip, Typography, theme } from "antd";
+import { Avatar, Col, Empty, Grid, Row, Segmented, Skeleton, Tooltip, Typography, theme } from "antd";
 import {
     DollarOutlined,
     FileTextOutlined,
@@ -67,6 +67,8 @@ function FinanceOverview<T extends FinanceClientLike>({
     onOpenClient,
 }: Props<T>) {
     const { token } = theme.useToken();
+    // Phones show two tiles: revenue in period and the latest month.
+    const isPhone = !Grid.useBreakpoint().md;
     // Neutral data colour: the accent unless it would read as a judgement (crimson).
     const dataColour = useDataColor();
     const [trendView, setTrendView] = useState<"revenue" | "profit">("revenue");
@@ -224,20 +226,22 @@ function FinanceOverview<T extends FinanceClientLike>({
     return (
         <>
             <Row data-guide="finance-metrics" gutter={[16, 16]} style={{ marginBottom: 16 }} align="stretch">
-                <Col xs={24} sm={12} xl={6}>
+                <Col xs={12} sm={12} xl={6}>
                     <MetricTile
                         icon={<DollarOutlined />}
+                        compact={isPhone}
                         tone="success"
                         title={dateRange ? "Revenue in period" : "Total revenue"}
                         value={<Tooltip title={money(periodRevenue)}>{compactMoney(periodRevenue)}</Tooltip>}
-                        subtitle={`${periodLabel} · ${clients.length} supported SME${clients.length === 1 ? "" : "s"}`}
+                        subtitle={isPhone ? undefined : `${periodLabel} · ${clients.length} supported SME${clients.length === 1 ? "" : "s"}`}
                         loading={!ready}
                         wrapperStyle={{ height: "100%" }}
                     />
                 </Col>
-                <Col xs={24} sm={12} xl={6}>
+                <Col xs={12} sm={12} xl={6}>
                     <MetricTile
                         icon={<CalendarOutlined />}
+                        compact={isPhone}
                         tone="info"
                         title={latest ? `${latest.label} revenue` : "Latest month"}
                         value={
@@ -255,12 +259,12 @@ function FinanceOverview<T extends FinanceClientLike>({
                                 }
                                 : undefined
                         }
-                        subtitle="Against the month before"
+                        subtitle={isPhone ? undefined : "Against the month before"}
                         loading={!ready}
                         wrapperStyle={{ height: "100%" }}
                     />
                 </Col>
-                <Col xs={24} sm={12} xl={6}>
+                {!isPhone && <Col xs={24} sm={12} xl={6}>
                     <MetricTile
                         icon={<RiseOutlined />}
                         tone="info"
@@ -270,8 +274,8 @@ function FinanceOverview<T extends FinanceClientLike>({
                         loading={!ready}
                         wrapperStyle={{ height: "100%" }}
                     />
-                </Col>
-                <Col xs={24} sm={12} xl={6}>
+                </Col>}
+                {!isPhone && <Col xs={24} sm={12} xl={6}>
                     <MetricTile
                         icon={<FileTextOutlined />}
                         tone="info"
@@ -281,7 +285,7 @@ function FinanceOverview<T extends FinanceClientLike>({
                         loading={!ready}
                         wrapperStyle={{ height: "100%" }}
                     />
-                </Col>
+                </Col>}
             </Row>
 
             <Row gutter={[16, 16]} style={{ marginBottom: 16 }} align="stretch">

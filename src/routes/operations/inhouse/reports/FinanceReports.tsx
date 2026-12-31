@@ -682,7 +682,8 @@ const FinanceReports: React.FC = () => {
                         tone='success'
                         title={range ? 'Paid in range' : `Paid · last ${period} months`}
                         value={compactMoney(kpis.paidTotal)}
-                        subtitle={plural(kpis.paidCount, 'payment')}
+                        subtitle={isMobile ? undefined : plural(kpis.paidCount, 'payment')}
+                        compact={isMobile}
                         loading={loading}
                     />
                 </Col>
@@ -692,7 +693,8 @@ const FinanceReports: React.FC = () => {
                         tone='info'
                         title='In pipeline'
                         value={compactMoney(kpis.pipeline)}
-                        subtitle={`${plural(kpis.openCount, 'open request')}, not yet paid`}
+                        subtitle={isMobile ? undefined : `${plural(kpis.openCount, 'open request')}, not yet paid`}
+                        compact={isMobile}
                         loading={loading}
                     />
                 </Col>

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Badge, Button, DatePicker, Drawer, Empty, Grid, Input, Popover, Segmented, Select } from 'antd'
-import { FilterOutlined, SearchOutlined, SendOutlined } from '@ant-design/icons'
+import { CheckCircleOutlined, ClockCircleOutlined, FieldTimeOutlined, FileSearchOutlined, FilterOutlined, HourglassOutlined, PercentageOutlined, QuestionCircleOutlined, SearchOutlined, SendOutlined } from '@ant-design/icons'
 import { Helmet } from 'react-helmet'
 import { useSearchParams } from 'react-router-dom'
 import dayjs, { Dayjs } from 'dayjs'
@@ -8,6 +8,7 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { useFullIdentity } from '@/hooks/useFullIdentity'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
 import { DashboardFilterBar, MotionCard } from '@/components/dashboards/metrics/Header'
+import { MetricsGrid, type DashboardMetric } from '@/components/dashboards/metrics/MetricsGrid'
 import { ChoiceFilter, FilterPanel } from '@/components/workspace'
 import { usePageGuides } from '@/components/guide-me'
 import {
@@ -321,11 +322,53 @@ export const MovWorkspacePage: React.FC<{ role?: MovRole }> = ({ role = 'hod' })
     const emptyMovs = status === cfg.firstMovStatus && !search && !activeFilters ? cfg.emptyMovs : 'No MOVs match these filters.'
     const segmentLabel = <T extends string>(labels: Partial<Record<string, string>>, s: { value: T; label: string; tone: string }) => ({ ...s, label: labels[s.value] || s.label })
 
+    // ---- KPIs: how well MOVs and packs move, not how many sit in each status.
+    // The status counts live once, in the strip / stage tiles that filter.
+    const STALE_DAYS = 7
+    const daysSince = (d: Date | null) => (d ? Math.max(0, dayjs().diff(d, 'day')) : null)
+    const avgDays = (pairs: Array<[Date | null, Date | null]>) => {
+        const spans = pairs.filter(([a, b]) => a && b).map(([a, b]) => Math.max(0, dayjs(b!).diff(a!, 'hour') / 24))
+        return spans.length ? spans.reduce((sum, d) => sum + d, 0) / spans.length : null
+    }
+    const daysText = (value: number | null) => (value == null ? '—' : `${value < 10 ? value.toFixed(1) : Math.round(value)} day${value === 1 ? '' : 's'}`)
+    const awaitingReview = base.filter(m => ws.statusOf(m) === 'review')
+    const reviewAges = awaitingReview.map(m => daysSince(resolveMovCompletionDate(m))).filter((d): d is number => d != null)
+    const oldestReview = reviewAges.length ? Math.max(...reviewAges) : null
+    const reviewTurnaround = avgDays(base.filter(m => ws.statusOf(m) === 'approved').map(m => [resolveMovCompletionDate(m), safeToDate((m as any).hodApprovedAt)]))
+    const decidedMovs = counts.approved + counts.queried
+    const movKpis: DashboardMetric[] = [
+        { key: 'oldest', icon: <HourglassOutlined />, tone: oldestReview != null && oldestReview > STALE_DAYS ? 'danger' : 'warning', title: 'Oldest awaiting review', mobileTitle: 'Oldest waiting', value: oldestReview == null ? '—' : `${oldestReview} day${oldestReview === 1 ? '' : 's'}`, subtitle: awaitingReview.length ? 'Since the SME signed off' : 'Nothing awaiting review', important: true, loading },
+        { key: 'turnaround', icon: <FieldTimeOutlined />, tone: 'info', title: 'Average review time', mobileTitle: 'Review time', value: daysText(reviewTurnaround), subtitle: reviewTurnaround == null ? 'Recorded as MOVs are approved' : 'SME sign-off to HOD approval', important: true, loading },
+        { key: 'queryRate', icon: <QuestionCircleOutlined />, tone: 'warning', title: 'Query rate', value: decidedMovs ? `${Math.round((counts.queried / decidedMovs) * 100)}%` : '—', subtitle: 'Of reviewed MOVs, still queried', loading },
+        { key: 'stale', icon: <ClockCircleOutlined />, tone: reviewAges.some(d => d > STALE_DAYS) ? 'danger' : 'neutral', title: `Waiting over ${STALE_DAYS} days`, value: reviewAges.filter(d => d > STALE_DAYS).length, subtitle: 'Awaiting review', loading }
+    ]
+    const approvalDate = (p: Pack, step: string) => safeToDate(((p.approvals || []) as any[]).find(a => a?.step === step)?.date)
+    const lastStepDate = (p: Pack) => {
+        const dates = ((p.approvals || []) as any[]).map(a => safeToDate(a?.date)).filter((d): d is Date => !!d)
+        return dates.length ? new Date(Math.max(...dates.map(d => d.getTime()))) : safeToDate(p.createdAt)
+    }
+    const openPacks = packBase.filter(p => packStage(p) !== 'verified')
+    const packAges = openPacks.map(p => daysSince(lastStepDate(p))).filter((d): d is number => d != null)
+    const oldestPack = packAges.length ? Math.max(...packAges) : null
+    const validateTime = avgDays(packBase.filter(p => packStage(p) === 'verified').map(p => [safeToDate(p.createdAt), approvalDate(p, 'validation')]))
+    const packKpis: DashboardMetric[] = [
+        { key: 'oldest', icon: <HourglassOutlined />, tone: oldestPack != null && oldestPack > STALE_DAYS ? 'danger' : 'warning', title: 'Oldest waiting pack', mobileTitle: 'Oldest waiting', value: oldestPack == null ? '—' : `${oldestPack} day${oldestPack === 1 ? '' : 's'}`, subtitle: openPacks.length ? 'Since its last step' : 'Every pack is validated', important: true, loading },
+        { key: 'validate', icon: <FieldTimeOutlined />, tone: 'info', title: 'Average time to validate', mobileTitle: 'To validate', value: daysText(validateTime), subtitle: 'Submitted to M&E validation', important: true, loading },
+        { key: 'rate', icon: <PercentageOutlined />, tone: 'success', title: 'Validated', value: packBase.length ? `${Math.round((packCounts.verified / packBase.length) * 100)}%` : '—', subtitle: `${packCounts.verified} of ${packBase.length} packs`, loading },
+        { key: 'stale', icon: <ClockCircleOutlined />, tone: packAges.some(d => d > STALE_DAYS) ? 'danger' : 'neutral', title: `Waiting over ${STALE_DAYS} days`, value: packAges.filter(d => d > STALE_DAYS).length, subtitle: 'Packs not yet validated', loading }
+    ]
+
     return (
         <div className='ws-page'>
             <Helmet>
                 <title>MOVs | Smart Incubation</title>
             </Helmet>
+
+            {/* KPIs for the view; phones show the two marked important. Status
+                counts are in the strip (and the pack stage tiles) that filter. */}
+            <motion.div {...rise(0)} style={{ marginBottom: 12 }}>
+                <MetricsGrid gutter={[12, 12]} metrics={view === 'packs' ? packKpis : movKpis} />
+            </motion.div>
 
             <motion.div {...rise(0)}>
                 <DashboardFilterBar>
@@ -340,6 +383,15 @@ export const MovWorkspacePage: React.FC<{ role?: MovRole }> = ({ role = 'hod' })
                                 // Disputes only appear when the HOD has one to decide.
                                 options={segments(MOV_SEGMENTS.filter(s => s.value !== 'disputed' || counts.disputed > 0 || status === 'disputed').map(s => segmentLabel(cfg.movLabels, s)), counts)}
                                 aria-label='Filter by status'
+                            />
+                        ) : isPhone ? (
+                            <Segmented
+                                className='ws-toolbar-status mv-status-strip'
+                                block
+                                value={packFilter}
+                                onChange={v => setPackFilter(v as PackFilter)}
+                                options={segments(PACK_SEGMENTS.map(s => segmentLabel(cfg.packLabels, s)), packCounts)}
+                                aria-label='Filter by stage'
                             />
                         ) : (
                             // Packs get tiles: every stage stays in view (2 x 2 on a phone) and each

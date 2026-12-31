@@ -64,6 +64,8 @@ const changeText = (current: number, previous: number) => {
 export const MonitoringActivity: React.FC = () => {
     const screens = Grid.useBreakpoint()
     const isMobile = !screens.lg
+    // Phones (< md) show two tiles: Active now and People active.
+    const isPhone = !screens.md
     const reduceMotion = useReducedMotion()
     const { actor } = useFullIdentity()
     const showControl = canViewControlReportData(actor?.email)
@@ -290,12 +292,12 @@ export const MonitoringActivity: React.FC = () => {
                         tone='info'
                         title='People active'
                         value={stats.people}
-                        subtitle={changeText(stats.people, prevStats.people)}
+                        subtitle={isPhone ? undefined : changeText(stats.people, prevStats.people)}
                         loading={loading}
                         compact={isMobile}
                     />
                 </Col>
-                <Col xs={12} lg={6}>
+                {!isPhone && <Col xs={12} lg={6}>
                     <MetricTile
                         icon={<FieldTimeOutlined />}
                         tone='accent'
@@ -305,8 +307,8 @@ export const MonitoringActivity: React.FC = () => {
                         loading={loading}
                         compact={isMobile}
                     />
-                </Col>
-                <Col xs={12} lg={6}>
+                </Col>}
+                {!isPhone && <Col xs={12} lg={6}>
                     <MetricTile
                         icon={<HourglassOutlined />}
                         tone='neutral'
@@ -316,7 +318,7 @@ export const MonitoringActivity: React.FC = () => {
                         loading={loading}
                         compact={isMobile}
                     />
-                </Col>
+                </Col>}
             </Row>
 
             <DashboardFilterBar>

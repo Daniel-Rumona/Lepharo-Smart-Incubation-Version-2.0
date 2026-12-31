@@ -24,6 +24,8 @@ type Props = {
     documentOptions: string[]
     /** Reminder, AI and setup buttons, which belong to the page. */
     actions?: React.ReactNode
+    /** SMEs per segment, shown on the switch (the page's tiles carry KPIs instead). */
+    counts?: Partial<Record<ComplianceFilterState['segment'], number>>
 }
 
 /** Search, the who-acts-next switch, a filter popover and the page's actions, on one wrapping row. */
@@ -34,8 +36,11 @@ export const ComplianceFilters: React.FC<Props> = ({
     branchOptions,
     groupOptions,
     documentOptions,
-    actions
+    actions,
+    counts
 }) => {
+    const withCount = (label: string, value: ComplianceFilterState['segment']) =>
+        counts?.[value] === undefined ? label : `${label} ${counts[value]}`
     const isMobile = useIsMobile()
     const showProgramme = programmeOptions.length > 1
     const advancedCount =
@@ -107,7 +112,7 @@ export const ComplianceFilters: React.FC<Props> = ({
                         className='cmp-toolbar-select'
                         value={filters.segment}
                         onChange={segment => onChange({ segment })}
-                        options={SEGMENT_OPTIONS.map(option => ({ ...option, label: option.longLabel }))}
+                        options={SEGMENT_OPTIONS.map(option => ({ ...option, label: withCount(option.longLabel, option.value) }))}
                         aria-label='Show SMEs'
                     />
                 ) : (
@@ -116,7 +121,7 @@ export const ComplianceFilters: React.FC<Props> = ({
                         block
                         value={filters.segment}
                         onChange={segment => onChange({ segment: segment as ComplianceFilterState['segment'] })}
-                        options={SEGMENT_OPTIONS.map(({ label, value }) => ({ label, value }))}
+                        options={SEGMENT_OPTIONS.map(({ label, value }) => ({ label: withCount(label, value), value }))}
                     />
                 )}
 

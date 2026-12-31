@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Checkbox, Col, Drawer, Popconfirm, Row } from 'antd'
-import { CheckCircleOutlined, ClockCircleOutlined, ExclamationCircleOutlined, InboxOutlined, ProfileOutlined, UndoOutlined } from '@ant-design/icons'
+import { CheckCircleOutlined, ExclamationCircleOutlined, FieldTimeOutlined, InboxOutlined, PercentageOutlined, UndoOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { Helmet } from 'react-helmet'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
@@ -19,11 +19,13 @@ import './tasks.css'
 
 const PAGE_TITLE = 'Team Workroom'
 
-const TILES: { key: StatusFilter; title: string; tone: MetricTone; icon: React.ReactNode }[] = [
-    { key: 'todo', title: 'To do', tone: 'neutral', icon: <ProfileOutlined /> },
-    { key: 'in_progress', title: 'In progress', tone: 'accent', icon: <ClockCircleOutlined /> },
-    { key: 'overdue', title: 'Overdue', tone: 'danger', icon: <ExclamationCircleOutlined /> },
-    { key: 'done_month', title: 'Done this month', tone: 'success', icon: <CheckCircleOutlined /> }
+// KPIs, not status counts (those are on the status switch). Overdue and Done
+// this month still filter the list when tapped.
+const TILES: { key: string; filter?: StatusFilter; title: string; mobileTitle?: string; tone: MetricTone; icon: React.ReactNode }[] = [
+    { key: 'overdue', filter: 'overdue', title: 'Overdue now', mobileTitle: 'Overdue', tone: 'danger', icon: <ExclamationCircleOutlined /> },
+    { key: 'on_time', title: 'Done on time', mobileTitle: 'On time', tone: 'success', icon: <PercentageOutlined /> },
+    { key: 'cycle', title: 'Average time to complete', tone: 'info', icon: <FieldTimeOutlined /> },
+    { key: 'done_month', filter: 'done_month', title: 'Done this month', tone: 'accent', icon: <CheckCircleOutlined /> }
 ]
 
 const dueValue = (t: Task) => asDayjs(t.dueAt)?.valueOf() ?? Number.MAX_SAFE_INTEGER
@@ -103,9 +105,32 @@ const TaskModule: React.FC = () => {
             todo: active.filter(t => t.status === 'todo').length,
             in_progress: active.filter(t => t.status === 'in_progress').length,
             overdue: active.filter(t => isOverdue(t)).length,
-            done_month: active.filter(isDoneThisMonth).length
+            done_month: active.filter(isDoneThisMonth).length,
+            all: active.length,
+            done: active.filter(t => t.status === 'done').length,
+            cancelled: active.filter(t => t.status === 'cancelled').length
         } as Record<string, number>
     }, [filtered])
+
+    const kpiValues = useMemo(() => {
+        const done = filtered.filter(t => !t.archived && t.status === 'done')
+        const withDue = done.filter(t => asDayjs(t.dueAt) && completedOn(t))
+        const onTime = withDue.filter(t => !completedOn(t)!.isAfter(asDayjs(t.dueAt)!.endOf('day'))).length
+        const cycle = done
+            .map(t => {
+                const start = asDayjs(t.createdAt)
+                const end = completedOn(t)
+                return start && end && !end.isBefore(start) ? end.diff(start, 'hour') / 24 : null
+            })
+            .filter((d): d is number => d !== null)
+        const avg = cycle.length ? cycle.reduce((sum, d) => sum + d, 0) / cycle.length : null
+        return {
+            overdue: counts.overdue,
+            on_time: withDue.length ? `${Math.round((onTime / withDue.length) * 100)}%` : '—',
+            cycle: avg == null ? '—' : `${avg < 10 ? avg.toFixed(1) : Math.round(avg)} days`,
+            done_month: counts.done_month
+        } as Record<string, React.ReactNode>
+    }, [filtered, counts])
 
     const visible = useMemo(
         () =>
@@ -248,22 +273,23 @@ const TaskModule: React.FC = () => {
             </Helmet>
 
             <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
-                {TILES.map(t => {
-                    const active = !showArchived && filters.status === t.key
+                {/* Phones: two tiles (Overdue, On time), like every page. */}
+                {TILES.filter(t => !isMobile || t.key === 'overdue' || t.key === 'on_time').map(t => {
+                    const active = !!t.filter && !showArchived && filters.status === t.filter
                     return (
                         <Col key={t.key} xs={12} lg={6}>
                             <MetricTile
                                 icon={t.icon}
                                 tone={t.tone}
                                 title={t.title}
-                                mobileTitle={t.key === 'done_month' ? 'Done (month)' : undefined}
-                                value={counts[t.key]}
+                                mobileTitle={t.mobileTitle}
+                                value={kpiValues[t.key]}
                                 loading={loading}
                                 compact={isMobile}
-                                onClick={() => {
+                                onClick={t.filter ? () => {
                                     setShowArchived(false)
-                                    patchFilters({ status: active ? 'all' : t.key })
-                                }}
+                                    patchFilters({ status: active ? 'all' : t.filter! })
+                                } : undefined}
                                 wrapperStyle={active ? { borderRadius: 16, boxShadow: '0 0 0 2px var(--app-accent)' } : undefined}
                             />
                         </Col>
@@ -282,6 +308,7 @@ const TaskModule: React.FC = () => {
                 showArchived={showArchived}
                 onShowArchivedChange={setShowArchived}
                 departmentOptions={optionsOf(data.departments)}
+                statusCounts={loading ? undefined : { all: counts.all, todo: counts.todo, in_progress: counts.in_progress, done: counts.done, cancelled: counts.cancelled }}
                 lockedDepartment={lockedDepartment}
                 assigneeOptions={assigneeOptions}
                 canCreate={canEdit}

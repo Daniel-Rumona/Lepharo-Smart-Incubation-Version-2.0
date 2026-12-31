@@ -728,116 +728,57 @@ const ApplicantInquiries: React.FC = () => {
         setDateRange(null)
     }
 
-    const stats = useMemo(
-        () => ({
+    // Response KPIs. A reply is a staff message the SME can see; status
+    // counts live in the Status filter instead of the tiles.
+    const stats = useMemo(() => {
+        const CLOSED: InquiryStatus[] = ['Converted', 'Resolved', 'Closed', 'Lost']
+        const toMs = (value: any) => {
+            const parsed = dayjs(value?.toDate ? value.toDate() : value)
+            return parsed.isValid() ? parsed.valueOf() : NaN
+        }
+        const firstReplyMs = (inquiry: Inquiry) => {
+            const replies = (inquiry.communications || [])
+                .filter(c => !c.isInternal && String(c.sentByRole || '').toLowerCase() !== 'incubatee' && c.sentBy !== inquiry.submittedBy)
+                .map(c => toMs(c.sentAt))
+                .filter(Number.isFinite)
+            return replies.length ? Math.min(...replies) : NaN
+        }
+        const replyHours = inquiries
+            .map(inquiry => (firstReplyMs(inquiry) - toMs(inquiry.submittedAt)) / 3_600_000)
+            .filter(hours => Number.isFinite(hours) && hours >= 0)
+        const open = inquiries.filter(inquiry => !CLOSED.includes(inquiry.status))
+        const waiting = open.filter(inquiry => !Number.isFinite(firstReplyMs(inquiry)))
+        const oldestWaitingDays = waiting.length
+            ? Math.max(...waiting.map(inquiry => Math.max(0, dayjs().diff(dayjs(toMs(inquiry.submittedAt)), 'day'))))
+            : 0
+        const byStatus = inquiries.reduce<Record<string, number>>((acc, inquiry) => {
+            acc[inquiry.status] = (acc[inquiry.status] || 0) + 1
+            return acc
+        }, {})
+        return {
             total: inquiries.length,
-
-            new: inquiries.filter(
-                inquiry =>
-                    inquiry.status ===
-                    'New'
-            ).length,
-
-            inProgress:
-                inquiries.filter(
-                    inquiry =>
-                        inquiry.status ===
-                        'In Progress'
-                ).length,
-
-            thisMonth:
-                inquiries.filter(
-                    inquiry =>
-                        dayjs(
-                            inquiry.submittedAt
-                        ).isAfter(
-                            dayjs().startOf(
-                                'month'
-                            )
-                        )
-                ).length
-        }),
-        [inquiries]
-    )
+            byStatus,
+            avgReplyHours: replyHours.length ? replyHours.reduce((sum, h) => sum + h, 0) / replyHours.length : null,
+            answeredRate: inquiries.length ? Math.round((replyHours.length / inquiries.length) * 100) : null,
+            waiting: waiting.length,
+            oldestWaitingDays
+        }
+    }, [inquiries])
 
     const metricCards = useMemo(() => {
-        const totalMetric = {
-            key: 'total',
-            title:
-                'Total Inquiries',
-            value: stats.total,
-            icon: (
-                <FileTextOutlined
-                    style={
-                        METRIC_ICON_STYLE
-                    }
-                />
-            ),
-            tone: 'accent' as const
-        }
-
-        const newMetric = {
-            key: 'new',
-            title: 'New',
-            value: stats.new,
-            icon: (
-                <SlackOutlined
-                    style={
-                        METRIC_ICON_STYLE
-                    }
-                />
-            ),
-            tone: 'info' as const
-        }
-
-        const inProgressMetric = {
-            key: 'progress',
-            title:
-                'In Progress',
-            value:
-                stats.inProgress,
-            icon: (
-                <ClockCircleOutlined
-                    style={
-                        METRIC_ICON_STYLE
-                    }
-                />
-            ),
-            tone: 'warning' as const
-        }
-
-        const monthMetric = {
-            key: 'month',
-            title: 'This Month',
-            value:
-                stats.thisMonth,
-            icon: (
-                <CalendarOutlined
-                    style={
-                        METRIC_ICON_STYLE
-                    }
-                />
-            ),
-            tone: 'success' as const
-        }
-
-        if (isMobile) {
-            return [
-                totalMetric,
-                inProgressMetric
-            ]
-        }
-
+        const replyTime = stats.avgReplyHours == null
+            ? '—'
+            : stats.avgReplyHours < 48
+                ? `${Math.round(stats.avgReplyHours)} h`
+                : `${(stats.avgReplyHours / 24).toFixed(1)} days`
+        // Phones show the first two.
         return [
-            totalMetric,
-            newMetric,
-            inProgressMetric,
-            monthMetric
+            { key: 'reply', title: 'Average first reply', value: replyTime, icon: <ClockCircleOutlined style={METRIC_ICON_STYLE} />, tone: 'info' as const },
+            { key: 'waiting', title: 'Waiting for a reply', value: stats.waiting, icon: <MessageOutlined style={METRIC_ICON_STYLE} />, tone: (stats.waiting ? 'warning' : 'success') as 'warning' | 'success' },
+            { key: 'answered', title: 'Answered', value: stats.answeredRate == null ? '—' : `${stats.answeredRate}%`, icon: <FileTextOutlined style={METRIC_ICON_STYLE} />, tone: 'success' as const },
+            { key: 'oldest', title: 'Oldest unanswered', value: stats.waiting ? `${stats.oldestWaitingDays} day${stats.oldestWaitingDays === 1 ? '' : 's'}` : '—', icon: <CalendarOutlined style={METRIC_ICON_STYLE} />, tone: (stats.oldestWaitingDays > 3 ? 'danger' : 'neutral') as 'danger' | 'neutral' }
         ]
-    }, [
-        isMobile,
-        stats
-    ])
+    }, [stats])
 
     const mobileInquiries =
         useMemo(() => {
@@ -1701,45 +1642,9 @@ const ApplicantInquiries: React.FC = () => {
                         width: '100%'
                     }}
                     options={[
-                        {
-                            value: 'all',
-                            label:
-                                'All Status'
-                        },
-                        {
-                            value: 'New',
-                            label: 'New'
-                        },
-                        {
-                            value:
-                                'In Progress',
-                            label:
-                                'In Progress'
-                        },
-                        {
-                            value:
-                                'Contacted',
-                            label:
-                                'Contacted'
-                        },
-                        {
-                            value:
-                                'Converted',
-                            label:
-                                'Converted'
-                        },
-                        {
-                            value:
-                                'Closed',
-                            label:
-                                'Closed'
-                        },
-                        {
-                            value:
-                                'Lost',
-                            label:
-                                'Lost'
-                        }
+                        { value: 'all', label: `All Status (${stats.total})` },
+                        ...(['New', 'In Progress', 'Contacted', 'Converted', 'Resolved', 'Closed', 'Lost'] as InquiryStatus[])
+                            .map(status => ({ value: status, label: `${status} (${stats.byStatus[status] || 0})` }))
                     ]}
                 />
             </Col>
@@ -2833,7 +2738,7 @@ const ApplicantInquiries: React.FC = () => {
                     marginBottom: 16
                 }}
             >
-                {metricCards.map(
+                {(isMobile ? metricCards.slice(0, 2) : metricCards).map(
                     metric => (
                         <Col
                             key={

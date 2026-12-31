@@ -1,7 +1,7 @@
 import * as logger from "firebase-functions/logger";
 import { onDocumentUpdated } from "firebase-functions/v2/firestore";
 import { APP_BASE_URL, db, sendStatusChangeNotification } from "./emailShared";
-import { notifyInApp, uidForParticipant } from "./inAppNotifications";
+import { notifyInApp, programIdFor, uidForParticipant } from "./inAppNotifications";
 import { sendWhatsAppAlert } from "./whatsappAlerts";
 import { suppressRecordNotifications } from "./syntheticData";
 import { isBidStage, stageMessage } from "./bidPipelineLogic";
@@ -26,6 +26,8 @@ export const onOpportunityInterestStage = onDocumentUpdated(
     const name = clean(after.participantName) || "The SME";
 
     try {
+      // Interests carry no programme of their own: use the SME's accepted one.
+      const programId = await programIdFor({ programId: after.programId, participantId: after.participantId });
       // The SME answered: let the officer who invited them know.
       if (stage === "interested" || stage === "declined") {
         await notifyInApp({
@@ -36,6 +38,7 @@ export const onOpportunityInterestStage = onDocumentUpdated(
           recipientIds: [clean(after.invitedBy)],
           opportunityId: after.opportunityId,
           participantId: after.participantId,
+          programId,
           link: "/market-linkage",
         });
         return;
@@ -59,6 +62,7 @@ export const onOpportunityInterestStage = onDocumentUpdated(
         recipientIds: [uid],
         opportunityId: after.opportunityId,
         participantId: after.participantId,
+        programId,
         link: "/incubatee/opportunities",
       });
 

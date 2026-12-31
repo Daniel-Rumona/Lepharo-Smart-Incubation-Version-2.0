@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Alert, Col, Empty, Row, Segmented } from 'antd'
+import { Alert, Col, Empty, Grid, Row, Segmented } from 'antd'
 import { Helmet } from 'react-helmet'
 import {
     BarChartOutlined,
@@ -130,6 +130,8 @@ const ChartEmpty = ({ description }: { description: string }) => (
 )
 
 export default function DirectorReports() {
+    // Phones show two metric tiles (the app-wide rule): beneficiaries and delivery.
+    const isPhone = !Grid.useBreakpoint().md
     const { user } = useFullIdentity()
     const { roleOf, nameOf } = useDepartmentRoles()
     const { activeProgramId } = useActiveProgramId()
@@ -442,14 +444,14 @@ export default function DirectorReports() {
                 description={loadError} style={{ marginBottom: 16 }} />}
 
             <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
-                <Col xs={24} sm={12} xl={6}>
-                    <MetricTile loading={loading}
+                <Col xs={12} sm={12} xl={6}>
+                    <MetricTile compact={isPhone} mobileSubtitle="" wrapperStyle={isPhone ? { height: "100%" } : undefined} loading={loading}
                         title='Active beneficiaries' value={activeBeneficiaries}
                         subtitle='Accepted into the programme'
                         icon={<TeamOutlined />} tone='info' />
                 </Col>
-                <Col xs={24} sm={12} xl={6}>
-                    <MetricTile loading={loading}
+                <Col xs={12} sm={12} xl={6}>
+                    <MetricTile compact={isPhone} mobileSubtitle="" wrapperStyle={isPhone ? { height: "100%" } : undefined} loading={loading}
                         title='Interventions delivered'
                         value={delivery.rate === null ? '—' : `${delivery.rate}%`}
                         subtitle={delivery.required
@@ -457,18 +459,22 @@ export default function DirectorReports() {
                             : 'No required interventions recorded'}
                         icon={<CheckCircleOutlined />} tone='success' />
                 </Col>
+                {!isPhone && (
                 <Col xs={24} sm={12} xl={6}>
                     <MetricTile loading={proposalsLoading}
                         title='Open pipeline' value={randFull(pipeline.openValue)}
                         subtitle={`${pipeline.openCount} open proposal${pipeline.openCount === 1 ? '' : 's'}`}
                         icon={<FileTextOutlined />} tone='info' />
                 </Col>
+                )}
+                {!isPhone && (
                 <Col xs={24} sm={12} xl={6}>
                     <MetricTile loading={loading}
                         title='Largest sector' value={sectorLeader?.name || '—'}
                         subtitle={sectorLeader ? `${sectorLeader.share}% of beneficiaries` : 'No sector data yet'}
                         icon={<PieChartOutlined />} tone='warning' />
                 </Col>
+                )}
             </Row>
 
             <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>

@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { Alert, App, Button, Checkbox, Empty, Input, Modal, Table, Upload } from 'antd'
-import { CheckOutlined, DownloadOutlined, FileTextOutlined, QuestionCircleOutlined, ReloadOutlined, SafetyCertificateOutlined, UploadOutlined } from '@ant-design/icons'
+import { CalendarOutlined, CheckOutlined, ClockCircleOutlined, DownloadOutlined, FileTextOutlined, OrderedListOutlined, QuestionCircleOutlined, ReloadOutlined, RiseOutlined, SafetyCertificateOutlined, SortAscendingOutlined, UploadOutlined } from '@ant-design/icons'
 import { motion, useReducedMotion } from 'framer-motion'
 import { MotionCard } from '@/components/dashboards/metrics/Header'
+import { SortSelect, type SortOption } from '@/components/workspace'
 import { PreIncPoeButton } from '@/components/movs/PreIncPoeButton'
 import { hasPreIncAgreementEvidence } from '@/services/movService'
 import {
@@ -60,6 +61,15 @@ export const StageTracker: React.FC<{ pack: Pack; compact?: boolean }> = ({ pack
     )
 }
 
+type PackSort = 'default' | 'newest' | 'oldest' | 'department' | 'size'
+const PACK_SORT_OPTIONS: SortOption<PackSort>[] = [
+    { value: 'default', label: 'Recommended', icon: <OrderedListOutlined /> },
+    { value: 'newest', label: 'Newest month', icon: <CalendarOutlined /> },
+    { value: 'oldest', label: 'Oldest month', icon: <ClockCircleOutlined /> },
+    { value: 'department', label: 'Department A–Z', icon: <SortAscendingOutlined /> },
+    { value: 'size', label: 'Most MOVs', icon: <RiseOutlined /> }
+]
+
 export const PackList: React.FC<{
     packs: Pack[]
     loading: boolean
@@ -68,11 +78,25 @@ export const PackList: React.FC<{
     queryIndex: Record<string, QueryCounts>
     emptyText: string
     role?: MovRole
-}> = ({ packs, loading, selectedId, onSelect, queryIndex, emptyText, role = 'hod' }) => {
+}> = ({ packs: givenPacks, loading, selectedId, onSelect, queryIndex, emptyText, role = 'hod' }) => {
     const reduceMotion = useReducedMotion()
+    const [sort, setSort] = useState<PackSort>('default')
+    const packs = useMemo(() => {
+        if (sort === 'default') return givenPacks
+        const size = (pack: Pack) => packItems(pack).length || pack.totalItems || 0
+        const month = (pack: Pack) => String(pack.month || '')
+        const sorters: Record<Exclude<PackSort, 'default'>, (a: Pack, b: Pack) => number> = {
+            newest: (a, b) => month(b).localeCompare(month(a)),
+            oldest: (a, b) => month(a).localeCompare(month(b)),
+            department: (a, b) => String(a.department || '').localeCompare(String(b.department || '')) || month(b).localeCompare(month(a)),
+            size: (a, b) => size(b) - size(a)
+        }
+        return [...givenPacks].sort(sorters[sort])
+    }, [givenPacks, sort])
     return (
         <div data-guide='mov-main-table'>
             <MotionCard loading={loading} skeleton='list' skeletonRows={5}>
+                <SortSelect value={sort} options={PACK_SORT_OPTIONS} onChange={setSort} label='Sort packs' />
                 {packs.length === 0 ? (
                     <Empty className='ws-list-empty' description={emptyText} />
                 ) : (

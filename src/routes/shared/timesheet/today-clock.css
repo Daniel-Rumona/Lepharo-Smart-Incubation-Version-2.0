@@ -1,0 +1,282 @@
+/* Today on the timesheet (TodayClockCard). */
+.today-clock {
+    position: relative;
+    padding: 18px 18px 16px;
+    border-radius: 20px;
+    background:
+        radial-gradient(120% 70% at 50% 0%, color-mix(in srgb, var(--ant-color-primary, #1677ff) 9%, transparent), transparent 70%),
+        var(--ant-color-bg-container, #fff);
+    border: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+    box-shadow: 0 6px 24px rgba(15, 23, 42, 0.06);
+    overflow: hidden;
+}
+.today-clock-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+.today-clock-greeting {
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1.3;
+}
+.today-clock-date {
+    font-size: 13px;
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+}
+.today-clock-status {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--ant-color-fill-tertiary, rgba(0, 0, 0, 0.04));
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.65));
+}
+.today-clock-status-dot {
+    position: relative;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+}
+.today-clock-status.tone-live { color: #389e0d; background: #f6ffed; }
+.today-clock-status.tone-warning { color: #d46b08; background: #fff7e6; }
+.today-clock-status.tone-done { color: #0958d9; background: #e6f4ff; }
+/* A soft pulse while the session runs. */
+.today-clock-status.tone-live .today-clock-status-dot::after,
+.today-clock-status.tone-warning .today-clock-status-dot::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    border-radius: 50%;
+    border: 2px solid currentColor;
+    opacity: 0;
+    animation: today-clock-pulse 1.8s ease-out infinite;
+}
+@keyframes today-clock-pulse {
+    0% { transform: scale(0.6); opacity: 0.7; }
+    100% { transform: scale(1.6); opacity: 0; }
+}
+
+.today-clock-ring-wrap {
+    position: relative;
+    width: min(240px, 72vw);
+    aspect-ratio: 1;
+    margin: 14px auto 6px;
+}
+.today-clock-ring {
+    width: 100%;
+    height: 100%;
+    transform: rotate(-90deg);
+}
+.today-clock-ring-track {
+    fill: none;
+    stroke: var(--ant-color-fill-secondary, rgba(0, 0, 0, 0.06));
+    stroke-width: 14;
+}
+.today-clock-ring-bar {
+    fill: none;
+    stroke-width: 14;
+    stroke-linecap: round;
+    transition: stroke 0.4s ease;
+}
+.today-clock-centre {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+}
+.today-clock-time {
+    font-size: clamp(30px, 9vw, 40px);
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+}
+.today-clock-caption {
+    margin-top: 4px;
+    font-size: 13px;
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+}
+.today-clock-pct {
+    display: inline-block;
+    margin-top: 8px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--ant-color-fill-tertiary, rgba(0, 0, 0, 0.04));
+}
+.today-clock-pct.is-over { color: #389e0d; background: #f6ffed; }
+
+.today-clock-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 12px;
+}
+.today-clock-main {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.today-clock-break {
+    flex: 0 0 auto;
+    overflow: hidden;
+}
+.today-clock-break .ant-btn {
+    min-width: 116px;
+}
+.today-clock-actions .ant-btn-lg {
+    height: 52px;
+    border-radius: 14px;
+    font-weight: 600;
+}
+.today-clock-hint {
+    margin-top: 8px;
+    font-size: 12.5px;
+    text-align: center;
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+}
+
+.today-clock-location {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    margin-top: 14px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+    background: var(--ant-color-fill-quaternary, rgba(0, 0, 0, 0.02));
+    font: inherit;
+    text-align: left;
+    color: inherit;
+    cursor: pointer;
+}
+.today-clock-location.is-ready .today-clock-location-icon { color: #389e0d; background: #f6ffed; }
+.today-clock-location.is-problem { border-color: #ffd591; background: #fff7e6; }
+.today-clock-location.is-problem .today-clock-location-icon { color: #d46b08; background: #fff; }
+.today-clock-location-icon {
+    flex: 0 0 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--ant-color-fill-secondary, rgba(0, 0, 0, 0.06));
+}
+.today-clock-location-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+.today-clock-location-text strong {
+    font-size: 13px;
+}
+.today-clock-location-text em {
+    font-style: normal;
+    font-weight: 500;
+    color: #d48806;
+}
+.today-clock-location-text > span {
+    font-size: 12px;
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.today-clock-location-refresh {
+    flex: 0 0 auto;
+    color: var(--ant-color-text-tertiary, rgba(0, 0, 0, 0.45));
+}
+
+.today-clock-flags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 12px;
+}
+.today-clock-flag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 500;
+}
+.today-clock-flag.tone-warning { color: #d46b08; background: #fff7e6; }
+.today-clock-flag.tone-info { color: #0958d9; background: #e6f4ff; }
+.today-clock-flag.tone-success { color: #389e0d; background: #f6ffed; }
+.today-clock-flag.tone-error { color: #cf1322; background: #fff1f0; }
+
+/* Work history: quick period chips instead of a date picker on phones. */
+.timesheet-period-chips {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.timesheet-period-chips::-webkit-scrollbar { display: none; }
+.timesheet-period-chip {
+    flex: 0 0 auto;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 16px;
+    border: 1px solid var(--ant-color-border, #d9d9d9);
+    background: var(--ant-color-bg-container, #fff);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    color: inherit;
+}
+.timesheet-period-chip.is-active {
+    border-color: var(--ant-color-primary, #1677ff);
+    color: var(--ant-color-primary, #1677ff);
+    background: color-mix(in srgb, var(--ant-color-primary, #1677ff) 9%, transparent);
+    font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .today-clock-status-dot::after { animation: none !important; }
+    .today-clock-ring-bar { transition: none; }
+}
+
+/* Dark mode: tinted, not pastel. */
+[data-theme='dark'] .today-clock { box-shadow: none; }
+[data-theme='dark'] .today-clock-status.tone-live,
+[data-theme='dark'] .today-clock-pct.is-over,
+[data-theme='dark'] .today-clock-flag.tone-success,
+[data-theme='dark'] .today-clock-location.is-ready .today-clock-location-icon { color: #95de64; background: rgba(82, 196, 26, 0.16); }
+[data-theme='dark'] .today-clock-status.tone-warning,
+[data-theme='dark'] .today-clock-flag.tone-warning { color: #ffc069; background: rgba(250, 140, 22, 0.16); }
+[data-theme='dark'] .today-clock-status.tone-done,
+[data-theme='dark'] .today-clock-flag.tone-info { color: #69b1ff; background: rgba(22, 119, 255, 0.18); }
+[data-theme='dark'] .today-clock-flag.tone-error { color: #ff7875; background: rgba(255, 77, 79, 0.16); }
+[data-theme='dark'] .today-clock-location.is-problem { border-color: rgba(250, 140, 22, 0.45); background: rgba(250, 140, 22, 0.1); }
+[data-theme='dark'] .today-clock-location.is-problem .today-clock-location-icon { color: #ffc069; background: rgba(250, 140, 22, 0.18); }
+
+/* View switch (My Timesheet / Team Analytics): full width, no page header. */
+.timesheet-view-switch {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+.timesheet-view-switch .ant-segmented {
+    flex: 1 1 320px;
+}
+.timesheet-hub-filter {
+    flex: 0 1 220px;
+    min-width: 160px;
+}
+@media (max-width: 767px) {
+    .timesheet-hub-filter { flex: 1 1 100%; }
+}

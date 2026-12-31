@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState, useCallback } from 'react'
 import { Drawer, Row, Col, Segmented, Tag, Empty, Grid } from 'antd'
-import { TeamOutlined, DollarCircleOutlined, UserOutlined, FileProtectOutlined, UsergroupAddOutlined, ThunderboltOutlined, LineChartOutlined, RocketOutlined, LockOutlined } from '@ant-design/icons'
+import { ArrowLeftOutlined, TeamOutlined, DollarCircleOutlined, UserOutlined, FileProtectOutlined, UsergroupAddOutlined, ThunderboltOutlined, LineChartOutlined, RocketOutlined, LockOutlined } from '@ant-design/icons'
 import { Helmet } from 'react-helmet'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useFullIdentity } from '@/hooks/useFullIdentity'
@@ -261,12 +261,20 @@ const SMEOverview: React.FC = () => {
         ? {}
         : { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.26, ease: 'easeOut' as const } }
 
-    const renderDetailWorkspace = () => {
+    const renderDetailWorkspace = (inDrawer = false) => {
         if (!selectedRow) return null
         const sub = [selectedRow.smmeNo, selectedRow.sector, selectedRow.province || selectedRow.town].filter(Boolean).join(' · ')
         return (
-            <div className='ws-detail' data-guide='sme-detail-workspace'>
+            <div className={`ws-detail${inDrawer ? ' ptx-sheet ws-phone-detail' : ''}`} data-guide='sme-detail-workspace'>
                 <MotionCard>
+                    {inDrawer && (
+                        <div className='ws-sheet-bar'>
+                            <button type='button' className='ws-sheet-back' onClick={() => setDetailOpen(false)} aria-label='Back to SMEs'>
+                                <ArrowLeftOutlined />
+                            </button>
+                            <span className='ws-sheet-bar-title'>SME profile</span>
+                        </div>
+                    )}
                     <motion.header key={`head-${selectedRow.appId}`} className='ws-detail-head ptx-compact-detail-head' {...sectionEnter}>
                         <div className='ptx-detail-header-layout'>
                             <div className='ptx-detail-header-content'>
@@ -286,12 +294,14 @@ const SMEOverview: React.FC = () => {
                                         <Tag>{selectedRow.branchName || 'No branch'}</Tag>
                                         {isQuantilytixDomain(selectedRow.email) && <Tag color='purple'>Internal</Tag>}
                                     </div>
-                                    <SmeStatusSummary row={selectedRow} />
+                                    {!inDrawer && <SmeStatusSummary row={selectedRow} />}
                                 </div>
                             </div>
+                            {inDrawer && <SmeStatusSummary row={selectedRow} />}
                             {/* Keep actions beside the SME identity instead of a separate full-width row. */}
                             <div className='ptx-detail-header-actions'>
                                 <DetailActions
+                                    quick={inDrawer}
                                     record={selectedRow}
                                     canEdit={hasOnboardingAccess || isQuantilytixViewer}
                                     onEdit={record => setEditAppId(record.appId)}
@@ -416,7 +426,7 @@ const SMEOverview: React.FC = () => {
                 <title>SME Overview</title>
             </Helmet>
 
-            <Row data-guide='sme-overview-metrics' gutter={[12, 12]} style={{ marginBottom: 12 }}>
+            <Row className='ptx-metrics' data-guide='sme-overview-metrics' gutter={[12, 12]} style={{ marginBottom: 12 }}>
                 {[
                     {
                         key: 'smes',
@@ -428,7 +438,7 @@ const SMEOverview: React.FC = () => {
                     {
                         key: 'revenue',
                         title: isPhone ? 'Revenue' : reportingRange ? 'Revenue in period' : 'Revenue to date',
-                        subtitle: 'Reported months · dated records only',
+                        subtitle: isPhone ? undefined : 'Reported months · dated records only',
                         value: new Intl.NumberFormat('en-ZA', {
                             style: 'currency', currency: 'ZAR', maximumFractionDigits: isPhone ? 1 : 0,
                             ...(isPhone ? { notation: 'compact' as const } : {})
@@ -439,7 +449,7 @@ const SMEOverview: React.FC = () => {
                     {
                         key: 'employees',
                         title: isPhone ? 'Employees' : reportingRange ? 'Employees at period end' : 'Latest reported employees',
-                        subtitle: 'Latest reported permanent + temporary',
+                        subtitle: isPhone ? undefined : 'Latest reported permanent + temporary',
                         value: overviewMetrics.employees,
                         icon: <UserOutlined />,
                         tone: 'info' as const
@@ -451,7 +461,7 @@ const SMEOverview: React.FC = () => {
                         icon: <UsergroupAddOutlined />,
                         tone: 'warning' as const
                     }
-                ].map((t, i) => (
+                ].filter(t => !isPhone || t.key === 'smes' || t.key === 'revenue').map((t, i) => (
                     <Col key={t.key} xs={12} xl={6}>
                         <motion.div {...rise(i * 0.05)}>
                             <MetricTile
@@ -480,6 +490,7 @@ const SMEOverview: React.FC = () => {
                     onExport={handleExportAll}
                     onMessageAll={canMessage ? () => setMessageTo(messageableRows) : undefined}
                     messageCount={messageableRows.length}
+                    compact={isPhone}
                 />
             </motion.div>
 
@@ -497,6 +508,7 @@ const SMEOverview: React.FC = () => {
                         sort={sort}
                         onSortChange={setSort}
                         resetKey={JSON.stringify(filters)}
+                        flat={isPhone}
                     />
 
                     {!isPhone && (
@@ -520,9 +532,10 @@ const SMEOverview: React.FC = () => {
                     onClose={() => setDetailOpen(false)}
                     placement='right'
                     width='100%'
-                    title={selectedRow?.companyName || 'SME'}
+                    title={null}
+                    closable={false}
                 >
-                    {renderDetailWorkspace()}
+                    {renderDetailWorkspace(true)}
                 </Drawer>
             )}
 

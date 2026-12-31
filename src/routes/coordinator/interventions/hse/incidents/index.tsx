@@ -5,7 +5,6 @@ import {
     BarChartOutlined,
     CheckCircleOutlined,
     DownloadOutlined,
-    ExclamationCircleOutlined,
     FilterOutlined,
     MedicineBoxOutlined,
     PlusOutlined,
@@ -291,13 +290,16 @@ const IncidentsPage: React.FC = () => {
         )
     }))
 
+    // KPIs: the per-status SME counts live on the segment strip, so the tiles
+    // carry safety figures and rates instead (no duplicates). Phones show the
+    // first two.
+    const reported = base.length - segmentCounts.missing
+    const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '—')
     const tiles = [
-        { key: 'total', tone: 'accent' as const, icon: <AlertOutlined />, title: 'Incidents', value: INCIDENT_INDICATORS.reduce((n, i) => n + totals[i.key], 0), subtitle: `In ${period.label}`, segment: 'incidents' as StatusSegment },
         { key: 'serious', tone: 'danger' as const, icon: <WarningOutlined />, title: 'Lost time & fatalities', mobileTitle: 'LTI & fatal', value: totals.lti + totals.fatalities, subtitle: `${totals.fatalities} fatal · ${totals.lti} LTI` },
-        { key: 'treatment', tone: 'warning' as const, icon: <MedicineBoxOutlined />, title: 'Treatment cases', mobileTitle: 'Treatment', value: totals.mtc + totals.fac, subtitle: `${totals.mtc} MTC · ${totals.fac} first aid` },
-        { key: 'near', tone: 'info' as const, icon: <ExclamationCircleOutlined />, title: 'Near misses', value: totals.nearMisses, subtitle: `${totals.propertyDamage} property damage` },
-        { key: 'zero', tone: 'success' as const, icon: <CheckCircleOutlined />, title: 'Zero incidents', value: segmentCounts.zero, subtitle: `Of ${base.length} SMEs`, segment: 'zero' as StatusSegment },
-        { key: 'missing', tone: 'neutral' as const, icon: <ExclamationCircleOutlined />, title: 'Not reported', value: segmentCounts.missing, subtitle: period.months.length > 1 ? 'Missing a month or more' : `For ${period.label}`, segment: 'missing' as StatusSegment }
+        { key: 'reporting', tone: 'info' as const, icon: <CheckCircleOutlined />, title: 'Reporting rate', mobileTitle: 'Reported', value: pct(reported, base.length), subtitle: `${reported} of ${base.length} SMEs reported`, segment: 'missing' as StatusSegment },
+        { key: 'total', tone: 'accent' as const, icon: <AlertOutlined />, title: 'Incidents', value: INCIDENT_INDICATORS.reduce((n, i) => n + totals[i.key], 0), subtitle: `${totals.mtc + totals.fac} treatment · ${totals.nearMisses} near misses`, segment: 'incidents' as StatusSegment },
+        { key: 'free', tone: 'success' as const, icon: <MedicineBoxOutlined />, title: 'Incident-free SMEs', value: pct(segmentCounts.zero, reported), subtitle: `Of SMEs that reported in ${period.label}`, segment: 'zero' as StatusSegment }
     ]
 
     const detail = selected && (
@@ -319,7 +321,7 @@ const IncidentsPage: React.FC = () => {
 
             <motion.div {...rise(0)}>
                 <Row data-guide='incident-metrics' gutter={[12, 12]} style={{ marginBottom: 12 }}>
-                    {tiles.map(tile => (
+                    {(isMobile ? tiles.slice(0, 2) : tiles).map(tile => (
                         <Col key={tile.key} xs={12} md={8} lg={{ flex: '1 1 0' }} style={{ minWidth: 0 }}>
                             <MetricTile
                                 icon={tile.icon}
@@ -327,7 +329,7 @@ const IncidentsPage: React.FC = () => {
                                 title={tile.title}
                                 mobileTitle={tile.mobileTitle}
                                 value={tile.value}
-                                subtitle={tile.subtitle}
+                                subtitle={isMobile ? undefined : tile.subtitle}
                                 loading={loading}
                                 compact={isMobile}
                                 clickable={Boolean(tile.segment)}

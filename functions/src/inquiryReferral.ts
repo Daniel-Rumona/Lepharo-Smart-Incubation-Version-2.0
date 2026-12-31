@@ -103,6 +103,7 @@ export const notifyInquirySpecialist = onRequest({ region: "us-central1", invoke
         message: `${caller.name || "A colleague"} referred an inquiry to you: ${inquiry.inquiryDetails?.inquiryType || "Inquiry"} from ${who}. Please contact them within 24 hours.`,
         recipientIds: [specialistUid],
         inquiryId,
+        ...(String(inquiry.programId || "").trim() ? { programId: String(inquiry.programId).trim() } : {}),
         referredBy: callerUid,
         referredByName: caller.name || "",
         createdAt: new Date(),

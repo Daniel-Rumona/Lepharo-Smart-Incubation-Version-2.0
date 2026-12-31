@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Empty, Input, Segmented } from 'antd'
-import { FileTextOutlined, SearchOutlined } from '@ant-design/icons'
+import { ClockCircleOutlined, FileTextOutlined, OrderedListOutlined, SearchOutlined, SortAscendingOutlined } from '@ant-design/icons'
+import { SortSelect, type SortOption } from '@/components/workspace'
 import { db } from '@/firebase'
 import { DashboardFilterBar, MotionCard } from '@/components/dashboards/metrics/Header'
 import { StatusPill } from '@/routes/operations/movs/movParts'
@@ -22,6 +23,21 @@ type Filter = 'todo' | 'waiting' | 'done' | 'all'
  * "To do" is what needs them now — including coordinators' work a department head
  * must check; "Waiting" is with someone else.
  */
+type SectionSort = 'default' | 'updated' | 'report' | 'title'
+const SECTION_SORT_OPTIONS: SortOption<SectionSort>[] = [
+    { value: 'default', label: 'Recommended', icon: <OrderedListOutlined /> },
+    { value: 'updated', label: 'Recently updated', icon: <ClockCircleOutlined /> },
+    { value: 'report', label: 'Report A–Z', icon: <SortAscendingOutlined /> },
+    { value: 'title', label: 'Section A–Z', icon: <SortAscendingOutlined /> }
+]
+/** Firestore timestamps, dates or ISO strings as milliseconds (0 when missing). */
+const millis = (v: any): number => v?.toMillis?.() ?? (typeof v?.seconds === 'number' ? v.seconds * 1000 : v ? Date.parse(v) || 0 : 0)
+const SECTION_SORTERS: Record<Exclude<SectionSort, 'default'>, (a: ReportBlock, b: ReportBlock) => number> = {
+    updated: (a, b) => millis(b.updatedAt || b.submittedAt || b.createdAt) - millis(a.updatedAt || a.submittedAt || a.createdAt),
+    report: (a, b) => String(a.reportTitle || '').localeCompare(String(b.reportTitle || '')) || String(a.title || '').localeCompare(String(b.title || '')),
+    title: (a, b) => String(a.title || '').localeCompare(String(b.title || ''))
+}
+
 const ContributorAssignmentsPage: React.FC<Props> = ({ user, onBack, onOpenContribution }) => {
     const [blocks, setBlocks] = useState<ReportBlock[]>([])
     const [loaded, setLoaded] = useState(false)
@@ -46,6 +62,7 @@ const ContributorAssignmentsPage: React.FC<Props> = ({ user, onBack, onOpenContr
         return 'todo'
     }
 
+    const [sort, setSort] = useState<SectionSort>('default')
     const searched = useMemo(() => {
         const q = search.trim().toLowerCase()
         return blocks.filter(b => !q || `${b.title} ${b.sectionTitle} ${b.reportTitle} ${b.periodLabel}`.toLowerCase().includes(q))
@@ -56,7 +73,8 @@ const ContributorAssignmentsPage: React.FC<Props> = ({ user, onBack, onOpenContr
         return c
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [searched])
-    const rows = filter === 'all' ? searched : searched.filter(b => stageOf(b) === filter)
+    const filtered = filter === 'all' ? searched : searched.filter(b => stageOf(b) === filter)
+    const rows = sort === 'default' ? filtered : [...filtered].sort(SECTION_SORTERS[sort])
 
     return (
         <>
@@ -105,6 +123,7 @@ const ContributorAssignmentsPage: React.FC<Props> = ({ user, onBack, onOpenContr
             </DashboardFilterBar>
 
             <MotionCard loading={!loaded}>
+                <SortSelect value={sort} options={SECTION_SORT_OPTIONS} onChange={setSort} label="Sort report sections" />
                 {rows.length === 0 ? (
                     <Empty
                         className="ws-list-empty"

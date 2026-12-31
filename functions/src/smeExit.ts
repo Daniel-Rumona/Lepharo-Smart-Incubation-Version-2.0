@@ -116,7 +116,7 @@ async function deliverToSme(exitCase: any, message: { subject: string; headline:
   if (uid) {
     const sent = await sendWhatsAppAlert(uid, { name, headline: message.headline, details: message.whatsappDetails }, message.dedupeKey).catch(() => false);
     result.whatsapp = sent ? 'sent' : 'not sent (no WhatsApp consent or not delivered)';
-    await notifyInApp({ type: 'sme-exit', message: message.whatsappDetails, recipientIds: [uid], link: message.link, exitCaseId: exitCase.id });
+    await notifyInApp({ type: 'sme-exit', message: message.whatsappDetails, recipientIds: [uid], link: message.link, exitCaseId: exitCase.id, programId: exitCase.programId || null });
     result.inApp = 'sent';
   }
   return result;
@@ -242,6 +242,7 @@ export const startSmeExit = onCall({ region: 'us-central1', cors: CALLABLE_CORS 
     recipientIds: await romStaff([caller.uid]),
     link: smeLink(created),
     exitCaseId: ref.id,
+    programId: exitCase.programId || null,
   });
   logger.info('sme_exit.started', { caseId: ref.id, applicationId, type });
   return { caseId: ref.id };
@@ -505,6 +506,7 @@ export const signSmeExit = onCall({ region: 'us-central1', cors: CALLABLE_CORS }
       message: `${exitCase.companyName} has exited the incubation programme. You can still view your documents and history.`,
       recipientIds: [smeUid],
       link: '/incubatee',
+      programId: exitCase.programId || null,
     });
     await notifyInApp({
       type: 'sme-exit',
@@ -512,6 +514,7 @@ export const signSmeExit = onCall({ region: 'us-central1', cors: CALLABLE_CORS }
       recipientIds: await romStaff([caller.uid]),
       link: smeLink(exitCase),
       exitCaseId: ref.id,
+      programId: exitCase.programId || null,
     });
   } else {
     await notifyInApp({
@@ -520,6 +523,7 @@ export const signSmeExit = onCall({ region: 'us-central1', cors: CALLABLE_CORS }
       recipientIds: await romStaff([caller.uid]),
       link: smeLink(exitCase),
       exitCaseId: ref.id,
+      programId: exitCase.programId || null,
     });
   }
   logger.info('sme_exit.signed', { caseId: ref.id, role, status: done.status });
@@ -568,6 +572,7 @@ export const onExitQuestionnaireAnswered = onDocumentWritten(
       recipientIds: await romStaff(),
       link: smeLink({ ...updated, id: caseId }),
       exitCaseId: caseId,
+      programId: updated.programId || null,
     });
   }
 );

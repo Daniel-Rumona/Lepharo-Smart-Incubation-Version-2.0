@@ -1,0 +1,172 @@
+/* The open-challenge sheet (ChallengeSummaryModal). */
+.challenge-sheet .ant-modal-body {
+    padding-top: 4px;
+}
+.challenge-sheet-kicker {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.challenge-sheet-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 22px;
+}
+.challenge-sheet-pill.tone-warning { color: #d46b08; background: #fff7e6; }
+.challenge-sheet-pill.tone-info { color: #0958d9; background: #e6f4ff; }
+.challenge-sheet-pill.tone-success { color: #389e0d; background: #f6ffed; }
+.challenge-sheet-pill.tone-neutral { color: #595959; background: #f5f5f5; }
+.challenge-sheet-dept {
+    font-size: 13px;
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.6));
+}
+.challenge-sheet-title {
+    margin: 10px 0 4px;
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+.challenge-sheet-logged,
+.challenge-sheet-muted {
+    font-size: 13px;
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+}
+.challenge-sheet-due {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 14px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 500;
+    background: var(--ant-color-fill-quaternary, #fafafa);
+}
+.challenge-sheet-due.is-overdue { color: #cf1322; background: #fff1f0; }
+.challenge-sheet-due.is-today { color: #d46b08; background: #fff7e6; }
+.challenge-sheet-due-date {
+    font-weight: 400;
+    opacity: 0.8;
+}
+.challenge-sheet-details {
+    margin: 14px 0 0;
+    font-size: 15px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.challenge-sheet-facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 6px 14px;
+    margin: 14px 0 0;
+    font-size: 14px;
+}
+.challenge-sheet-facts dt {
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+}
+.challenge-sheet-facts dd {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.challenge-sheet-section {
+    margin-top: 22px;
+}
+.challenge-sheet-section h3 {
+    margin: 0 0 10px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ant-color-text-tertiary, rgba(0, 0, 0, 0.45));
+}
+.challenge-sheet-steps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.challenge-sheet-steps li {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 15px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+.challenge-sheet-step-no {
+    flex: 0 0 22px;
+    height: 22px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--ant-color-fill-secondary, rgba(0, 0, 0, 0.06));
+}
+.challenge-sheet-outcome {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+}
+.challenge-sheet-outcome-note {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.5;
+}
+.challenge-sheet-history {
+    margin-top: 4px;
+}
+.challenge-sheet-history .ant-timeline-item {
+    padding-bottom: 14px;
+}
+.challenge-sheet-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+/* The close button sits in line with the status row, as a round button. */
+.challenge-sheet .ant-modal-close {
+    top: 22px;
+    inset-inline-end: 18px;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--ant-color-fill-tertiary, rgba(0, 0, 0, 0.04));
+}
+.challenge-sheet-kicker {
+    min-height: 32px;
+    padding-right: 44px; /* clear of the close button */
+}
+.challenge-sheet-actions .ant-btn {
+    margin: 0 !important;
+}
+@media (max-width: 767px) {
+    .challenge-sheet-title { font-size: 20px; }
+    /* Side by side, sharing the width. */
+    .challenge-sheet-actions .ant-btn {
+        flex: 1 1 0;
+        min-width: 0;
+        height: 44px;
+    }
+}
+
+/* Dark mode: tinted, not pastel. */
+[data-theme='dark'] .challenge-sheet-pill.tone-warning { color: #ffc069; background: rgba(250, 140, 22, 0.16); }
+[data-theme='dark'] .challenge-sheet-pill.tone-info { color: #69b1ff; background: rgba(22, 119, 255, 0.18); }
+[data-theme='dark'] .challenge-sheet-pill.tone-success { color: #95de64; background: rgba(82, 196, 26, 0.16); }
+[data-theme='dark'] .challenge-sheet-pill.tone-neutral { color: rgba(255, 255, 255, 0.75); background: rgba(255, 255, 255, 0.08); }
+[data-theme='dark'] .challenge-sheet-due.is-overdue { color: #ff7875; background: rgba(255, 77, 79, 0.14); }
+[data-theme='dark'] .challenge-sheet-due.is-today { color: #ffc069; background: rgba(250, 140, 22, 0.14); }

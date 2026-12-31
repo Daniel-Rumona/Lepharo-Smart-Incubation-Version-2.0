@@ -23,12 +23,13 @@ import {
 import {
     CheckOutlined,
     ClockCircleOutlined,
-    CloseCircleOutlined,
     CloseOutlined,
     DollarOutlined,
     EyeOutlined,
     FileDoneOutlined,
+    FieldTimeOutlined,
     FileTextOutlined,
+    HourglassOutlined,
     SearchOutlined,
     ShoppingOutlined
 } from '@ant-design/icons'
@@ -128,6 +129,29 @@ const formatMoney = (value?: number) =>
     typeof value === 'number'
         ? `R ${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
         : '—'
+
+const millisOf = (v: any): number =>
+    v?.toMillis?.() ?? (typeof v?.seconds === 'number' ? v.seconds * 1000 : v ? Date.parse(v) || 0 : 0)
+const DAY = 86_400_000
+
+/** How long finance takes: oldest request waiting on finance, and average days to pay. */
+const timing = (rows: ResourceRow[], paid: ResourceRow[]) => {
+    const now = Date.now()
+    const waiting = rows.filter(needsAction).map(r => Math.max(0, Math.floor((now - millisOf(r.updatedAt || r.createdAt)) / DAY)))
+    const paidDays = paid
+        .map(r => {
+            const paidEntry = r.progress.find(e => PAID_STAGES.includes(e.stage))
+            const end = millisOf(paidEntry?.timestamp || r.updatedAt)
+            const start = millisOf(r.createdAt)
+            return end && start && end >= start ? (end - start) / DAY : null
+        })
+        .filter((d): d is number => d !== null)
+    return {
+        oldestWaiting: waiting.length ? Math.max(...waiting) : null,
+        avgDaysToPay: paidDays.length ? paidDays.reduce((t, d) => t + d, 0) / paidDays.length : null
+    }
+}
+const daysLabel = (d: number | null) => (d == null ? '—' : `${d < 10 && d % 1 ? d.toFixed(1) : Math.round(d)} day${Math.round(d) === 1 ? '' : 's'}`)
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -229,7 +253,8 @@ const FinanceRequests: React.FC = () => {
             openAmount: sum(open),
             openCount: open.length,
             rejectedCount: rejected.length,
-            rejectedAmount: sum(rejected)
+            rejectedAmount: sum(rejected),
+            ...timing(rows, paid)
         }
     }, [rows])
 
@@ -396,36 +421,38 @@ const FinanceRequests: React.FC = () => {
 
     return (
         <div style={{ padding: isDesktop ? 24 : 12, minHeight: '100vh' }}>
-            {/* Metrics: two side by side on mobile */}
+            {/* KPIs, not counts (the counts are on the status strip). Phones
+                show the first two. */}
             <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
                 <Col xs={12} md={6}>
                     <MetricTile
-                        icon={<ClockCircleOutlined />}
-                        tone='warning'
-                        title='Needs Finance Action'
-                        value={metrics.actionCount}
-                        subtitle={`${plural(metrics.quotations, 'quotation')} · ${plural(
-                            metrics.invoices,
-                            'invoice'
-                        )}`}
+                        icon={<HourglassOutlined />}
+                        tone={(metrics.oldestWaiting ?? 0) > 7 ? 'danger' : 'warning'}
+                        title='Oldest waiting on finance'
+                        mobileTitle='Oldest waiting'
+                        value={daysLabel(metrics.oldestWaiting)}
+                        subtitle={isMobile ? undefined : metrics.actionCount ? `${plural(metrics.quotations, 'quotation')} · ${plural(metrics.invoices, 'invoice')} to act on` : 'Nothing waiting'}
+                        compact={isMobile}
                         loading={loading}
                     />
                 </Col>
                 <Col xs={12} md={6}>
                     <MetricTile
-                        icon={<DollarOutlined />}
-                        tone='success'
-                        title='Paid'
-                        value={formatMoney(metrics.paidAmount)}
-                        subtitle={plural(metrics.paidCount, 'request')}
+                        icon={<FieldTimeOutlined />}
+                        tone='info'
+                        title='Average time to pay'
+                        mobileTitle='Time to pay'
+                        value={daysLabel(metrics.avgDaysToPay)}
+                        subtitle={isMobile ? undefined : 'Requested to paid'}
+                        compact={isMobile}
                         loading={loading}
                     />
                 </Col>
                 <Col xs={0} md={6}>
                     <MetricTile
                         icon={<FileDoneOutlined />}
-                        tone='info'
-                        title='In Pipeline'
+                        tone='accent'
+                        title='In pipeline'
                         value={formatMoney(metrics.openAmount)}
                         subtitle={`${plural(metrics.openCount, 'open request')}, not yet paid`}
                         loading={loading}
@@ -433,11 +460,11 @@ const FinanceRequests: React.FC = () => {
                 </Col>
                 <Col xs={0} md={6}>
                     <MetricTile
-                        icon={<CloseCircleOutlined />}
-                        tone='danger'
-                        title='Rejected'
-                        value={metrics.rejectedCount}
-                        subtitle={`${formatMoney(metrics.rejectedAmount)} not spent`}
+                        icon={<DollarOutlined />}
+                        tone='success'
+                        title='Paid'
+                        value={formatMoney(metrics.paidAmount)}
+                        subtitle={`${formatMoney(metrics.rejectedAmount)} rejected`}
                         loading={loading}
                     />
                 </Col>
@@ -459,7 +486,10 @@ const FinanceRequests: React.FC = () => {
                             block
                             value={statusFilter}
                             onChange={value => setStatusFilter(value as StatusFilter)}
-                            options={STATUS_OPTIONS}
+                            options={STATUS_OPTIONS.map(o => ({
+                                value: o.value,
+                                label: `${o.label} ${loading ? '' : o.value === 'all' ? rows.length : o.value === 'action' ? metrics.actionCount : o.value === 'paid' ? metrics.paidCount : metrics.rejectedCount}`.trim()
+                            }))}
                         />
                     </Col>
                     <Col {...barCol('1 1 180px')}>

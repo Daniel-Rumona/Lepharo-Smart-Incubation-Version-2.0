@@ -1,0 +1,262 @@
+/* Coordinator performance (perfomance/index.tsx). Colours come from the
+   theme variables (AntdTokenVariables), so light and dark both work. */
+.perf-page {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-height: 100vh;
+}
+.perf-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.perf-who {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.perf-who h1 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.25;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.perf-who > span,
+.perf-muted {
+    font-size: 13px;
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+}
+.perf-periods {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+.perf-chip {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 16px;
+    border: 1px solid var(--ant-color-border, #d9d9d9);
+    background: var(--ant-color-bg-container, #fff);
+    color: inherit;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+.perf-chip.is-active {
+    border-color: var(--ant-color-primary, #1677ff);
+    color: var(--ant-color-primary, #1677ff);
+    background: color-mix(in srgb, var(--ant-color-primary, #1677ff) 10%, transparent);
+    font-weight: 600;
+}
+.perf-range {
+    height: 32px;
+}
+.perf-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: 14px;
+}
+.perf-panel {
+    padding: 18px;
+    border-radius: 16px;
+    background: var(--ant-color-bg-container, #fff);
+    border: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+    box-shadow: 0 4px 18px rgba(15, 23, 42, 0.05);
+    min-width: 0;
+}
+[data-theme='dark'] .perf-panel { box-shadow: none; }
+.perf-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+.perf-panel-head h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+/* Summary: completion ring and the three facts. */
+.perf-summary {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+}
+.perf-ring {
+    position: relative;
+    flex: 0 0 auto;
+    width: 150px;
+    height: 150px;
+}
+.perf-ring svg {
+    width: 100%;
+    height: 100%;
+    transform: rotate(-90deg);
+}
+.perf-ring-track {
+    fill: none;
+    stroke: var(--ant-color-fill-secondary, rgba(0, 0, 0, 0.06));
+    stroke-width: 11;
+}
+.perf-ring-bar {
+    fill: none;
+    stroke-width: 11;
+    stroke-linecap: round;
+}
+.perf-ring-centre {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+}
+.perf-ring-centre strong {
+    font-size: 30px;
+    font-weight: 800;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+.perf-ring-centre span {
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+}
+.perf-summary-facts {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+.perf-summary-facts > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.perf-summary-facts strong {
+    font-size: 16px;
+}
+.perf-label {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ant-color-text-tertiary, rgba(0, 0, 0, 0.45));
+}
+.perf-rating .anticon { color: #faad14; }
+.perf-rating small {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+}
+
+/* Status pills and due dates. */
+.perf-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 22px;
+    white-space: nowrap;
+}
+.perf-pill.tone-success { color: #389e0d; background: #f6ffed; }
+.perf-pill.tone-info { color: #0958d9; background: #e6f4ff; }
+.perf-pill.tone-error { color: #cf1322; background: #fff1f0; }
+.perf-pill.tone-warning { color: #d46b08; background: #fff7e6; }
+[data-theme='dark'] .perf-pill.tone-success { color: #95de64; background: rgba(82, 196, 26, 0.16); }
+[data-theme='dark'] .perf-pill.tone-info { color: #69b1ff; background: rgba(22, 119, 255, 0.18); }
+[data-theme='dark'] .perf-pill.tone-error { color: #ff7875; background: rgba(255, 77, 79, 0.16); }
+[data-theme='dark'] .perf-pill.tone-warning { color: #ffc069; background: rgba(250, 140, 22, 0.16); }
+.perf-filter-pill {
+    border: 0;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.perf-due {
+    font-size: 12.5px;
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+}
+.perf-due.is-overdue {
+    color: #cf1322;
+    font-weight: 600;
+}
+[data-theme='dark'] .perf-due.is-overdue { color: #ff7875; }
+
+/* Interventions. */
+.perf-search {
+    max-width: 280px;
+}
+.perf-cell-title {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+.perf-cell-title strong {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+.perf-cell-title span {
+    font-size: 12.5px;
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+}
+.perf-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.perf-card {
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+    background: var(--ant-color-fill-quaternary, rgba(0, 0, 0, 0.02));
+}
+.perf-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 4px;
+}
+.perf-card-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    font-size: 12.5px;
+    color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+}
+
+@media (max-width: 991px) {
+    .perf-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 767px) {
+    .perf-who h1 { font-size: 18px; }
+    .perf-panel { padding: 14px; border-radius: 14px; }
+    .perf-summary { gap: 16px; }
+    .perf-ring { width: 118px; height: 118px; }
+    .perf-ring-centre strong { font-size: 24px; }
+    .perf-periods { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    .perf-periods::-webkit-scrollbar { display: none; }
+    .perf-chip { flex: 0 0 auto; }
+    .perf-range { flex: 0 0 auto; }
+    .perf-list-head { flex-direction: column; align-items: stretch; }
+    .perf-search { max-width: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .perf-chip { transition: none; }
+}

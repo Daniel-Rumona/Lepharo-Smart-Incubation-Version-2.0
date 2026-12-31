@@ -247,6 +247,8 @@ async function notifyStaff(caller: Caller, enrollmentId: string, enrollment: Doc
     recipientIds: Array.from(recipients),
     link: "/operations/training/enroll",
     enrollmentId,
+    // A training is picked in the programme selector under its own id.
+    programId: str(enrollment.trainingId) || null,
   });
 }
 

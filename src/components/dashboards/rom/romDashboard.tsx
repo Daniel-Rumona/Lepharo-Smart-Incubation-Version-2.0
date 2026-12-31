@@ -1349,7 +1349,10 @@ const ROMDashboard: React.FC = () => {
         <title>ROM Dashboard | Smart Incubation</title>
       </Helmet>
 
-      <Row gutter={[16, 16]}>
+      {/* Phones: two tiles (Needs Follow Up, Critical SMEs), compact, no
+          subtitles, like every page. */}
+      <Row gutter={isMobile ? [12, 12] : [16, 16]}>
+        {!isMobile && (<>
         <Col xs={24} sm={12} md={6}>
           <MetricTile
             icon={<TeamOutlined style={{ fontSize: 18 }} />}
@@ -1381,9 +1384,13 @@ const ROMDashboard: React.FC = () => {
             loading={ownMetricsLoading}
           />
         </Col>
+        </>)}
 
-        <Col xs={24} sm={12} md={6}>
+        <Col xs={12} sm={12} md={6}>
           <MetricTile
+            compact={isMobile}
+            mobileTitle="Follow up"
+            wrapperStyle={{ height: '100%' }}
             icon={
               <ExclamationCircleOutlined
                 style={{ fontSize: 18 }}
@@ -1392,8 +1399,7 @@ const ROMDashboard: React.FC = () => {
             tone='warning'
             title="Needs Follow Up"
             value={needsFollowUpCount}
-            subtitle="Interventions overdue or waiting on someone"
-            mobileSubtitle="Overdue or waiting on someone"
+            subtitle={isMobile ? undefined : "Interventions overdue or waiting on someone"}
             info={
               <>
                 Open interventions that are past their due date, or stuck
@@ -1408,16 +1414,18 @@ const ROMDashboard: React.FC = () => {
           />
         </Col>
 
-        <Col xs={24} sm={12} md={6}>
+        <Col xs={12} sm={12} md={6}>
           <MetricTile
+            compact={isMobile}
+            mobileTitle="Critical SMEs"
+            wrapperStyle={{ height: '100%' }}
             icon={
               <WarningOutlined style={{ fontSize: 18 }} />
             }
             tone='danger'
             title="Critical SMEs"
             value={criticalSmesCount}
-            subtitle="Risk score 75 or more out of 100"
-            mobileSubtitle="Risk score 75+ of 100"
+            subtitle={isMobile ? undefined : "Risk score 75 or more out of 100"}
             info={
               <>
                 Each SME gets a risk score from 0 to 100, based mainly on how

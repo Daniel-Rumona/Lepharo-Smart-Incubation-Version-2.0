@@ -19,6 +19,7 @@ import {
     Popconfirm,
     Skeleton
 } from 'antd'
+import { useIsMobile } from '@/hooks/useIsMobile'
 import {
     TeamOutlined,
     ClockCircleOutlined,
@@ -341,6 +342,7 @@ const EmployeeAttendanceAnalytics: React.FC<Props> = ({
     departmentId,
     enableDownloadEvent = false
 }) => {
+    const isMobile = useIsMobile()
     const { user } = useFullIdentity()
 
     const guideRegistration = useMemo<PageGuideRegistration>(
@@ -2107,7 +2109,10 @@ const EmployeeAttendanceAnalytics: React.FC<Props> = ({
                 </div>
             ) : null}
 
-            <Row data-guide="attendance-metrics" gutter={[16, 16]}>
+            {/* Phones show two tiles (Checked In Today, Needs Attention),
+                compact and without subtitles, like every page. */}
+            <Row data-guide="attendance-metrics" gutter={isMobile ? [12, 12] : [16, 16]}>
+                {!isMobile && (
                 <Col xs={24} sm={12} md={6}>
                     <MetricTile
                         icon={<TeamOutlined />}
@@ -2117,19 +2122,24 @@ const EmployeeAttendanceAnalytics: React.FC<Props> = ({
                         subtitle="In your attendance scope"
                     />
                 </Col>
+                )}
 
-                <Col xs={24} sm={12} md={6}>
+                <Col xs={12} sm={12} md={6}>
                     <MetricTile
+                        compact={isMobile}
+                        wrapperStyle={{ height: '100%' }}
+                        mobileTitle="Checked in"
                         clickable
                         onClick={showTodayCheckedIn}
                         icon={<CheckCircleOutlined />}
                         tone='success'
                         title="Checked In Today"
                         value={loadingCurrent ? '...' : metrics.checkedInToday}
-                        subtitle={`${notCheckedInToday.length} with no clock-in`}
+                        subtitle={isMobile ? undefined : `${notCheckedInToday.length} with no clock-in`}
                     />
                 </Col>
 
+                {!isMobile && (
                 <Col xs={24} sm={12} md={6}>
                     <MetricTile
                         clickable
@@ -2141,10 +2151,14 @@ const EmployeeAttendanceAnalytics: React.FC<Props> = ({
                         subtitle="Click to show current team"
                     />
                 </Col>
+                )}
 
-                <Col xs={24} sm={12} md={6}>
-                    <div data-guide="needs-attention-metric">
+                <Col xs={12} sm={12} md={6}>
+                    <div data-guide="needs-attention-metric" style={{ height: '100%' }}>
                         <MetricTile
+                            compact={isMobile}
+                            wrapperStyle={{ height: '100%' }}
+                            mobileTitle="Attention"
                             clickable
                             onClick={() => setAttentionOpen(true)}
                             icon={<ExclamationCircleOutlined />}
@@ -2152,9 +2166,11 @@ const EmployeeAttendanceAnalytics: React.FC<Props> = ({
                             title="Needs Attention"
                             value={loadingCurrent ? '...' : metrics.needsAttention}
                             subtitle={
-                                metrics.needsAttention
-                                    ? `${notCheckedInToday.length} no clock-in • ${todayFlaggedUserIds.size} flagged`
-                                    : 'No attendance issues today'
+                                isMobile
+                                    ? undefined
+                                    : metrics.needsAttention
+                                        ? `${notCheckedInToday.length} no clock-in • ${todayFlaggedUserIds.size} flagged`
+                                        : 'No attendance issues today'
                             }
                         />
                     </div>

@@ -155,7 +155,8 @@ export const MotionCard: MotionCardComponent = ({
     return (
         // The entrance animation lives in metrics.css (one keyframes rule for
         // the whole app, not one <style> tag per card).
-        <div className='qtx-motion-card'>
+        // 'is-list' lets phones lay list cards flat on the page (metrics.css).
+        <div className={skeleton === 'list' ? 'qtx-motion-card is-list' : 'qtx-motion-card'}>
             <Card {...rest} style={{ ...cardStyle, ...(style || {}) }}>
                 {loading ? (
                     typeof skeleton === 'string' ? (

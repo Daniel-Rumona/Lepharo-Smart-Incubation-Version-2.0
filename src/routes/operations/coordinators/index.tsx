@@ -14,8 +14,10 @@ import {
     Space,
     Switch,
     Table,
+    Skeleton,
     Tag,
     Tooltip,
+    theme,
     Typography
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
@@ -30,7 +32,10 @@ import {
     SearchOutlined,
     StarOutlined,
     TeamOutlined,
-    UserSwitchOutlined
+    UserSwitchOutlined,
+    SortAscendingOutlined,
+    RiseOutlined,
+    ClockCircleOutlined
 } from '@ant-design/icons'
 import { Helmet } from 'react-helmet'
 import { useNavigate } from 'react-router-dom'
@@ -38,7 +43,9 @@ import { auth, db, functions } from '@/firebase'
 import { useFullIdentity } from '@/hooks/useFullIdentity'
 import { isQuantilytixDomain } from '@/utils/quantilytixAccess'
 import { MotionCard } from '@/components/dashboards/metrics/Header'
-import { MetricTile } from '@/components/dashboards/metrics/MetricTile'
+import { MetricsGrid } from '@/components/dashboards/metrics/MetricsGrid'
+import { EntityAvatar, SortSelect, type SortOption } from '@/components/workspace'
+import './coordinators.css'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
 import {
     guideTarget,
@@ -115,6 +122,16 @@ interface CoordinatorFormValues {
     assignedPrograms?: string[]
     coordinatorScope?: CoordinatorScope
 }
+
+type CoordinatorSort = 'name' | 'assigned' | 'rating' | 'newest'
+const COORDINATOR_SORT_OPTIONS: SortOption<CoordinatorSort>[] = [
+    { value: 'name', label: 'Name A–Z', icon: <SortAscendingOutlined /> },
+    { value: 'assigned', label: 'Most assigned', icon: <RiseOutlined /> },
+    { value: 'rating', label: 'Highest rating', icon: <StarOutlined /> },
+    { value: 'newest', label: 'Newest added', icon: <ClockCircleOutlined /> }
+]
+/** Firestore timestamps, dates or ISO strings as milliseconds (0 when missing). */
+const millisOf = (v: any): number => v?.toMillis?.() ?? (typeof v?.seconds === 'number' ? v.seconds * 1000 : v ? Date.parse(v) || 0 : 0)
 
 const CREATE_USER_URL =
     `${functionsBaseUrl}/createPlatformUser`
@@ -389,6 +406,9 @@ export const CoordinatorsPage: React.FC = () => {
     const [statusFilter, setStatusFilter] = useState<'active' | 'inactive' | undefined>()
 
     const isMobile = !screens.md
+    const { token } = theme.useToken()
+    // Phones list coordinators ten at a time with "Show more".
+    const [mobileCount, setMobileCount] = useState(10)
 
     const guideRegistration = useMemo<PageGuideRegistration>(
         () => ({
@@ -806,10 +826,11 @@ export const CoordinatorsPage: React.FC = () => {
         fetchCoordinators
     ])
 
+    const [coordinatorSort, setCoordinatorSort] = useState<CoordinatorSort>('name')
     const filteredCoordinators = useMemo(() => {
         const term = normalizeString(searchText)
 
-        return visibleCoordinators.filter(coordinator => {
+        const matched = visibleCoordinators.filter(coordinator => {
             const matchesSearch =
                 !term ||
                 normalizeString(coordinator.name).includes(term) ||
@@ -829,7 +850,16 @@ export const CoordinatorsPage: React.FC = () => {
 
             return matchesSearch && matchesEngagement && matchesStatus
         })
-    }, [visibleCoordinators, searchText, engagementFilter, statusFilter])
+        // One sort for the phone cards and the desktop table.
+        const byName = (a: Coordinator, b: Coordinator) => String(a.name || '').localeCompare(String(b.name || ''))
+        const sorters: Record<CoordinatorSort, (a: Coordinator, b: Coordinator) => number> = {
+            name: byName,
+            assigned: (a, b) => (b.assignmentsCount || 0) - (a.assignmentsCount || 0) || byName(a, b),
+            rating: (a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0) || byName(a, b),
+            newest: (a, b) => millisOf(b.createdAt) - millisOf(a.createdAt) || byName(a, b)
+        }
+        return [...matched].sort(sorters[coordinatorSort])
+    }, [visibleCoordinators, searchText, engagementFilter, statusFilter, coordinatorSort])
 
     const totals = useMemo(() => {
         const total = visibleCoordinators.length
@@ -842,12 +872,24 @@ export const CoordinatorsPage: React.FC = () => {
             0
         )
 
+        const rated = visibleCoordinators.filter(c => Number(c.rating || 0) > 0)
+        const lowRated = rated.filter(c => Number(c.rating) < 3).length
+        const activeLoad = visibleCoordinators.filter(c => c.active)
+        const loadPerActive = activeLoad.length
+            ? activeLoad.reduce((sum, c) => sum + Number(c.assignmentsCount || 0), 0) / activeLoad.length
+            : 0
+        const unassignedActive = activeLoad.filter(c => !Number(c.assignmentsCount || 0)).length
+
         return {
             total,
             active,
             inactive: Math.max(0, total - active),
             averageRating,
-            totalAssignments
+            totalAssignments,
+            ratedCount: rated.length,
+            lowRated,
+            loadPerActive,
+            unassignedActive
         }
     }, [visibleCoordinators])
 
@@ -1413,8 +1455,8 @@ export const CoordinatorsPage: React.FC = () => {
                         placeholder='Status'
                         style={{ width: '100%' }}
                         options={[
-                            { label: 'Active', value: 'active' },
-                            { label: 'Inactive', value: 'inactive' }
+                            { label: `Active (${totals.active})`, value: 'active' },
+                            { label: `Inactive (${totals.inactive})`, value: 'inactive' }
                         ]}
                     />
                 </Col>
@@ -1474,54 +1516,148 @@ export const CoordinatorsPage: React.FC = () => {
         </div>
     )
 
+    const openAdd = (dummy: boolean) => {
+        form.resetFields()
+        form.setFieldValue('coordinatorScope', 'center')
+        setIsDummyAddMode(dummy)
+        setAddModalVisible(true)
+    }
+    const filtersActive = Boolean(searchText || engagementFilter || statusFilter)
+    const branchesOf = (record: Coordinator) =>
+        record.branchNames?.length ? record.branchNames : record.branchName ? [record.branchName] : []
+    const openPerformance = (record: Coordinator) =>
+        navigate(`/operations/coordinators/${record.id}/performance`, { state: { coordinatorName: record.name } })
+
+    /** Phones: search, the two filters side by side, then Add. */
+    const mobileToolbar = (
+        <div className='coord-toolbar' data-guide='coordinator-filters'>
+            <Input
+                allowClear
+                value={searchText}
+                onChange={event => setSearchText(event.target.value)}
+                prefix={<SearchOutlined />}
+                placeholder='Search name, email or center'
+            />
+            <div className='coord-toolbar-row'>
+                <Select
+                    allowClear
+                    value={engagementFilter}
+                    onChange={value => setEngagementFilter(value)}
+                    placeholder='Engagement'
+                    options={[
+                        { label: 'Full-time', value: 'Full-time' },
+                        { label: 'Contract', value: 'Contract' },
+                        { label: 'Intern', value: 'Intern' }
+                    ]}
+                />
+                <Select
+                    allowClear
+                    value={statusFilter}
+                    onChange={value => setStatusFilter(value)}
+                    placeholder='Status'
+                    options={[
+                        { label: `Active (${totals.active})`, value: 'active' },
+                        { label: `Inactive (${totals.inactive})`, value: 'inactive' }
+                    ]}
+                />
+            </div>
+            <div className='coord-toolbar-row'>
+                <Button type='primary' icon={<PlusOutlined />} data-guide='add-coordinator' onClick={() => openAdd(false)}>
+                    Add coordinator
+                </Button>
+                {isQuantilytixViewer && (
+                    <Button icon={<EyeInvisibleOutlined />} onClick={() => openAdd(true)}>Dummy</Button>
+                )}
+            </div>
+            {filtersActive && (
+                <Button type='link' size='small' icon={<ClearOutlined />} onClick={resetFilters} className='coord-clear'>
+                    Clear filters
+                </Button>
+            )}
+        </div>
+    )
+
+    /** Phones: one card per coordinator instead of the table. */
+    const renderMobileList = () => {
+        if (loading) return <Space direction='vertical' size={12} style={{ width: '100%' }}>{[0, 1, 2].map(i => <Skeleton key={i} active avatar paragraph={{ rows: 2 }} />)}</Space>
+        if (!filteredCoordinators.length) {
+            return <Empty description={filtersActive ? 'No coordinators match your current filters' : 'No coordinators found'} />
+        }
+        const visible = filteredCoordinators.slice(0, mobileCount)
+        return (
+            <div className='coord-cards' data-guide='coordinators-table'>
+                {visible.map(record => {
+                    const centers = branchesOf(record)
+                    const programs = record.assignedPrograms?.length || 0
+                    return (
+                        <article key={record.authUid || record.uid || record.id} className={`coord-card${record.active ? '' : ' is-inactive'}`}>
+                            <div className='coord-card-head'>
+                                <EntityAvatar name={record.name || 'Coordinator'} size={40} />
+                                <div className='coord-card-who'>
+                                    <div className='coord-card-name'>
+                                        <span>{record.name || 'Unnamed Coordinator'}</span>
+                                        {(record.isNational || record.nationalCoordinator) && <Tag color='purple' className='coord-card-tag'>National</Tag>}
+                                    </div>
+                                    <div className='coord-card-sub' title={record.email}>{record.email}</div>
+                                    <div className='coord-card-sub'>
+                                        {[centers.join(', ') || 'No center', record.engagementCategory].filter(Boolean).join(' · ')}
+                                    </div>
+                                </div>
+                                <label className='coord-card-active'>
+                                    <Switch size='small' checked={record.active} onChange={checked => handleActivateToggle(record, checked)} />
+                                    <span>{record.active ? 'Active' : 'Inactive'}</span>
+                                </label>
+                            </div>
+                            <div className='coord-card-stats'>
+                                <div><strong>{programs}</strong><span>{programs === 1 ? 'Program' : 'Programs'}</span></div>
+                                <div><strong>{record.assignmentsCount || 0}</strong><span>Assigned</span></div>
+                                <div><strong>{Number(record.rating || 0).toFixed(1)}</strong><span>Rating</span></div>
+                            </div>
+                            <div className='coord-card-actions' data-guide='coordinator-actions'>
+                                <Button type='primary' ghost icon={<TeamOutlined />} onClick={() => openPerformance(record)}>Performance</Button>
+                                <Button icon={<EditOutlined />} onClick={() => openEdit(record)}>Edit</Button>
+                                <Button danger icon={<DeleteOutlined />} aria-label='Delete coordinator' onClick={() => handleDeleteCoordinator(record)} />
+                            </div>
+                        </article>
+                    )
+                })}
+                {filteredCoordinators.length > visible.length && (
+                    <Button block onClick={() => setMobileCount(count => count + 10)}>
+                        Show more ({filteredCoordinators.length - visible.length} left)
+                    </Button>
+                )}
+            </div>
+        )
+    }
+
     return (
-        <div style={{ padding: 24, minHeight: '100vh' }}>
+        <div style={{ padding: isMobile ? '16px 12px' : 24, minHeight: '100vh', fontFamily: token.fontFamily }}>
             <Helmet>
                 <title>Coordinators | Smart Incubation</title>
             </Helmet>
 
-            <Row data-guide='coordinator-metrics' gutter={[16, 16]} style={{ marginBottom: 16 }}>
-                <Col xs={24} md={12} xl={6}>
-                    <MetricTile
-                        icon={<TeamOutlined />}
-                        tone='accent'
-                        title='Total Coordinators'
-                        value={totals.total}
-                        subtitle='Deduped view'
-                    />
-                </Col>
+            {/* KPIs, not counts: status counts sit in the Status filter. Phones show the first two. */}
+            <div data-guide='coordinator-metrics' style={{ marginBottom: 16 }}>
+                <MetricsGrid
+                    gutter={isMobile ? [10, 10] : [16, 16]}
+                    metrics={[
+                        { key: 'rating', icon: <StarOutlined />, tone: 'warning', title: 'Average rating', mobileTitle: 'Avg rating', value: totals.ratedCount ? totals.averageRating.toFixed(1) : '—', subtitle: totals.ratedCount ? `${totals.ratedCount} rated coordinators` : 'No ratings yet', important: true },
+                        { key: 'load', icon: <UserSwitchOutlined />, tone: 'info', title: 'Assignments per active coordinator', mobileTitle: 'Load each', value: totals.loadPerActive ? totals.loadPerActive.toFixed(1) : '0', subtitle: `${totals.totalAssignments} assignments across ${totals.active} active`, important: true },
+                        { key: 'idle', icon: <TeamOutlined />, tone: totals.unassignedActive ? 'danger' : 'neutral', title: 'Active with no assignments', value: totals.unassignedActive, subtitle: 'Capacity not in use' },
+                        { key: 'low', icon: <CheckCircleOutlined />, tone: totals.lowRated ? 'danger' : 'success', title: 'Rated below 3', value: totals.lowRated, subtitle: 'May need support' }
+                    ]}
+                />
+            </div>
 
-                <Col xs={24} md={12} xl={6}>
-                    <MetricTile
-                        icon={<CheckCircleOutlined />}
-                        tone='success'
-                        title='Active Coordinators'
-                        value={totals.active}
-                        subtitle={`${totals.inactive} inactive`}
-                    />
-                </Col>
-
-                <Col xs={24} md={12} xl={6}>
-                    <MetricTile
-                        icon={<StarOutlined />}
-                        tone='warning'
-                        title='Average Rating'
-                        value={totals.averageRating.toFixed(1)}
-                        subtitle='Across visible coordinators'
-                    />
-                </Col>
-
-                <Col xs={24} md={12} xl={6}>
-                    <MetricTile
-                        icon={<UserSwitchOutlined />}
-                        tone='info'
-                        title='Assignments'
-                        value={totals.totalAssignments}
-                        subtitle='Mapped across all assignees'
-                    />
-                </Col>
-            </Row>
-
+            {isMobile ? (
+                <>
+                    {mobileToolbar}
+                    {!loading && filteredCoordinators.length > 0 && (
+                        <SortSelect value={coordinatorSort} options={COORDINATOR_SORT_OPTIONS} onChange={value => { setCoordinatorSort(value); setMobileCount(10) }} label='Sort coordinators' />
+                    )}
+                    {renderMobileList()}
+                </>
+            ) : (
             <MotionCard
                 style={{ width: '100%' }}
                 filterBar={filterBar}
@@ -1535,7 +1671,9 @@ export const CoordinatorsPage: React.FC = () => {
             >
                 <Space direction='vertical' size={16} style={{ width: '100%' }}>
                     <div data-guide='coordinators-table'>
+                        <SortSelect value={coordinatorSort} options={COORDINATOR_SORT_OPTIONS} onChange={setCoordinatorSort} label='Sort coordinators' />
                         <Table<Coordinator>
+                            key={coordinatorSort}
                             size='small'
                             tableLayout='fixed'
                             rowKey={record => record.authUid || record.uid || record.id}
@@ -1562,6 +1700,7 @@ export const CoordinatorsPage: React.FC = () => {
                     </div>
                 </Space>
             </MotionCard>
+            )}
 
             <Modal
                 className='guide-add-coordinator-modal'

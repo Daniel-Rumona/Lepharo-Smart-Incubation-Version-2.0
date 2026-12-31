@@ -1,6 +1,6 @@
 
 import React, { useEffect, useState } from 'react'
-import { Empty, Pagination, Tag } from 'antd'
+import { Empty, Pagination, Skeleton, Tag } from 'antd'
 import {
     ClockCircleOutlined,
     DollarCircleOutlined,
@@ -33,6 +33,8 @@ type Props = {
     onSortChange: (sort: ParticipantSort) => void
     /** Changes whenever the filters do, so the list returns to page 1. */
     resetKey: string
+    /** Phones: the rows sit straight on the page instead of inside a card. */
+    flat?: boolean
 }
 
 export const ParticipantList: React.FC<Props> = ({
@@ -42,7 +44,8 @@ export const ParticipantList: React.FC<Props> = ({
     onSelect,
     sort,
     onSortChange,
-    resetKey
+    resetKey,
+    flat = false
 }) => {
     const [page, setPage] = useState(1)
     const reduceMotion = useReducedMotion()
@@ -67,9 +70,8 @@ export const ParticipantList: React.FC<Props> = ({
         currentPage * PAGE_SIZE
     )
 
-    return (
-        <div data-guide='sme-overview-list'>
-            <MotionCard loading={loading} skeleton='list' skeletonRows={6}>
+    const content = (
+        <>
                 <SortSelect
                     value={sort}
                     options={PARTICIPANT_SORT_OPTIONS}
@@ -252,6 +254,21 @@ export const ParticipantList: React.FC<Props> = ({
                         )}
                     </>
                 )}
+        </>
+    )
+
+    if (flat) {
+        return (
+            <div data-guide='sme-overview-list' className='ptx-list-flat'>
+                {loading ? <Skeleton active avatar paragraph={{ rows: 6 }} /> : content}
+            </div>
+        )
+    }
+
+    return (
+        <div data-guide='sme-overview-list'>
+            <MotionCard loading={loading} skeleton='list' skeletonRows={6}>
+                {content}
             </MotionCard>
         </div>
     )

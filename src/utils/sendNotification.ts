@@ -44,9 +44,19 @@ function addressing(payload: NotificationPayload) {
   return roles.length ? { ...rest, audience: 'role', recipientRoles: roles } : rest
 }
 
+/** The programme picked in the top bar, if one is (not 'All programmes'). */
+function activeProgramId(): string | undefined {
+  if (typeof window === 'undefined') return undefined
+  const value = (window as any).__ACTIVE_PROGRAM_ID__
+  return typeof value === 'string' && value && value !== 'all' ? value : undefined
+}
+
 export const sendNotification = async (payload: NotificationPayload) => {
   try {
     await addDoc(collection(db, 'notifications'), stripUndefined({
+      // Tag the programme the sender is working in, so the bell can show
+      // one programme at a time. A caller's own programId wins.
+      programId: activeProgramId(),
       ...addressing(payload),
       readBy: {},
       createdAt: new Date()

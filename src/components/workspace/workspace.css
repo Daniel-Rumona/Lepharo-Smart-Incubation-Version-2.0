@@ -245,7 +245,6 @@ html[data-theme="dark"] .ws-sort.ant-select:hover {
 .ws-row.is-selected {
     border-color: var(--app-accent-border-strong);
     background: var(--app-accent-wash);
-    box-shadow: inset 3px 0 0 var(--app-accent);
 }
 
 .ws-row-main {
@@ -631,6 +630,24 @@ html[data-theme="dark"] .ws-sort.ant-select:hover {
     padding: 0;
 }
 
+/* The detail card fills the drawer, so a short detail leaves no second shade
+   below it. */
+.ws-drawer .ws-detail {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+}
+
+.ws-drawer .ws-detail > .qtx-motion-card {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+}
+
+.ws-drawer .ws-detail > .qtx-motion-card > .ant-card {
+    flex: 1 0 auto;
+}
+
 .ws-drawer .ws-detail > .qtx-motion-card > .ant-card {
     border: 0;
     border-radius: 0;
@@ -741,4 +758,100 @@ html[data-theme="dark"] .ws-sort.ant-select:hover {
     .ws-choice-cards {
         grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     }
+}
+
+/* --- Phone detail: back bar ------------------------------------------------
+   Replaces the drawer title on phones: a round back button and a quiet label,
+   pinned while the detail scrolls. */
+.ws-sheet-bar {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+    background: color-mix(in srgb, var(--app-surface) 88%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--app-border);
+}
+
+.ws-sheet-back {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    font-size: 16px;
+    color: var(--app-text);
+    background: var(--app-surface-sunken);
+    border: 1px solid var(--app-border);
+    border-radius: 50%;
+    cursor: pointer;
+}
+
+.ws-sheet-back:focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: 2px;
+}
+
+.ws-sheet-bar-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--app-text);
+}
+
+
+/* Phone detail drawers: edge-to-edge header, full-width actions, and section
+   tabs that scroll sideways instead of squeezing. */
+.ws-phone-detail .ws-detail-head {
+    padding: 18px 16px 16px;
+}
+
+.ws-phone-detail .ws-detail-name {
+    font-size: 20px;
+}
+
+.ws-phone-detail .ws-detail-head > .ws-detail-actions {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: 8px;
+    width: 100%;
+}
+
+.ws-phone-detail .ws-detail-head > .ws-detail-actions .ant-btn {
+    min-width: 0;
+    height: 44px;
+    border-radius: 12px;
+}
+
+.ws-phone-detail .ws-detail-tabs {
+    padding: 12px 0 0;
+}
+
+.ws-phone-detail .ws-detail-tabs > .ant-segmented {
+    display: flex;
+    width: auto;
+    margin: 0 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.ws-phone-detail .ws-detail-tabs > .ant-segmented::-webkit-scrollbar {
+    display: none;
+}
+
+.ws-phone-detail .ws-detail-tabs > .ant-segmented .ant-segmented-group {
+    width: max-content;
+    min-width: 100%;
+}
+
+.ws-phone-detail .ws-detail-tabs > .ant-segmented .ant-segmented-item {
+    flex: 1 0 auto;
+}
+
+.ws-phone-detail .ws-detail-pane {
+    padding: 14px 16px 0;
 }

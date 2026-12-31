@@ -290,3 +290,12 @@ html[data-theme="dark"] .notif-panel-filter.is-active {
     border-radius: 0 0 11px 11px;
     padding-top: 10px;
 }
+
+/* Programme switch sits above All / Unread; the two strips share one gap. */
+.notif-panel-scope {
+    margin-bottom: 0;
+}
+
+.notif-panel-scope + .notif-panel-filters {
+    margin-top: 6px;
+}

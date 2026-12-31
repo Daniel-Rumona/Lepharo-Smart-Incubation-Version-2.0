@@ -1,0 +1,114 @@
+/* Interventions assignments (asx-): the phone layout. Desktop keeps its
+   tables; phones get one toolbar card and a tappable SME list. */
+
+.asx-metric-col > .qtx-metric-tile,
+.asx-metric-col .qtx-metric-tile {
+    height: 100%;
+}
+
+.asx-phone-toolbar {
+    display: grid;
+    gap: 10px;
+    width: 100%;
+}
+
+/* The shared filter row: search full width, coverage + Assign side by side. */
+.asx-phone-toolbar > .ant-row {
+    row-gap: 10px !important;
+}
+
+.asx-phone-toolbar .ant-input-search .ant-input-affix-wrapper,
+.asx-phone-toolbar .ant-input-search .ant-input,
+.asx-phone-toolbar .ant-input-search-button,
+.asx-phone-toolbar .ant-select-selector,
+.asx-phone-toolbar .ant-btn {
+    height: 40px !important;
+}
+
+.asx-phone-toolbar .ant-select-selector {
+    align-items: center;
+    border-radius: 12px !important;
+}
+
+.asx-phone-toolbar .ant-btn {
+    border-radius: 12px;
+}
+
+.asx-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.asx-pair .ant-btn {
+    width: 100%;
+    min-width: 0;
+}
+
+/* --- SME rows ---------------------------------------------------------------- */
+.asx-phone-list .ant-list-item,
+.asx-phone-list .ant-list-items {
+    padding: 0;
+    border: 0;
+}
+
+.asx-phone-list .ant-list-items {
+    display: grid;
+    gap: 8px;
+}
+
+.asx-row.ws-row {
+    align-items: center;
+    padding: 12px 14px;
+    border-radius: 14px;
+}
+
+.asx-row .ws-row-main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.asx-coverage {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 6px;
+}
+
+.asx-bar {
+    flex: 0 0 64px;
+    height: 5px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--app-text) 10%, transparent);
+    border-radius: 999px;
+}
+
+.asx-bar > span {
+    display: block;
+    height: 100%;
+    background: #3b82f6;
+    border-radius: 999px;
+}
+
+.asx-counts {
+    font-size: 12px;
+    color: var(--app-text-muted);
+    white-space: nowrap;
+}
+
+.asx-counts b {
+    font-weight: 700;
+    color: var(--app-text);
+    font-variant-numeric: tabular-nums;
+}
+
+.asx-chevron {
+    flex: 0 0 auto;
+    font-size: 12px;
+    color: var(--app-text-subtle);
+}
+
+.asx-phone-list .ant-list-pagination {
+    margin-top: 14px;
+}

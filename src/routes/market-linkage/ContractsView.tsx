@@ -8,8 +8,12 @@ import {
     MoreOutlined,
     PlusOutlined,
     SaveOutlined,
-    WarningOutlined
+    WarningOutlined,
+    OrderedListOutlined,
+    SortAscendingOutlined,
+    RiseOutlined
 } from '@ant-design/icons'
+import { SortSelect, type SortOption } from '@/components/workspace'
 import dayjs from 'dayjs'
 import { motion, useReducedMotion } from 'framer-motion'
 import { MotionCard } from '@/components/dashboards/metrics/Header'
@@ -164,6 +168,15 @@ const ContractDetail: React.FC<{ contract: SupplyContract; onChanged: () => Prom
     )
 }
 
+type ContractSort = 'default' | 'value' | 'sme' | 'overdue' | 'delivery'
+const CONTRACT_SORT_OPTIONS: SortOption<ContractSort>[] = [
+    { value: 'default', label: 'Recommended', icon: <OrderedListOutlined /> },
+    { value: 'value', label: 'Highest value', icon: <DollarOutlined /> },
+    { value: 'overdue', label: 'Most overdue milestones', icon: <WarningOutlined /> },
+    { value: 'delivery', label: 'Least delivered', icon: <RiseOutlined /> },
+    { value: 'sme', label: 'SME A–Z', icon: <SortAscendingOutlined /> }
+]
+
 /** Supply contracts won through market linkage, with delivery and payment progress. */
 export const ContractsView: React.FC<{ programId: string }> = ({ programId }) => {
     const isMobile = useIsMobile()
@@ -206,25 +219,44 @@ export const ContractsView: React.FC<{ programId: string }> = ({ programId }) =>
         return { ...sum, active: contracts.filter(c => c.status === 'active').length }
     }, [contracts])
 
+    const [sort, setSort] = useState<ContractSort>('default')
+    const sortedContracts = useMemo(() => {
+        if (sort === 'default') return contracts
+        const overdueOf = (c: SupplyContract) => c.milestones.filter(isMilestoneOverdue).length
+        const deliveredShare = (c: SupplyContract) => (c.value ? contractTotals(c).delivered / c.value : 0)
+        const sorters: Record<Exclude<ContractSort, 'default'>, (a: SupplyContract, b: SupplyContract) => number> = {
+            value: (a, b) => b.value - a.value,
+            overdue: (a, b) => overdueOf(b) - overdueOf(a),
+            delivery: (a, b) => deliveredShare(a) - deliveredShare(b),
+            sme: (a, b) => String(a.participantName || '').localeCompare(String(b.participantName || ''))
+        }
+        return [...contracts].sort(sorters[sort])
+    }, [contracts, sort])
+
     const selected = contracts.find(c => c.id === selectedId)
     const detail = selected ? <ContractDetail contract={selected} onChanged={load} /> : null
     const rise = (delay: number) =>
         reduceMotion ? {} : { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.3, ease: 'easeOut' as const, delay } }
 
+    // KPIs: how contracts are being delivered and paid, not how many there are.
+    const overdueMilestones = contracts.reduce((sum, c) => sum + c.milestones.filter(isMilestoneOverdue).length, 0)
+    const contractsLate = contracts.filter(c => c.milestones.some(isMilestoneOverdue)).length
+    const share = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '—')
     const tiles = [
-        { title: 'Active contracts', value: totals.active, icon: <FileDoneOutlined />, tone: 'accent' as const },
-        { title: 'Value awarded', value: formatRand(totals.value), icon: <DollarOutlined />, tone: 'success' as const },
-        { title: 'Delivered', value: formatRand(totals.delivered), icon: <CheckCircleOutlined />, tone: 'info' as const },
-        { title: 'Paid to SMEs', value: formatRand(totals.paid), icon: <DollarOutlined />, tone: 'warning' as const }
+        { title: 'Delivery rate', value: share(totals.delivered, totals.value), subtitle: `${formatRand(totals.delivered)} of ${formatRand(totals.value)} awarded`, icon: <CheckCircleOutlined />, tone: 'success' as const },
+        { title: 'Overdue milestones', value: overdueMilestones, subtitle: contractsLate ? `Across ${contractsLate} contract${contractsLate === 1 ? '' : 's'}` : 'All milestones on time', icon: <FileDoneOutlined />, tone: (overdueMilestones ? 'danger' : 'neutral') as 'danger' | 'neutral' },
+        { title: 'Paid of delivered', value: share(totals.paid, totals.delivered), subtitle: `${formatRand(totals.paid)} paid to SMEs`, icon: <DollarOutlined />, tone: 'warning' as const },
+        { title: 'Value awarded', value: formatRand(totals.value), subtitle: `${totals.active} active contract${totals.active === 1 ? '' : 's'}`, icon: <DollarOutlined />, tone: 'info' as const }
     ]
 
     return (
         <>
             <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
-                {tiles.map((t, i) => (
+                {/* Phones: the first two tiles only (the app-wide rule). */}
+                {tiles.slice(0, isMobile ? 2 : undefined).map((t, i) => (
                     <Col key={t.title} xs={12} lg={6}>
                         <motion.div {...rise(i * 0.05)}>
-                            <MetricTile icon={t.icon} tone={t.tone} title={t.title} value={t.value} loading={loading} compact={isMobile} />
+                            <MetricTile icon={t.icon} tone={t.tone} title={t.title} value={t.value} subtitle={isMobile ? undefined : t.subtitle} loading={loading} compact={isMobile} />
                         </motion.div>
                     </Col>
                 ))}
@@ -232,11 +264,12 @@ export const ContractsView: React.FC<{ programId: string }> = ({ programId }) =>
 
             <div className='ws-layout'>
                 <MotionCard loading={loading} skeleton='list' skeletonRows={4}>
+                    {contracts.length > 0 && <SortSelect value={sort} options={CONTRACT_SORT_OPTIONS} onChange={setSort} label='Sort contracts' />}
                     {contracts.length === 0 ? (
                         <Empty className='ws-list-empty' description='No contracts yet. Award a submitted bid to open one.' />
                     ) : (
                         <div className='ws-rows' role='listbox' aria-label='Contracts'>
-                            {contracts.map(c => {
+                            {sortedContracts.map(c => {
                                 const t = contractTotals(c)
                                 const overdue = c.milestones.filter(isMilestoneOverdue).length
                                 return (

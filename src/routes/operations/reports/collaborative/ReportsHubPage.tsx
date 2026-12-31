@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { App, Button, Drawer, Dropdown, Empty, Grid, Input, Pagination, Progress, Segmented, Select } from 'antd'
-import { DeleteOutlined, FileTextOutlined, MoreOutlined, PlusOutlined, SearchOutlined, SyncOutlined } from '@ant-design/icons'
+import { CheckCircleOutlined, ClockCircleOutlined, DeleteOutlined, EyeOutlined, FileTextOutlined, MoreOutlined, OrderedListOutlined, PlusOutlined, RiseOutlined, SearchOutlined, SortAscendingOutlined, SyncOutlined } from '@ant-design/icons'
+import { SortSelect, type SortOption } from '@/components/workspace'
 import { db } from '@/firebase'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
 import { DashboardFilterBar, MotionCard } from '@/components/dashboards/metrics/Header'
+import { MetricsGrid } from '@/components/dashboards/metrics/MetricsGrid'
 import { StatusPill } from '@/routes/operations/movs/movParts'
 import { deleteReport, getReportTemplateSignature, listenReportBlocks, listenReportsForUser, syncReportWithTemplate } from './services/reportsService'
 import { listenReportTemplatesForUser } from './services/reportTemplatesService'
@@ -30,6 +32,23 @@ const PAGE_SIZE = 12
  * Reports: the list on the left, the chosen report's sections on the right.
  * One main action (New report); templates and "my sections" are links.
  */
+type ReportSort = 'default' | 'updated' | 'created' | 'progress' | 'title'
+const REPORT_SORT_OPTIONS: SortOption<ReportSort>[] = [
+    { value: 'default', label: 'Recommended', icon: <OrderedListOutlined /> },
+    { value: 'updated', label: 'Recently updated', icon: <ClockCircleOutlined /> },
+    { value: 'created', label: 'Newest first', icon: <FileTextOutlined /> },
+    { value: 'progress', label: 'Least progress', icon: <RiseOutlined /> },
+    { value: 'title', label: 'Title A–Z', icon: <SortAscendingOutlined /> }
+]
+/** Firestore timestamps, dates or ISO strings as milliseconds (0 when missing). */
+const millis = (v: any): number => v?.toMillis?.() ?? (typeof v?.seconds === 'number' ? v.seconds * 1000 : v ? Date.parse(v) || 0 : 0)
+const REPORT_SORTERS: Record<Exclude<ReportSort, 'default'>, (a: ReportDocument, b: ReportDocument) => number> = {
+    updated: (a, b) => millis(b.updatedAt || b.createdAt) - millis(a.updatedAt || a.createdAt),
+    created: (a, b) => millis(b.createdAt) - millis(a.createdAt),
+    progress: (a, b) => (Number(a.progressPercent) || 0) - (Number(b.progressPercent) || 0),
+    title: (a, b) => String(a.title || '').localeCompare(String(b.title || ''))
+}
+
 const ReportsHubPage: React.FC<Props> = ({ user, onCreate, onManageTemplates, onMyContributions, onOpenReport }) => {
     const { modal, message } = App.useApp()
     const isMobile = !Grid.useBreakpoint().md
@@ -42,6 +61,7 @@ const ReportsHubPage: React.FC<Props> = ({ user, onCreate, onManageTemplates, on
     const [status, setStatus] = useState<StatusFilter>('writing')
     const [program, setProgram] = useState('all')
     const [page, setPage] = useState(1)
+    const [sort, setSort] = useState<ReportSort>('default')
     const [selectedId, setSelectedId] = useState<string | null>(null)
     const [sections, setSections] = useState<ReportBlock[]>([])
     const [busyId, setBusyId] = useState<string | null>(null)
@@ -80,9 +100,29 @@ const ReportsHubPage: React.FC<Props> = ({ user, onCreate, onManageTemplates, on
         searched.forEach(item => c[stageOf(item)]++)
         return c
     }, [searched])
-    const rows = status === 'all' ? searched : searched.filter(item => stageOf(item) === status)
+    // KPIs, not counts (the counts are on the status strip): how far the open
+    // reports are, how long review takes to start, and drafts gone quiet.
+    const kpis = useMemo(() => {
+        const now = Date.now()
+        const day = 86_400_000
+        const open = searched.filter(item => stageOf(item) !== 'done')
+        const avgProgress = open.length ? Math.round(open.reduce((n, item) => n + (Number(item.progressPercent) || 0), 0) / open.length) : null
+        const inReview = searched.filter(item => stageOf(item) === 'review')
+        const reviewAges = inReview.map(item => Math.max(0, Math.floor((now - millis(item.updatedAt || item.createdAt)) / day)))
+        const stale = searched.filter(item => stageOf(item) === 'writing' && now - millis(item.updatedAt || item.createdAt) > 14 * day).length
+        return {
+            avgProgress,
+            openCount: open.length,
+            oldestReview: reviewAges.length ? Math.max(...reviewAges) : null,
+            reviewCount: inReview.length,
+            completion: searched.length ? Math.round((counts.done / searched.length) * 100) : null,
+            stale
+        }
+    }, [searched, counts])
+    const filtered = status === 'all' ? searched : searched.filter(item => stageOf(item) === status)
+    const rows = sort === 'default' ? filtered : [...filtered].sort(REPORT_SORTERS[sort])
     const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
-    useEffect(() => setPage(1), [status, search, program])
+    useEffect(() => setPage(1), [status, search, program, sort])
 
     const selected = reports.find(item => item.id === selectedId) || null
     useEffect(() => {
@@ -208,6 +248,18 @@ const ReportsHubPage: React.FC<Props> = ({ user, onCreate, onManageTemplates, on
 
     return (
         <>
+            {/* Phones show the two marked important, as on every page. */}
+            <div style={{ marginBottom: 12 }}>
+                <MetricsGrid
+                    gutter={[12, 12]}
+                    metrics={[
+                        { key: 'progress', title: 'Open reports complete', mobileTitle: 'Progress', value: kpis.avgProgress == null ? '—' : `${kpis.avgProgress}%`, subtitle: kpis.openCount ? `Average across ${kpis.openCount} open` : 'No open reports', icon: <RiseOutlined />, tone: 'info', important: true, loading: !loaded },
+                        { key: 'review', title: 'Longest in review', mobileTitle: 'In review', value: kpis.oldestReview == null ? '—' : `${kpis.oldestReview} day${kpis.oldestReview === 1 ? '' : 's'}`, subtitle: kpis.reviewCount ? `${kpis.reviewCount} waiting for review` : 'Nothing waiting', icon: <EyeOutlined />, tone: (kpis.oldestReview ?? 0) > 7 ? 'danger' : 'warning', important: true, loading: !loaded },
+                        { key: 'done', title: 'Completion rate', value: kpis.completion == null ? '—' : `${kpis.completion}%`, subtitle: 'Reports approved', icon: <CheckCircleOutlined />, tone: 'success', loading: !loaded },
+                        { key: 'stale', title: 'Drafts gone quiet', value: kpis.stale, subtitle: 'Not edited in 14 days', icon: <ClockCircleOutlined />, tone: kpis.stale ? 'danger' : 'neutral', loading: !loaded }
+                    ]}
+                />
+            </div>
             <DashboardFilterBar>
                 <div className="ws-toolbar">
                     <Segmented
@@ -265,6 +317,7 @@ const ReportsHubPage: React.FC<Props> = ({ user, onCreate, onManageTemplates, on
 
             <div className="ws-layout">
                 <MotionCard loading={!loaded}>
+                    <SortSelect value={sort} options={REPORT_SORT_OPTIONS} onChange={setSort} label="Sort reports" />
                     {rows.length === 0 ? (
                         <Empty
                             className="ws-list-empty"

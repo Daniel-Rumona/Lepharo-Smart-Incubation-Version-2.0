@@ -74,6 +74,7 @@ import { useFullIdentity } from '@/hooks/useFullIdentity'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
 import { DashboardFilterBar, MotionCard } from '@/components/dashboards/metrics/Header'
 import { MetricTile } from '@/components/dashboards/metrics/MetricTile'
+import { useIsMobile } from '@/hooks/useIsMobile'
 import { guideTarget, usePageGuides, type PageGuideRegistration } from '@/components/guide-me'
 import {
     END_REASONS,
@@ -299,6 +300,7 @@ const baselineSourceText = (b: JobsBaseline) =>
 
 const JobManagementPage: React.FC = () => {
     const { user } = useFullIdentity() as { user?: any }
+    const isMobile = useIsMobile()
     const { activeProgramId, isAllPrograms } = useActiveProgramId()
     const { token } = theme.useToken()
 
@@ -1243,14 +1245,15 @@ const JobManagementPage: React.FC = () => {
     return (
         <div style={{ padding: 24, minHeight: '100vh' }}>
             <Row data-guide='job-management-metrics' gutter={[16, 16]} style={{ marginBottom: 16 }}>
-                {tiles.map(tile => (
+                {(isMobile ? tiles.filter(tile => tile.key === 'active' || tile.key === 'created') : tiles).map(tile => (
                     <Col key={tile.key} xs={12} md={8} xl={4}>
                         <MetricTile
                             icon={tile.icon}
                             tone={tile.tone}
                             title={tile.title}
                             value={tile.value}
-                            subtitle={tile.subtitle}
+                            subtitle={isMobile ? undefined : tile.subtitle}
+                            compact={isMobile}
                             trend={tile.trend}
                             loading={loading}
                             wrapperStyle={{ height: '100%' }}

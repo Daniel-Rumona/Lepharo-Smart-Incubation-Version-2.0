@@ -2,7 +2,7 @@ import * as logger from "firebase-functions/logger";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { scheduledJob } from "./cronHeartbeat";
 import { admin, db } from "./emailShared";
-import { notifyInApp } from "./inAppNotifications";
+import { notifyInApp, programIdFor } from "./inAppNotifications";
 import { impactHeadline, type ImpactResult } from "./impactLogic";
 import {
   currentMatches, describeWatch, firingMessage, matchByName, MAX_ACTIVE_WATCHES, MAX_FIRINGS_KEPT,
@@ -268,7 +268,9 @@ async function checkWatch(snapshot: FirebaseFirestore.DocumentSnapshot, owner: O
   const update: Record<string, unknown> = { matchedKeys: state.keys, lastCheckedAt: admin.firestore.FieldValue.serverTimestamp() };
   if (state.fired.length) {
     const note = firingMessage(spec, state.fired);
-    await notifyInApp({ type: "watch_triggered", title: note.title, message: note.message, link: note.link, recipientIds: [owner.uid], watchId: snapshot.id });
+    // A watch on one programme or one SME belongs to that programme; a wider one shows under every programme.
+    const programId = await programIdFor({ programId: spec.programId, participantId: spec.participantId });
+    await notifyInApp({ type: "watch_triggered", title: note.title, message: note.message, link: note.link, recipientIds: [owner.uid], watchId: snapshot.id, programId });
     update.firings = [{ at: now, title: note.title, message: note.message, link: note.link }, ...(Array.isArray(data.firings) ? data.firings : [])].slice(0, MAX_FIRINGS_KEPT);
     update.lastFiredAt = admin.firestore.FieldValue.serverTimestamp();
   }

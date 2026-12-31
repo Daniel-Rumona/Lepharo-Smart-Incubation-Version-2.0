@@ -90,6 +90,7 @@ async function notify(
   bodyText: string,
   roadmapId: string,
   roles: string[],
+  programId?: string,
 ) {
   if (!recipients.length) return;
   const url = roadmapUrl();
@@ -109,6 +110,7 @@ async function notify(
     // roadmap reminder never reaches every user who merely shares the role.
     audienceRoles: roles,
     roadmapId,
+    ...(programId ? { programId } : {}),
     link: ROADMAP_PATH,
     createdAt: new Date(),
     readBy: {},
@@ -175,7 +177,7 @@ export const planRoadmapCheckInCron = scheduledJob("planRoadmapCheckInCron",
           hods, "plan_roadmap_reminder", `Plan reminders: ${title}`,
           `${toRemind.length} milestone(s) on "${title}" need attention.`,
           `<p>These milestones on <strong>${escapeHtml(title)}</strong> need attention:</p><ul>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul><p>Please update their status.</p>`,
-          lines.join("\n"), roadmapSnap.id, ["operations"],
+          lines.join("\n"), roadmapSnap.id, ["operations"], clean(roadmap.programId),
         );
         for (const it of toRemind) {
           await it.snap.ref.update({
@@ -201,7 +203,7 @@ export const planRoadmapCheckInCron = scheduledJob("planRoadmapCheckInCron",
           admins, "plan_roadmap_escalation", `Escalation: overdue milestones on ${title}`,
           `${stale.length} milestone(s) on "${title}" are overdue and unanswered by the HOD.`,
           `<p>The HOD for <strong>${escapeHtml(clean(roadmap.departmentName))}</strong> has not responded to repeated reminders on:</p><ul>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>`,
-          lines.join("\n"), roadmapSnap.id, ["projectadmin"],
+          lines.join("\n"), roadmapSnap.id, ["projectadmin"], clean(roadmap.programId),
         );
         for (const it of stale) await it.snap.ref.update({ escalatedAt: now });
         escalations += 1;
@@ -224,7 +226,7 @@ export const planRoadmapCheckInCron = scheduledJob("planRoadmapCheckInCron",
           hods, "plan_roadmap_checkin", `Monthly check-in: ${title}`,
           `Monthly check-in for "${title}": ${summary}`,
           `<p>It is time for your monthly check-in on <strong>${escapeHtml(title)}</strong>.</p><p>${escapeHtml(summary)}</p><p>Please review each milestone's status and add a note on anything at risk or blocked.</p>`,
-          summary, roadmapSnap.id, ["operations"],
+          summary, roadmapSnap.id, ["operations"], clean(roadmap.programId),
         );
 
         const alreadyEscalated = Boolean(roadmap.missedEscalatedAt);
@@ -233,7 +235,7 @@ export const planRoadmapCheckInCron = scheduledJob("planRoadmapCheckInCron",
             admins, "plan_roadmap_escalation", `Escalation: missed check-ins on ${title}`,
             `The HOD has not responded to ${missedNow} monthly check-ins on "${title}".`,
             `<p>The HOD for <strong>${escapeHtml(clean(roadmap.departmentName))}</strong> has not responded to ${missedNow} monthly check-ins.</p><p>${escapeHtml(summary)}</p>`,
-            summary, roadmapSnap.id, ["projectadmin"],
+            summary, roadmapSnap.id, ["projectadmin"], clean(roadmap.programId),
           );
           escalations += 1;
         }

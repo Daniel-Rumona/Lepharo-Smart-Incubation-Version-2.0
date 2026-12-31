@@ -774,7 +774,7 @@ const ApplicationTracker = () => {
                     gutter={[12, 12]}
                     wrap={false}
                 >
-                    {metricCards.map(metric => (
+                    {(isMobile ? metricCards.slice(0, 2) : metricCards).map(metric => (
                         <Col
                             key={metric.key}
                             flex="1 1 0"

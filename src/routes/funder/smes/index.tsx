@@ -15,7 +15,8 @@ import {
     Select,
     Input,
     message,
-    Modal
+    Modal,
+    Grid
 } from 'antd'
 import {
     EyeOutlined,
@@ -183,6 +184,8 @@ function monthlyRevenueSeries(p: Participant) {
 // --- Metric Card ---
 // ---------- Component ----------
 const IncubateesOverview: React.FC = () => {
+    // Phones show two metric tiles (the app-wide rule).
+    const isPhone = !Grid.useBreakpoint().md
     const { user, loading: identityLoading } = useFullIdentity()
     const { nameOf } = useDepartmentRoles()
     const { activeProgramId } = useActiveProgramId()
@@ -775,8 +778,8 @@ const IncubateesOverview: React.FC = () => {
 
             {/* Metrics */}
             <Row gutter={[16, 16]} style={{ marginTop: 4 }}>
-                <Col xs={24} md={8}>
-                    <MetricTile
+                <Col xs={12} md={8}>
+                    <MetricTile compact={isPhone} mobileSubtitle="" wrapperStyle={isPhone ? { height: "100%" } : undefined}
                         title='Total SMEs'
                         value={totalSMEs}
                         icon={<TeamOutlined style={{ fontSize: 22 }} />}
@@ -784,6 +787,7 @@ const IncubateesOverview: React.FC = () => {
                     />
                 </Col>
 
+                {!isPhone && (
                 <Col xs={24} md={8}>
                     <MetricTile
                         title='Most Common Sector'
@@ -797,9 +801,10 @@ const IncubateesOverview: React.FC = () => {
                         tone='warning'
                     />
                 </Col>
+                )}
 
-                <Col xs={24} md={8}>
-                    <MetricTile
+                <Col xs={12} md={8}>
+                    <MetricTile compact={isPhone} mobileSubtitle="" wrapperStyle={isPhone ? { height: "100%" } : undefined}
                         title='Interventions (Required : Completed)'
                         value={`${interventionsSummary.required} : ${interventionsSummary.completed}`}
                         icon={<FieldTimeOutlined style={{ fontSize: 22 }} />}

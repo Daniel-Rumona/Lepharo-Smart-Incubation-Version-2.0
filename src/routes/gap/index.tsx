@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Empty, Input, Pagination, Segmented } from 'antd'
-import { SearchOutlined } from '@ant-design/icons'
+import { CheckCircleOutlined, ClockCircleOutlined, ExclamationCircleOutlined, FieldTimeOutlined, SearchOutlined, SortAscendingOutlined, TeamOutlined } from '@ant-design/icons'
 import { Helmet } from 'react-helmet'
 import { collection, getDocs, query, where } from 'firebase/firestore'
 import { db } from '@/firebase'
@@ -10,7 +10,8 @@ import { useFullIdentity } from '@/hooks/useFullIdentity'
 import { isQuantilytixDomain } from '@/utils/quantilytixAccess'
 import { chunk } from '@/types/types'
 import { DashboardFilterBar, MotionCard } from '@/components/dashboards/metrics/Header'
-import { EntityAvatar } from '@/components/workspace'
+import { EntityAvatar, SortSelect, type SortOption } from '@/components/workspace'
+import { MetricsGrid } from '@/components/dashboards/metrics/MetricsGrid'
 import { StatusPill } from '@/routes/operations/movs/movParts'
 import '@/routes/operations/movs/movs.css'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
@@ -40,6 +41,14 @@ const toJsDate = (v: any): Date | null => {
     return null
 }
 
+type GapSort = 'name' | 'newest' | 'oldest' | 'region'
+const GAP_SORT_OPTIONS: SortOption<GapSort>[] = [
+    { value: 'name', label: 'Company A–Z', icon: <SortAscendingOutlined /> },
+    { value: 'newest', label: 'Newest submitted', icon: <ClockCircleOutlined /> },
+    { value: 'oldest', label: 'Oldest submitted', icon: <FieldTimeOutlined /> },
+    { value: 'region', label: 'Region A–Z', icon: <SortAscendingOutlined /> }
+]
+
 const formatDate = (v: any, fmt = 'YYYY-MM-DD') => {
     const d = toJsDate(v)
     return d ? dayjs(d).format(fmt) : '-'
@@ -57,6 +66,7 @@ const GAPAnalysisTable: React.FC = () => {
     const [searchText, setSearchText] = useState('')
     const [statusFilter, setStatusFilter] = useState<'pending' | 'confirmed' | 'missing' | 'all'>('pending')
     const [page, setPage] = useState(1)
+    const [sort, setSort] = useState<GapSort>('name')
 
     /** Manual GAPs with nothing uploaded have no record to open yet. */
     const hasRecord = (r: any) => !r?.manuallyCreated || !!r?.gapAgreement?.raw
@@ -262,6 +272,36 @@ const GAPAnalysisTable: React.FC = () => {
         }
     }, [domainFilteredRecords])
 
+    // KPIs, not counts: how complete and how quickly confirmed GAPs are.
+    const gapKpis = useMemo(() => {
+        const base = domainFilteredRecords
+        const submittedOf = (r: any) => toJsDate(r?.manuallyCreated ? r?.gapAgreement?.acceptedAt : r?.submittedAt)
+        const daysBetween = (from: Date, to: Date) => Math.max(0, (to.getTime() - from.getTime()) / 86_400_000)
+        const waits = base
+            .filter(r => getStatus(r) === 'Pending')
+            .map(r => submittedOf(r))
+            .filter((d): d is Date => !!d)
+            .map(d => Math.floor(daysBetween(d, new Date())))
+        const oldest = waits.length ? Math.max(...waits) : null
+        const spans = base
+            .filter(r => !r?.manuallyCreated && getStatus(r) === 'Confirmed')
+            .map(r => {
+                const from = submittedOf(r)
+                const to = toJsDate(r?.romReview?.confirmedAt)
+                return from && to ? daysBetween(from, to) : null
+            })
+            .filter((d): d is number => d != null)
+        const avg = spans.length ? spans.reduce((sum, d) => sum + d, 0) / spans.length : null
+        const uploaded = counts.pending + counts.confirmed
+        const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '—')
+        return [
+            { key: 'oldest', title: 'Oldest awaiting confirmation', mobileTitle: 'Oldest waiting', value: oldest == null ? '—' : `${oldest} day${oldest === 1 ? '' : 's'}`, subtitle: counts.pending ? `${counts.pending} to confirm` : 'Nothing to confirm', icon: <ClockCircleOutlined />, tone: (oldest != null && oldest > 7 ? 'danger' : 'warning') as 'danger' | 'warning', important: true, loading },
+            { key: 'rate', title: 'Confirmation rate', mobileTitle: 'Confirmed', value: pct(counts.confirmed, uploaded), subtitle: `${counts.confirmed} of ${uploaded} uploaded`, icon: <CheckCircleOutlined />, tone: 'success' as const, important: true, loading },
+            { key: 'speed', title: 'Average time to confirm', value: avg == null ? '—' : `${avg < 10 ? avg.toFixed(1) : Math.round(avg)} days`, subtitle: spans.length ? 'Submitted to ROM confirmation' : 'Recorded as GAPs are confirmed', icon: <FieldTimeOutlined />, tone: 'info' as const, loading },
+            { key: 'coverage', title: 'GAP coverage', value: pct(uploaded, counts.all), subtitle: 'SMEs with a GAP uploaded', icon: <TeamOutlined />, tone: 'accent' as const, loading }
+        ]
+    }, [domainFilteredRecords, counts, loading]) // eslint-disable-line react-hooks/exhaustive-deps
+
     // "Not uploaded" only shows when there is something in it.
     const segments = [
         { value: 'pending', label: 'To confirm', tone: 'warning' },
@@ -285,12 +325,21 @@ const GAPAnalysisTable: React.FC = () => {
             )
         }
 
-        return [...list].sort((x, y) =>
-            String(x?.company?.name || '').localeCompare(String(y?.company?.name || ''))
-        )
-    }, [domainFilteredRecords, searchText, statusFilter])
+        const byName = (x: any, y: any) => String(x?.company?.name || '').localeCompare(String(y?.company?.name || ''))
+        // Same date the row shows; unsubmitted SMEs go last either way.
+        const submitted = (r: any) => toJsDate(r?.manuallyCreated ? r?.gapAgreement?.acceptedAt : r?.submittedAt)?.getTime()
+        const byDate = (dir: 1 | -1) => (x: any, y: any) => {
+            const a = submitted(x), b = submitted(y)
+            if (a == null || b == null) return a == null && b == null ? byName(x, y) : a == null ? 1 : -1
+            return (a - b) * dir || byName(x, y)
+        }
+        const sorter = sort === 'newest' ? byDate(-1) : sort === 'oldest' ? byDate(1) : sort === 'region'
+            ? (x: any, y: any) => String(x?.company?.region || '').localeCompare(String(y?.company?.region || '')) || byName(x, y)
+            : byName
+        return [...list].sort(sorter)
+    }, [domainFilteredRecords, searchText, statusFilter, sort])
 
-    useEffect(() => setPage(1), [searchText, statusFilter])
+    useEffect(() => setPage(1), [searchText, statusFilter, sort])
 
     const PAGE_SIZE = 12
     const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
@@ -310,6 +359,11 @@ const GAPAnalysisTable: React.FC = () => {
                 <PageSkeleton variant='list' />
             ) : (
                 <>
+                    {/* Phones show the two marked important (MetricsGrid). */}
+                    <div style={{ marginBottom: 12 }}>
+                        {/* KPIs; the per-status counts are in the strip below. */}
+                        <MetricsGrid gutter={[12, 12]} metrics={gapKpis} />
+                    </div>
                     <DashboardFilterBar>
                         <div className='ws-toolbar'>
                             <Segmented
@@ -343,6 +397,7 @@ const GAPAnalysisTable: React.FC = () => {
                     </DashboardFilterBar>
 
                     <MotionCard>
+                        <SortSelect value={sort} options={GAP_SORT_OPTIONS} onChange={setSort} label='Sort GAP analyses' />
                         {rows.length === 0 ? (
                             <Empty
                                 className='ws-list-empty'

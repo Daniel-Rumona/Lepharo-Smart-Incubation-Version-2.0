@@ -14,11 +14,7 @@ export interface DashboardMetric extends Omit<MetricTileProps, 'compact'> {
      * If none are marked important, the first two metrics are used as a fallback.
      */
     important?: boolean
-    /**
-     * Force-hide the subtitle on mobile instead of truncating it to one line.
-     * Defaults to false — subtitles are kept but clamped so they never
-     * overflow the (narrower) mobile card.
-     */
+    /** @deprecated Subtitles are always hidden on phones now; ignored. */
     hideSubtitleOnMobile?: boolean
 }
 
@@ -28,6 +24,7 @@ export interface MetricsGridProps {
     /** Override the desktop column span (out of 24) instead of the auto layout. */
     desktopSpan?: number
     /**
+     * @deprecated Phones always show two tiles (PHONE_METRIC_COUNT); ignored.
      * Tiles per row on mobile. 3 fits a short summary row (e.g. Total /
      * Pending / Confirmed) by dropping the icons and tightening the gutter so
      * every tile keeps the same size - pair it with short `mobileTitle`s.
@@ -36,6 +33,9 @@ export interface MetricsGridProps {
     /** Slim tiles on every screen size, not only on phones. */
     compact?: boolean
 }
+
+/** Metric tiles a page shows on phones (< md). The rule for every page. */
+export const PHONE_METRIC_COUNT = 2
 
 const desktopSpanFor = (count: number) => {
     if (count <= 1) return 24
@@ -63,14 +63,17 @@ export const MetricsGrid: React.FC<MetricsGridProps> = ({
     const screens = useBreakpoint()
     const isMobile = !screens.md
 
+    // The phone rule, everywhere: exactly two tiles, one row. The two marked
+    // `important` (else the first two); never more, never three across.
     const visibleMetrics = isMobile
         ? (() => {
             const important = metrics.filter(m => m.important)
-            return important.length ? important : metrics.slice(0, 2)
+            return (important.length ? important : metrics).slice(0, PHONE_METRIC_COUNT)
         })()
         : metrics
 
-    const threeUp = isMobile && mobileColumns === 3
+    void mobileColumns
+    const threeUp = false
     const span = desktopSpan ?? desktopSpanFor(metrics.length)
     const useFluidDesktopColumns = !isMobile && !desktopSpan && metrics.length === 5
 
@@ -101,8 +104,9 @@ export const MetricsGrid: React.FC<MetricsGridProps> = ({
                                 {...tileProps}
                                 compact={compact || isMobile}
                                 icon={threeUp ? undefined : tileProps.icon}
-                                subtitle={isMobile && hideSubtitleOnMobile ? undefined : tileProps.subtitle}
-                                mobileSubtitle={hideSubtitleOnMobile ? undefined : tileProps.mobileSubtitle}
+                                // Phones drop subtitles so the pair is always the same height.
+                                subtitle={isMobile ? undefined : tileProps.subtitle}
+                                mobileSubtitle={undefined}
                             />
                         </div>
                     </Col>

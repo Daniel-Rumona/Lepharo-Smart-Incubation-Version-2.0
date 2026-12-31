@@ -11,7 +11,8 @@ import {
     Space,
     Tag,
     Typography,
-    message
+    message,
+    Grid
 } from 'antd'
 import {
     BarChartOutlined,
@@ -427,6 +428,8 @@ const loadDirectorData = async (source: ReadSource): Promise<DirectorDashboardDa
 }
 
 export const DirectorDashboard: React.FC = () => {
+    // Phones show two metric tiles (the app-wide rule): SMEs and progress.
+    const isPhone = !Grid.useBreakpoint().md
     const { user: currentUser } = useFullIdentity()
 
     const demoMode = useMemo(() => {
@@ -773,8 +776,8 @@ export const DirectorDashboard: React.FC = () => {
 
             <div style={{ padding: 24, minHeight: '100vh' }}>
                 <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
-                    <Col xs={24} sm={12} xl={6}>
-                        <MetricTile
+                    <Col xs={12} sm={12} xl={6}>
+                        <MetricTile compact={isPhone} mobileSubtitle="" wrapperStyle={isPhone ? { height: "100%" } : undefined}
                             loading={loading}
                             icon={<TeamOutlined />}
                             tone='accent'
@@ -784,6 +787,7 @@ export const DirectorDashboard: React.FC = () => {
                         />
                     </Col>
 
+                    {!isPhone && (
                     <Col xs={24} sm={12} xl={6}>
                         <MetricTile
                             loading={loading}
@@ -794,7 +798,9 @@ export const DirectorDashboard: React.FC = () => {
                             subtitle='Currently running'
                         />
                     </Col>
+                    )}
 
+                    {!isPhone && (
                     <Col xs={24} sm={12} xl={6}>
                         <MetricTile
                             loading={loading}
@@ -805,9 +811,10 @@ export const DirectorDashboard: React.FC = () => {
                             subtitle='Average across SMEs'
                         />
                     </Col>
+                    )}
 
-                    <Col xs={24} sm={12} xl={6}>
-                        <MetricTile
+                    <Col xs={12} sm={12} xl={6}>
+                        <MetricTile compact={isPhone} mobileSubtitle="" wrapperStyle={isPhone ? { height: "100%" } : undefined}
                             loading={loading}
                             icon={<RiseOutlined />}
                             tone='info'

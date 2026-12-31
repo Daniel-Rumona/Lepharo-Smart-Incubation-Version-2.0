@@ -94,8 +94,14 @@ export default function ProposalPipeline() {
         )
     }, [viewer, isIncubatee])
 
+    // Centres, departments and the staff list are only needed by the form, so
+    // they load the first time it opens, never in the way of the list.
+    const [referencesWanted, setReferencesWanted] = useState(false)
     useEffect(() => {
-        if (!viewer || isIncubatee) return
+        if (formOpen) setReferencesWanted(true)
+    }, [formOpen])
+    useEffect(() => {
+        if (!viewer || isIncubatee || !referencesWanted) return
         Promise.all([
             branchService.getAllBranches(),
             departmentService.getAllDepartments(),
@@ -114,7 +120,7 @@ export default function ProposalPipeline() {
             console.error('[ProposalPipeline] Reference data load failed', error)
             setReferenceWarning('Centres or departments could not be loaded. Existing proposals remain available.')
         })
-    }, [viewer, isIncubatee])
+    }, [viewer, isIncubatee, referencesWanted])
 
     // Archived proposals are kept out of the metrics, stages and "All", and are
     // listed only under the Archived filter so they can be restored.
@@ -277,27 +283,27 @@ export default function ProposalPipeline() {
                 <Col xs={12} xl={6}>
                     <MetricTile
                         title='Open pipeline' mobileTitle='Open' value={(isMobile ? moneyCompact : money)(metrics.openValue)}
-                        subtitle={`${metrics.openCount} proposal${metrics.openCount === 1 ? '' : 's'} not yet decided`}
+                        subtitle={isMobile ? undefined : `${metrics.openCount} proposal${metrics.openCount === 1 ? '' : 's'} not yet decided`}
                         icon={<GlobalOutlined />} tone='accent' compact={isMobile} />
                 </Col>
-                <Col xs={12} xl={6}>
+                {!isMobile && <Col xs={12} xl={6}>
                     <MetricTile
                         title='Won value' mobileTitle='Won' value={(isMobile ? moneyCompact : money)(metrics.wonValue)}
                         subtitle={`${metrics.wonCount} accepted`}
                         icon={<TrophyOutlined />} tone='success' compact={isMobile} />
-                </Col>
-                <Col xs={12} xl={6}>
+                </Col>}
+                {!isMobile && <Col xs={12} xl={6}>
                     <MetricTile
                         title='Win rate' value={metrics.winRate === null ? '–' : `${metrics.winRate}%`}
                         subtitle={metrics.decided
                             ? `Of ${metrics.decided} decided by the client`
                             : 'No client decisions yet'}
                         icon={<CheckCircleFilled />} tone='info' compact={isMobile} />
-                </Col>
+                </Col>}
                 <Col xs={12} xl={6}>
                     <MetricTile
                         title='Deadlines at risk' mobileTitle='At risk' value={metrics.atRisk}
-                        subtitle={metrics.overdue
+                        subtitle={isMobile ? undefined : metrics.overdue
                             ? `${metrics.overdue} overdue · due within 7 days`
                             : 'Due within 7 days'}
                         icon={<ClockCircleOutlined />}

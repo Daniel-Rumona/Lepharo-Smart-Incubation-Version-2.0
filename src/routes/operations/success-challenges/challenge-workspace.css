@@ -1,0 +1,118 @@
+/* Challenges two-panel workspace (chx-): the bits the shared ws- layout lacks. */
+
+.chx-row.ws-row {
+    align-items: flex-start;
+}
+
+.chx-dot {
+    flex: 0 0 auto;
+    width: 10px;
+    height: 10px;
+    margin-top: 6px;
+    border-radius: 50%;
+}
+
+.chx-row .ws-row-side {
+    align-items: flex-end;
+}
+
+.chx-row-due {
+    font-size: 12px;
+    color: var(--app-text-muted);
+    white-space: nowrap;
+}
+
+.chx-text {
+    margin: 0;
+    color: var(--app-text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.chx-smes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.chx-smes .ant-tag {
+    margin-inline-end: 0;
+}
+
+.chx-steps {
+    margin: 0;
+    padding-inline-start: 20px;
+    color: var(--app-text);
+}
+
+.chx-steps li + li {
+    margin-top: 6px;
+}
+
+/* Newest first; a quiet rail joins the entries. */
+.chx-timeline {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.chx-timeline li {
+    position: relative;
+    padding: 0 0 14px 18px;
+}
+
+.chx-timeline li::before {
+    position: absolute;
+    top: 6px;
+    left: 0;
+    width: 8px;
+    height: 8px;
+    content: '';
+    background: var(--app-accent);
+    border-radius: 50%;
+}
+
+.chx-timeline li:not(:last-child)::after {
+    position: absolute;
+    top: 18px;
+    bottom: 0;
+    left: 3px;
+    width: 2px;
+    content: '';
+    background: var(--app-border);
+    border-radius: 999px;
+}
+
+.chx-timeline-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 10px;
+    color: var(--app-text);
+}
+
+.chx-timeline-head time {
+    font-size: 12px;
+    color: var(--app-text-muted);
+}
+
+.chx-timeline-body {
+    margin-top: 4px;
+    font-size: 13px;
+    color: var(--app-text-muted);
+    overflow-wrap: anywhere;
+}
+
+.chx-row .ws-row-main {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    text-align: start;
+}
+
+.chx-row .ws-row-name,
+.chx-row .ws-row-meta {
+    display: block;
+}

@@ -35,6 +35,8 @@ type Props = {
     onAnalytics: () => void
     onExport: () => void
     exporting: boolean
+    /** Applications per status (and 'all'); the only place these counts show. */
+    statusCounts?: Record<'all' | 'pending' | 'accepted' | 'rejected', number>
 }
 
 export const ApplicationFilters: React.FC<Props> = ({
@@ -46,8 +48,11 @@ export const ApplicationFilters: React.FC<Props> = ({
     showHub,
     onAnalytics,
     onExport,
-    exporting
+    exporting,
+    statusCounts
 }) => {
+    const withCount = (label: string, key: 'all' | 'pending' | 'accepted' | 'rejected') =>
+        statusCounts ? <span className='apx-seg'>{label}<span className='apx-seg-count'>{statusCounts[key]}</span></span> : label
     const hasAdvanced = genderOptions.length > 0 || ageGroupOptions.length > 0 || (showHub && hubOptions.length > 0)
     const advancedCount =
         Number(filters.gender !== 'all') + Number(filters.ageGroup !== 'all') + Number(showHub && filters.hub !== 'all')
@@ -105,10 +110,10 @@ export const ApplicationFilters: React.FC<Props> = ({
                     value={filters.status}
                     onChange={status => onChange({ status: status as ApplicationFilterState['status'] })}
                     options={[
-                        { label: 'All', value: 'all' },
-                        { label: 'Pending', value: 'pending' },
-                        { label: 'Accepted', value: 'accepted' },
-                        { label: 'Rejected', value: 'rejected' }
+                        { label: withCount('All', 'all'), value: 'all' },
+                        { label: withCount('Pending', 'pending'), value: 'pending' },
+                        { label: withCount('Accepted', 'accepted'), value: 'accepted' },
+                        { label: withCount('Rejected', 'rejected'), value: 'rejected' }
                     ]}
                 />
 

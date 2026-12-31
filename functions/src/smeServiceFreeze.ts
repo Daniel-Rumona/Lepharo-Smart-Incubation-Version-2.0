@@ -143,6 +143,7 @@ export const freezeSmeServices = onCall({ region: 'us-central1', cors: CALLABLE_
     recipientIds: await activeStaffIn(romIds, [caller.uid]),
     link: `/participants?sme=${encodeURIComponent(participantId || applicationId)}`,
     freezeId: ref.id,
+    programId: clean(app.programId) || null,
   });
   const smeUid = await uidForParticipant(participantId, clean(app.email));
   await notifyInApp({
@@ -152,6 +153,7 @@ export const freezeSmeServices = onCall({ region: 'us-central1', cors: CALLABLE_
       : `Your access to ${departmentName} services is on hold. Please contact the programme team.`,
     recipientIds: [smeUid],
     link: '/incubatee',
+    programId: clean(app.programId) || null,
   });
   logger.info('sme_freeze.created', { freezeId: ref.id, applicationId, scope, departmentId });
   return { freezeId: ref.id };
@@ -191,6 +193,7 @@ export const liftSmeServiceFreeze = onCall({ region: 'us-central1', cors: CALLAB
     recipientIds: Array.from(new Set([...told, freeze.frozenBy !== caller.uid ? freeze.frozenBy : null])),
     link: `/participants?sme=${encodeURIComponent(clean(freeze.participantId) || clean(freeze.applicationId))}`,
     freezeId,
+    programId: clean(freeze.programId) || null,
   });
   const smeUid = await uidForParticipant(clean(freeze.participantId));
   await notifyInApp({
@@ -200,6 +203,7 @@ export const liftSmeServiceFreeze = onCall({ region: 'us-central1', cors: CALLAB
       : `Your access to ${freeze.departmentName} services has been restored.`,
     recipientIds: [smeUid],
     link: '/incubatee',
+    programId: clean(freeze.programId) || null,
   });
   logger.info('sme_freeze.lifted', { freezeId });
   return { ok: true };

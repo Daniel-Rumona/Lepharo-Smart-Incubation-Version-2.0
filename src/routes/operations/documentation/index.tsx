@@ -44,8 +44,30 @@ import {
     FilterOutlined,
     CheckCircleOutlined,
     CloseCircleOutlined,
-    ClockCircleOutlined
+    ClockCircleOutlined,
+    SortAscendingOutlined,
+    OrderedListOutlined,
+    FieldTimeOutlined,
+    PercentageOutlined
 } from '@ant-design/icons'
+import { SortSelect, type SortOption } from '@/components/workspace'
+
+type DocSort = 'newest' | 'oldest' | 'title' | 'department' | 'status'
+const DOC_SORT_OPTIONS: SortOption<DocSort>[] = [
+    { value: 'newest', label: 'Newest first', icon: <ClockCircleOutlined /> },
+    { value: 'oldest', label: 'Oldest first', icon: <CalendarOutlined /> },
+    { value: 'title', label: 'Title A–Z', icon: <SortAscendingOutlined /> },
+    { value: 'department', label: 'Department A–Z', icon: <TeamOutlined /> },
+    { value: 'status', label: 'Status', icon: <CheckCircleOutlined /> }
+]
+type DeptCardSort = 'default' | 'name' | 'latest'
+const DEPT_CARD_SORT_OPTIONS: SortOption<DeptCardSort>[] = [
+    { value: 'default', label: 'Most missing first', icon: <OrderedListOutlined /> },
+    { value: 'name', label: 'Department A–Z', icon: <SortAscendingOutlined /> },
+    { value: 'latest', label: 'Latest upload', icon: <ClockCircleOutlined /> }
+]
+/** Firestore timestamps, dates or ISO strings as milliseconds (0 when missing). */
+const docMillis = (v: any): number => v?.toMillis?.() ?? (typeof v?.seconds === 'number' ? v.seconds * 1000 : v ? Date.parse(v) || 0 : 0)
 import dayjs, { Dayjs } from 'dayjs'
 import { Helmet } from 'react-helmet'
 
@@ -1251,6 +1273,8 @@ const DocumentationHub: React.FC = () => {
      * FILTERED DOCUMENTS
      * ---------------------------------------------------------
      */
+    const [docSort, setDocSort] = useState<DocSort>('newest')
+    const [cardSort, setCardSort] = useState<DeptCardSort>('default')
     const filteredDocs =
         useMemo(() => {
             return docPlans.filter(
@@ -1353,6 +1377,17 @@ const DocumentationHub: React.FC = () => {
 
                     return true
                 }
+            ).sort(
+                // One sort for the phone cards and the desktop table.
+                docSort === 'oldest'
+                    ? (a, b) => docMillis(a.createdAt) - docMillis(b.createdAt)
+                    : docSort === 'title'
+                        ? (a, b) => String(a.title || '').localeCompare(String(b.title || ''))
+                        : docSort === 'department'
+                            ? (a, b) => String(a.departmentName || '').localeCompare(String(b.departmentName || '')) || docMillis(b.createdAt) - docMillis(a.createdAt)
+                            : docSort === 'status'
+                                ? (a, b) => String(a.status || 'pending').localeCompare(String(b.status || 'pending')) || docMillis(b.createdAt) - docMillis(a.createdAt)
+                                : (a, b) => docMillis(b.createdAt) - docMillis(a.createdAt)
             )
         }, [
             docPlans,
@@ -1360,7 +1395,8 @@ const DocumentationHub: React.FC = () => {
             statusFilter,
             deptFilter,
             dateRange,
-            isInternalOps
+            isInternalOps,
+            docSort
         ])
 
     /*
@@ -2444,7 +2480,6 @@ const DocumentationHub: React.FC = () => {
     const screens = Grid.useBreakpoint()
     const isMobile = screens.md === false
     // Internal Operations is a table on desktop and the same card design on mobile.
-    const showInternalCards = isInternalOps && isMobile
 
     const [remindingDeptId, setRemindingDeptId] = useState<string | null>(null)
     const [remindedKeys, setRemindedKeys] = useState<Set<string>>(new Set())
@@ -2453,7 +2488,7 @@ const DocumentationHub: React.FC = () => {
 
     useEffect(() => {
         setCardPage(1)
-    }, [activeSegment, searchText, statusFilter, deptFilter, dateRange, activeProgramId])
+    }, [activeSegment, searchText, statusFilter, deptFilter, dateRange, activeProgramId, docSort, cardSort])
 
     // Weekly report windows. No range = the current week (still in progress).
     // With a range: consecutive 7-day blocks from its start, counting only
@@ -2579,11 +2614,15 @@ const DocumentationHub: React.FC = () => {
                 return true
             })
             .sort((a, b) =>
-                isWeeklySegment
-                    ? b.missingWeeks - a.missingWeeks || a.name.localeCompare(b.name)
-                    : Number(Boolean(a.latest)) - Number(Boolean(b.latest)) || a.name.localeCompare(b.name)
+                cardSort === 'name'
+                    ? a.name.localeCompare(b.name)
+                    : cardSort === 'latest'
+                        ? docMillis(b.latest?.createdAt) - docMillis(a.latest?.createdAt) || a.name.localeCompare(b.name)
+                        : isWeeklySegment
+                            ? b.missingWeeks - a.missingWeeks || a.name.localeCompare(b.name)
+                            : Number(Boolean(a.latest)) - Number(Boolean(b.latest)) || a.name.localeCompare(b.name)
             )
-    }, [showCards, isWeeklySegment, isProjectAdmin, myDeptId, docsByDept, expectedDeptIds, expectedDeptMap, searchText, deptFilter, statusFilter, dateRange, weekWindows])
+    }, [showCards, isWeeklySegment, isProjectAdmin, myDeptId, docsByDept, expectedDeptIds, expectedDeptMap, searchText, deptFilter, statusFilter, dateRange, weekWindows, cardSort])
 
     const pagedCards = useMemo(
         () => planCards.slice((cardPage - 1) * cardPageSize, cardPage * cardPageSize),
@@ -2917,7 +2956,7 @@ const DocumentationHub: React.FC = () => {
                         ((activeSegment === 'implementation_plan' ||
                             activeSegment === 'weekly_report') &&
                             isGlobalViewer) ||
-                        showInternalCards
+                        isMobile
                     }
                     isMobile={isMobile}
                     tiles={
@@ -2967,57 +3006,81 @@ const DocumentationHub: React.FC = () => {
                 />
             ) : (
                 <>
+                    {/* KPIs, not counts: coverage, what's missing and how fast
+                        documents are reviewed. Phones show the first two. */}
                     {activeSegment === 'implementation_plan' && !isDepartmentView && (
                         <Row gutter={[16, 16]}>
                             <Col xs={12} md={12}>
                                 <MetricTile
-                                    icon={<FileTextOutlined />}
-                                    title='Total Plans'
-                                    value={totalPlans}
+                                    icon={<PercentageOutlined />}
+                                    tone='success'
+                                    title={isMobile ? 'Depts with a plan' : 'Departments with a plan'}
+                                    value={expectedDeptIds.length ? `${Math.round((departmentsSubmitted / expectedDeptIds.length) * 100)}%` : '—'}
+                                    subtitle={isMobile ? undefined : `${departmentsSubmitted} of ${expectedDeptIds.length} · ${totalPlans} plans uploaded`}
+                                    compact={isMobile}
                                 />
                             </Col>
                             <Col xs={12} md={12}>
                                 <MetricTile
-                                    icon={<TeamOutlined />}
-                                    title={isMobile ? 'Submitted' : 'Departments Submitted (any period)'}
-                                    value={departmentsSubmitted}
+                                    icon={<WarningOutlined />}
+                                    tone={missingDepartments ? 'danger' : 'success'}
+                                    title={isMobile ? 'Missing' : 'Departments still missing a plan'}
+                                    value={missingDepartments}
+                                    compact={isMobile}
                                 />
                             </Col>
                         </Row>
                     )}
 
-                    {activeSegment === 'weekly_report' && (isDirector || canReviewDocuments) && (
-                        <Row gutter={[16, 16]}>
-                            <Col xs={12} md={12} xl={6}>
-                                <MetricTile
-                                    icon={<FileTextOutlined />}
-                                    title={isMobile ? 'Reports' : 'Reports Submitted This Week'}
-                                    value={weeklyTotal}
-                                />
-                            </Col>
-                            <Col xs={12} md={12} xl={6}>
-                                <MetricTile
-                                    icon={<TeamOutlined />}
-                                    title={isMobile ? 'Depts Submitted' : 'Departments Submitted (This Week)'}
-                                    value={weeklyDeptSubmitted}
-                                />
-                            </Col>
-                            <Col xs={12} md={12} xl={6} style={{ display: isMobile ? 'none' : undefined }}>
-                                <MetricTile
-                                    icon={<WarningOutlined />}
-                                    title='Missing Departments (This Week)'
-                                    value={weeklyDeptMissing}
-                                />
-                            </Col>
-                            <Col xs={12} md={12} xl={6} style={{ display: isMobile ? 'none' : undefined }}>
-                                <MetricTile
-                                    icon={<FileTextOutlined />}
-                                    title='Valid / Pending+Queried (This Week)'
-                                    value={`${weeklyValid} / ${weeklyPendingOrQueried}`}
-                                />
-                            </Col>
-                        </Row>
-                    )}
+                    {activeSegment === 'weekly_report' && (isDirector || canReviewDocuments) && (() => {
+                        const expected = weeklyDeptSubmitted + weeklyDeptMissing
+                        const reviewDays = docPlans
+                            .filter(document => (document as any).validation?.at?.toDate && (document as any).createdAt?.toDate)
+                            .map(document => Math.max(0, dayjs((document as any).validation.at.toDate()).diff(dayjs((document as any).createdAt.toDate()), 'hour') / 24))
+                        const avgReview = reviewDays.length ? reviewDays.reduce((t, d) => t + d, 0) / reviewDays.length : null
+                        return (
+                            <Row gutter={[16, 16]}>
+                                <Col xs={12} md={12} xl={6}>
+                                    <MetricTile
+                                        icon={<PercentageOutlined />}
+                                        tone='success'
+                                        title={isMobile ? 'Depts in' : 'Departments in this week'}
+                                        value={expected ? `${Math.round((weeklyDeptSubmitted / expected) * 100)}%` : '—'}
+                                        subtitle={isMobile ? undefined : `${weeklyDeptSubmitted} of ${expected} · ${weeklyTotal} reports`}
+                                        compact={isMobile}
+                                    />
+                                </Col>
+                                <Col xs={12} md={12} xl={6}>
+                                    <MetricTile
+                                        icon={<WarningOutlined />}
+                                        tone={weeklyDeptMissing ? 'danger' : 'success'}
+                                        title={isMobile ? 'Missing' : 'Missing this week'}
+                                        value={weeklyDeptMissing}
+                                        subtitle={isMobile ? undefined : 'Departments yet to submit'}
+                                        compact={isMobile}
+                                    />
+                                </Col>
+                                <Col xs={12} md={12} xl={6} style={{ display: isMobile ? 'none' : undefined }}>
+                                    <MetricTile
+                                        icon={<CheckCircleOutlined />}
+                                        tone='info'
+                                        title='Validated this week'
+                                        value={weeklyTotal ? `${Math.round((weeklyValid / weeklyTotal) * 100)}%` : '—'}
+                                        subtitle={`${weeklyPendingOrQueried} pending or queried`}
+                                    />
+                                </Col>
+                                <Col xs={12} md={12} xl={6} style={{ display: isMobile ? 'none' : undefined }}>
+                                    <MetricTile
+                                        icon={<FieldTimeOutlined />}
+                                        tone='accent'
+                                        title='Average review time'
+                                        value={avgReview == null ? '—' : `${avgReview < 10 ? avgReview.toFixed(1) : Math.round(avgReview)} days`}
+                                        subtitle='Uploaded to validated'
+                                    />
+                                </Col>
+                            </Row>
+                        )
+                    })()}
 
                     {isInternalOps && (
                         <Row gutter={[16, 16]}>
@@ -3108,6 +3171,7 @@ const DocumentationHub: React.FC = () => {
                             </MotionCard>
                         ) : (
                             <>
+                                <SortSelect value={cardSort} options={DEPT_CARD_SORT_OPTIONS} onChange={setCardSort} label='Sort departments' />
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                                     {[...(selfCard ? [selfCard] : []), ...pagedCards].map(card => {
                                         const reminded = remindedKeys.has(`${activeSegment}:${card.id}`)
@@ -3305,29 +3369,38 @@ const DocumentationHub: React.FC = () => {
                                 </div>
                             </>
                         )
-                    ) : showInternalCards ? (
-                        filteredDocs.length === 0 ? (
+                    ) : isMobile ? (
+                        // Phones: one card per document in every segment, never a table.
+                        loadingDocs && filteredDocs.length === 0 ? (
+                            <MotionCard loading skeletonRows={3}>{null}</MotionCard>
+                        ) : filteredDocs.length === 0 ? (
                             <MotionCard>
                                 <Empty description='No documents match these filters.' />
                             </MotionCard>
                         ) : (
                             <>
+                                <SortSelect value={docSort} options={DOC_SORT_OPTIONS} onChange={setDocSort} label='Sort documents' />
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                                     {pagedInternal.map(record => {
                                         return (
                                             <MotionCard key={record.id}>
                                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                                                    <a href={record.attachment?.url} target='_blank' rel='noreferrer'>
+                                                    <a href={record.attachment?.url} target='_blank' rel='noreferrer' style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
                                                         <FileTextOutlined /> {record.title || record.attachment?.name}
                                                     </a>
-                                                    <Space size={8} wrap>
-                                                        <Text type='secondary' style={{ fontSize: 12 }}>
-                                                            {record.createdAt?.toDate
-                                                                ? dayjs(record.createdAt.toDate()).format('DD MMM YYYY')
-                                                                : ''}
-                                                            {record.createdByName ? ` · ${record.createdByName}` : ''}
+                                                    <Text type='secondary' style={{ fontSize: 12 }}>
+                                                        {[
+                                                            !isInternalOps ? record.departmentName : '',
+                                                            record.createdAt?.toDate ? dayjs(record.createdAt.toDate()).format('DD MMM YYYY') : '',
+                                                            record.createdByName
+                                                        ].filter(Boolean).join(' · ')}
+                                                    </Text>
+                                                    {activeSegment === 'weekly_report' && record.overviewSummary && (
+                                                        <Text style={{ fontSize: 13 }} title={record.overviewSummary}>
+                                                            {record.overviewSummary.length > 140 ? `${record.overviewSummary.slice(0, 140)}…` : record.overviewSummary}
                                                         </Text>
-                                                    </Space>
+                                                    )}
+                                                    {!isInternalOps && <div>{documentStatus(record)}</div>}
                                                     <div className='doc-card-actions' style={{ width: '100%' }}>
                                                         {planCardActions(record)}
                                                     </div>
@@ -3350,7 +3423,9 @@ const DocumentationHub: React.FC = () => {
                         )
                     ) : (
                         <MotionCard>
+                            <SortSelect value={docSort} options={DOC_SORT_OPTIONS} onChange={setDocSort} label='Sort documents' />
                             <Table
+                                key={docSort}
                                 rowKey='id'
                                 dataSource={filteredDocs}
                                 columns={docCols as any}
@@ -3361,10 +3436,16 @@ const DocumentationHub: React.FC = () => {
                     )}
 
                     <style>{`
+                        /* Phones: a card's actions share a row, wrapping to a
+                           second when there are many; an icon-only button
+                           (delete) stays square at the end. */
                         @media (max-width: 767.98px) {
-                            .doc-card-actions .ant-space { display: flex; flex-direction: column; width: 100%; }
-                            .doc-card-actions .ant-space-item { width: 100%; }
-                            .doc-card-actions .ant-btn { width: 100%; }
+                            .doc-card-actions .ant-space { display: flex; flex-wrap: wrap; width: 100%; }
+                            .doc-card-actions .ant-space-item { flex: 1 1 110px; min-width: 0; }
+                            .doc-card-actions .ant-space-item:has(> .ant-btn-icon-only) { flex: 0 0 auto; order: 99; }
+                            .doc-card-actions .ant-btn { width: 100%; height: 40px; overflow: hidden; }
+                            .doc-card-actions .ant-btn > span:not(.ant-btn-icon) { overflow: hidden; text-overflow: ellipsis; }
+                            .doc-card-actions .ant-btn-icon-only { width: 40px; }
                         }
                     `}</style>
 

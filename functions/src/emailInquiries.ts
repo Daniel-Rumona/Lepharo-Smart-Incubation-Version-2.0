@@ -157,12 +157,14 @@ export const onInquiryCreatedNotifyStaff = onDocumentWritten(
       const contact = after.contactInfo || {};
       const submitter = `${contact.firstName || ""} ${contact.lastName || ""}`.trim() || "An SME";
       const inquiryId = event.params.inquiryId;
+      const programId = String((after as { programId?: unknown }).programId || "").trim() || null;
       await Promise.all([
         notifyInApp({
           type: "inquiry_received",
           message: `New inquiry from ${submitter} at ${branchName}.`,
           recipientIds: await uidsForEmails(receptionistEmails),
           inquiryId,
+          programId,
           link: `/inquiries/${inquiryId}`,
         }),
         notifyInApp({
@@ -170,6 +172,7 @@ export const onInquiryCreatedNotifyStaff = onDocumentWritten(
           message: `New inquiry from ${submitter} at ${branchName}.`,
           recipientIds: await uidsForEmails(projectAdminEmails),
           inquiryId,
+          programId,
           link: `/projectadmin/inquiries/${inquiryId}`,
         }),
       ]);

@@ -11,6 +11,7 @@ import {
   buildPackReminderEmail,
 } from "./emailShared";
 import { getDepartmentHods, getProgramProjectAdmins, resolvePackProgramId, resolveMovDepartmentId, uidsForEmails } from "./movRecipients";
+import { programIdFor } from "./inAppNotifications";
 import { assignee, participant } from "./workflowEmailFunctions";
 import { PACK_STATUS, normalizePackStatus } from "./packStatus";
 import { isDepartmentInRole } from "./departmentRoles";
@@ -238,6 +239,10 @@ export async function sendMovReminder(
 
   const base = APP_BASE_URL.replace(/\/$/, "");
   const subject = describe(target, doc);
+  const programId = resolvePackProgramId(doc) || await programIdFor({
+    assignedInterventionId: doc.assignedInterventionId || doc.assignmentId,
+    participantId: doc.participantId,
+  });
 
   for (const group of groups) {
     const text =
@@ -258,6 +263,7 @@ export async function sendMovReminder(
         recipientIds: group.uids,
         movCollection: target.collection,
         movId: target.id,
+        ...(programId ? { programId } : {}),
         link: group.path,
         createdAt: new Date(),
         readBy: {},

@@ -1127,6 +1127,7 @@ const InterventionDatabaseView = () => {
             {(
                 <>
                     <Row gutter={[16, 16]} align="stretch" style={{ marginBottom: 10 }}>
+                        {!isMobile && (
                         <Col xs={24} sm={12} md={6}>
                             <motion.div
                                 initial={{ opacity: 0, y: 10 }}
@@ -1145,15 +1146,16 @@ const InterventionDatabaseView = () => {
                                 </MotionCard>
                             </motion.div>
                         </Col>
+                        )}
 
-                        <Col xs={24} sm={12} md={6}>
+                        <Col xs={12} sm={12} md={6}>
                             <motion.div
                                 initial={{ opacity: 0, y: 10 }}
                                 animate={{ opacity: 1, y: 0 }}
                                 transition={{ duration: 0.4, delay: 0.1 }}
                             >
                                 <MotionCard>
-                                    <MetricTile
+                                    <MetricTile compact={isMobile} mobileSubtitle="" wrapperStyle={isMobile ? { height: "100%" } : undefined}
                                         loading={loading}
                                         title="Total Interventions"
                                         value={totalInterventions}
@@ -1165,6 +1167,7 @@ const InterventionDatabaseView = () => {
                             </motion.div>
                         </Col>
 
+                        {!isMobile && (
                         <Col xs={24} sm={12} md={6}>
                             <motion.div
                                 initial={{ opacity: 0, y: 10 }}
@@ -1189,8 +1192,9 @@ const InterventionDatabaseView = () => {
                                 </MotionCard>
                             </motion.div>
                         </Col>
+                        )}
 
-                        <Col xs={24} sm={12} md={6}>
+                        <Col xs={12} sm={12} md={6}>
                             <motion.div
                                 initial={{ opacity: 0, y: 10 }}
                                 animate={{ opacity: 1, y: 0 }}
@@ -1205,7 +1209,7 @@ const InterventionDatabaseView = () => {
                                         }
                                     >
                                         <div>
-                                            <MetricTile
+                                            <MetricTile compact={isMobile} mobileSubtitle="" wrapperStyle={isMobile ? { height: "100%" } : undefined}
                                                 loading={loading}
                                                 title="Overall Progress"
                                                 value={

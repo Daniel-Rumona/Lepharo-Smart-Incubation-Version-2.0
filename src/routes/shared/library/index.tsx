@@ -122,7 +122,6 @@ const MAX_FILE_SIZE = 25 * 1024 * 1024
 const ACCEPTED_FILES = '.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.epub'
 const INLINE_PREVIEW_EXTENSIONS = new Set(['pdf', 'txt'])
 
-const ACCENT = '#176b87'
 
 const CATEGORY_COLORS: Record<string, string> = {
     Guide: 'blue',
@@ -177,6 +176,8 @@ const formatSize = (bytes?: number) => {
 const LibraryPage: React.FC = () => {
     const { user, loading: identityLoading } = useFullIdentity()
     const { token } = theme.useToken()
+    // The system's theme colour, as everywhere else (no page-specific accent).
+    const ACCENT = token.colorPrimary
     const screens = Grid.useBreakpoint()
 
     const isMobile = !screens.md
@@ -959,11 +960,7 @@ const LibraryPage: React.FC = () => {
                             icon={<PlusOutlined />}
                             onClick={openUploadModal}
                             disabled={!departmentId}
-                            style={{
-                                width: isMobile ? '100%' : undefined,
-                                background: ACCENT,
-                                borderColor: ACCENT
-                            }}
+                            style={{ width: isMobile ? '100%' : undefined }}
                         >
                             Upload material
                         </Button>
@@ -1255,10 +1252,6 @@ const LibraryPage: React.FC = () => {
                                                 icon={<PlusOutlined />}
                                                 onClick={openUploadModal}
                                                 disabled={!departmentId}
-                                                style={{
-                                                    background: ACCENT,
-                                                    borderColor: ACCENT
-                                                }}
                                             >
                                                 Upload material
                                             </Button>
@@ -1627,10 +1620,6 @@ const LibraryPage: React.FC = () => {
                                                             onClick={() =>
                                                                 viewMaterial(item)
                                                             }
-                                                            style={{
-                                                                background: ACCENT,
-                                                                borderColor: ACCENT
-                                                            }}
                                                         >
                                                             {previewable
                                                                 ? 'Open'
@@ -1704,7 +1693,7 @@ const LibraryPage: React.FC = () => {
                 @media (hover: hover) and (pointer: fine) {
                     .library-resource-card:hover {
                         transform: translateY(-3px);
-                        border-color: rgba(23,107,135,.30) !important;
+                        border-color: ${token.colorPrimaryBorder} !important;
                         box-shadow: 0 16px 38px rgba(15,23,42,.11) !important;
                     }
                 }
@@ -1740,7 +1729,6 @@ const LibraryPage: React.FC = () => {
                 okButtonProps={{
                     disabled: !departmentId,
                     className: 'guide-library-save-material',
-                    style: { background: ACCENT, borderColor: ACCENT },
                     icon: editingMaterial ? <EditOutlined /> : <UploadOutlined />
                 }}
                 cancelButtonProps={{ style: { display: 'none' } }}
@@ -1763,7 +1751,7 @@ const LibraryPage: React.FC = () => {
                                 width: 32,
                                 height: 32,
                                 borderRadius: 9,
-                                background: 'rgba(23,107,135,.1)',
+                                background: token.colorPrimaryBg,
                                 display: 'grid',
                                 placeItems: 'center'
                             }}

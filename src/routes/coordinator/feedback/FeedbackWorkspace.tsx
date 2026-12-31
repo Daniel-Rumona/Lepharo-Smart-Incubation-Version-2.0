@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import { useIsMobile } from '@/hooks/useIsMobile'
 import {
     Avatar,
     Button,
@@ -137,6 +138,7 @@ function getTimestampDate(value: any): Date | null {
 
 export const FeedbackWorkspace: React.FC = () => {
     const { user, loading: identityLoading } = useFullIdentity()
+    const isMobile = useIsMobile()
     const [consultantId, setConsultantId] = useState<string | null>(null)
     const [feedbacks, setFeedbacks] = useState<Feedback[]>([])
     const [loading, setLoading] = useState(true)
@@ -781,31 +783,33 @@ export const FeedbackWorkspace: React.FC = () => {
 
             <Space direction="vertical" size={18} style={{ width: '100%' }}>
                 <Row gutter={[16, 16]}>
-                    <Col xs={24} sm={12} lg={6}>
+                    <Col xs={12} sm={12} lg={6}>
                         <MotionCard>
                             <MetricTile
                                 icon={<MessageOutlined style={{ fontSize: 18 }} />}
                                 tone='accent'
                                 title="Total Feedback"
                                 value={metrics.total}
-                                subtitle="All submitted feedback"
+                                subtitle={isMobile ? undefined : "All submitted feedback"}
+                                compact={isMobile}
                             />
                         </MotionCard>
                     </Col>
 
-                    <Col xs={24} sm={12} lg={6}>
+                    <Col xs={12} sm={12} lg={6}>
                         <MotionCard>
                             <MetricTile
                                 icon={<StarOutlined style={{ fontSize: 18 }} />}
                                 tone='warning'
                                 title="Average Rating"
                                 value={`${metrics.avgRating.toFixed(1)} / 5`}
-                                subtitle="Across all responses"
+                                subtitle={isMobile ? undefined : "Across all responses"}
+                                compact={isMobile}
                             />
                         </MotionCard>
                     </Col>
 
-                    <Col xs={24} sm={12} lg={6}>
+                    {!isMobile && (<Col xs={12} sm={12} lg={6}>
                         <MotionCard>
                             <MetricTile
                                 icon={<WarningOutlined style={{ fontSize: 18 }} />}
@@ -815,9 +819,9 @@ export const FeedbackWorkspace: React.FC = () => {
                                 subtitle="Ratings below threshold"
                             />
                         </MotionCard>
-                    </Col>
+                    </Col>)}
 
-                    <Col xs={24} sm={12} lg={6}>
+                    {!isMobile && (<Col xs={12} sm={12} lg={6}>
                         <MotionCard>
                             <MetricTile
                                 icon={
@@ -849,7 +853,7 @@ export const FeedbackWorkspace: React.FC = () => {
                                 subtitle="Overall feedback mood"
                             />
                         </MotionCard>
-                    </Col>
+                    </Col>)}
                 </Row>
 
                 <MotionCard>

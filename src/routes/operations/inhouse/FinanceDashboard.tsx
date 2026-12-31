@@ -12,7 +12,8 @@ import {
     message,
     List,
     theme,
-    Button
+    Button,
+    Grid
 } from 'antd'
 import {
     FileDoneOutlined,
@@ -221,6 +222,7 @@ const getRequestStage = (
 }
 
 const InhouseFinanceDashboard: React.FC = () => {
+    const isPhone = !Grid.useBreakpoint().md
     const [
         loadingReq,
         setLoadingReq
@@ -949,11 +951,12 @@ const InhouseFinanceDashboard: React.FC = () => {
                         tone='warning'
                         title='Needs Finance Action'
                         value={metrics.actionCount + movActionCount}
-                        subtitle={[
+                        subtitle={isPhone ? undefined : [
                             plural(metrics.quotationsToApprove, 'quotation'),
                             plural(metrics.invoicesToApprove, 'invoice'),
                             plural(movActionCount, 'MOV pack')
                         ].join(' · ')}
+                        compact={isPhone}
                         loading={loadingReq}
                     />
                 </Col>
@@ -963,7 +966,8 @@ const InhouseFinanceDashboard: React.FC = () => {
                         tone='success'
                         title='Paid'
                         value={formatMoney(metrics.paidAmount)}
-                        subtitle={plural(metrics.paidCount, 'request')}
+                        subtitle={isPhone ? undefined : plural(metrics.paidCount, 'request')}
+                        compact={isPhone}
                         loading={loadingReq}
                     />
                 </Col>

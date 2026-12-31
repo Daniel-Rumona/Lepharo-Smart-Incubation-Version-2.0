@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { Alert, Button, Form, Input, Modal, Select, Typography, message } from 'antd'
+import { SwapOutlined } from '@ant-design/icons'
 import { httpsCallable } from 'firebase/functions'
 import { functions } from '@/firebase'
 import { SME_STATUSES } from '@/lib/smeIncubation'
@@ -29,10 +30,10 @@ export const SmeStatusPanel: React.FC<{ row: SmeRow; canManage: boolean; onSaved
     }
     return (
         <>
-            {canManage && row.incubationStatus !== 'Exited' && <Button onClick={() => {
+            {canManage && row.incubationStatus !== 'Exited' && <Button icon={<SwapOutlined />} aria-label='Change status' onClick={() => {
                 form.resetFields()
                 setOpen(true)
-            }}>Change status</Button>}
+            }}>Status</Button>}
             <Modal title={`Change status: ${row.companyName}`} open={open} onCancel={() => { if (!saving) setOpen(false) }} onOk={() => void save()} confirmLoading={saving} okText='Save status' cancelButtonProps={{ disabled: saving }} maskClosable={!saving} closable={!saving}>
                 <p>Active: participating. Inactive: temporarily not participating. Dormant: a longer-term pause. Potential Exit: requires exit review.</p>
                 <p>Attended sessions and completed interventions determine the last participation date. At 80 days without participation, the SME moves to Potential Exit; at 90 days it qualifies for exit review. Changing status does not reset the countdown.</p>
