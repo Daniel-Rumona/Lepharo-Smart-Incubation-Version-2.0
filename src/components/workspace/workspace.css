@@ -813,6 +813,25 @@ html[data-theme="dark"] .ws-sort.ant-select:hover {
     font-size: 20px;
 }
 
+/* Avatar and name side by side, the avatar centred on the name block; the
+   actions take the full row underneath. */
+.ws-phone-detail .ws-detail-head {
+    align-items: center;
+}
+
+.ws-phone-detail .ws-detail-head > .ws-detail-identity {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.ws-phone-detail .ws-detail-sub {
+    overflow-wrap: anywhere;
+}
+
+.ws-phone-detail .ws-detail-head > .ws-detail-actions {
+    flex: 1 1 100%;
+}
+
 .ws-phone-detail .ws-detail-head > .ws-detail-actions {
     display: grid;
     grid-auto-columns: minmax(0, 1fr);
