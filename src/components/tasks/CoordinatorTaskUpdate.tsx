@@ -1158,24 +1158,21 @@ export default function CoordinatorTasksOnly() {
         ? Math.round((statusCounts.done / visibleTaskTotal) * 100)
         : 0
 
-    const metricDefinitions: Array<{
-        key: string
-        filter?: CoordinatorTaskFilter
-        title: string
-        count: number
-        value: React.ReactNode
-        alwaysVisible?: boolean
-        subtitle: string
-        icon: React.ReactNode
-        tone: MetricTone
-    }> = [
-            { key: 'total', filter: 'all', title: 'Total Tasks', count: visibleTaskTotal, value: visibleTaskTotal, alwaysVisible: true, subtitle: 'Click to show all', icon: <AppstoreOutlined />, tone: 'accent' },
-            { key: 'todo', filter: 'todo', title: 'To Do', count: statusCounts.todo, value: statusCounts.todo, subtitle: 'Click to filter', icon: <ClockCircleOutlined />, tone: 'neutral' },
-            { key: 'in_progress', filter: 'in_progress', title: 'In Progress', count: statusCounts.in_progress, value: statusCounts.in_progress, alwaysVisible: true, subtitle: 'Click to filter', icon: <ClockCircleOutlined />, tone: 'info' },
-            { key: 'done', filter: 'done', title: 'Done', count: statusCounts.done, value: statusCounts.done, subtitle: 'Click to filter', icon: <CheckCircleOutlined />, tone: 'success' },
-            { key: 'completion', title: 'Completion Rate', count: statusCounts.done, value: `${completionRate}%`, alwaysVisible: true, subtitle: 'Across visible tasks', icon: <CheckCircleOutlined />, tone: 'success' },
-            { key: 'overdue', filter: 'overdue', title: 'Overdue', count: statusCounts.overdue, value: statusCounts.overdue, subtitle: 'Click to filter', icon: <ExclamationCircleOutlined />, tone: 'danger' }
-        ]
+    // KPIs, not status counts: those live once, in the status strip below.
+    const doneTasks = searchedTasks.filter(task => safeStatus(task.status) === 'done')
+    const doneWithDue = doneTasks.filter(task => asDate(task.dueAt) && asDate(task.completedAt as any))
+    const doneOnTime = doneWithDue.filter(task => asDate(task.completedAt as any)!.getTime() <= dayjs(asDate(task.dueAt)!).endOf('day').valueOf()).length
+    const weekAhead = dayjs().add(7, 'day').endOf('day').valueOf()
+    const dueThisWeek = searchedTasks.filter(task => {
+        const due = asDate(task.dueAt)
+        return !!due && safeStatus(task.status) !== 'done' && due.getTime() >= Date.now() && due.getTime() <= weekAhead
+    }).length
+    const metricDefinitions: Array<{ key: string; title: string; value: React.ReactNode; subtitle: string; icon: React.ReactNode; tone: MetricTone }> = [
+        { key: 'overdue', title: 'Overdue', value: statusCounts.overdue, subtitle: statusCounts.overdue ? 'Past their deadline, not done' : 'Nothing overdue', icon: <ExclamationCircleOutlined />, tone: statusCounts.overdue ? 'danger' : 'success' },
+        { key: 'completion', title: 'Completion rate', value: visibleTaskTotal ? `${completionRate}%` : '—', subtitle: `${statusCounts.done} of ${visibleTaskTotal} tasks done`, icon: <CheckCircleOutlined />, tone: 'success' },
+        { key: 'ontime', title: 'Done on time', value: doneWithDue.length ? `${Math.round((doneOnTime / doneWithDue.length) * 100)}%` : '—', subtitle: 'Finished by the deadline', icon: <ClockCircleOutlined />, tone: 'info' },
+        { key: 'week', title: 'Due this week', value: dueThisWeek, subtitle: 'Open tasks due in 7 days', icon: <CalendarOutlined />, tone: dueThisWeek ? 'warning' : 'neutral' }
+    ]
 
     return (
         <div style={{ padding: '8px 24px' }}>
@@ -1193,11 +1190,9 @@ export default function CoordinatorTasksOnly() {
                 />
             ) : null}
 
-            {/* Phones: two tiles (In Progress, Overdue), compact, no subtitles. */}
-            <div style={{ display: 'grid', gridTemplateColumns: screens.md ? 'repeat(auto-fit, minmax(190px, 1fr))' : 'repeat(2, minmax(0, 1fr))', gap: 12, marginBottom: 16 }}>
-                {metricDefinitions.filter(metric => screens.md
-                    ? metric.alwaysVisible || metric.count > 0
-                    : metric.key === 'in_progress' || metric.key === 'overdue').map(metric => (
+            {/* KPIs; phones show the first two (Overdue, Completion rate). */}
+            <div style={{ display: 'grid', gridTemplateColumns: screens.md ? 'repeat(auto-fit, minmax(190px, 1fr))' : 'repeat(2, minmax(0, 1fr))', gap: 12, marginBottom: 12 }}>
+                {metricDefinitions.slice(0, screens.md ? undefined : 2).map(metric => (
                     <MetricTile
                         key={metric.key}
                         icon={metric.icon}
@@ -1206,13 +1201,24 @@ export default function CoordinatorTasksOnly() {
                         value={metric.value}
                         subtitle={screens.md ? metric.subtitle : undefined}
                         compact={!screens.md}
-                        onClick={metric.filter ? () => setStatusFilter(current => current === metric.filter ? 'all' : metric.filter!) : undefined}
-                        wrapperStyle={metric.filter && statusFilter === metric.filter ? {
-                            borderColor: token.colorPrimary,
-                            boxShadow: `0 0 0 2px ${token.colorPrimaryBg}`
-                        } : undefined}
                     />
                 ))}
+            </div>
+
+            {/* Status counts, once: the strip filters the board and table. */}
+            <div style={{ overflowX: 'auto', marginBottom: 16 }}>
+                <Segmented
+                    value={statusFilter}
+                    onChange={value => setStatusFilter(value as CoordinatorTaskFilter)}
+                    aria-label='Filter by status'
+                    options={[
+                        { value: 'all', label: `All (${visibleTaskTotal})` },
+                        { value: 'todo', label: `To Do (${statusCounts.todo})` },
+                        { value: 'in_progress', label: `In Progress (${statusCounts.in_progress})` },
+                        { value: 'done', label: `Done (${statusCounts.done})` },
+                        { value: 'overdue', label: `Overdue (${statusCounts.overdue})` }
+                    ]}
+                />
             </div>
 
             <MotionCard

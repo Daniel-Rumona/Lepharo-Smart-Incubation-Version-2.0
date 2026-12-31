@@ -31,7 +31,8 @@ import {
 } from "./trainingStorage";
 import { TrainingCourseProgressCell, useTrainingCourseProgress } from "./TrainingCourseProgress";
 import { EnrollSmeForm, type EnrollSmeFormValues } from "./EnrollSmeForm";
-import { TrainingSmeDocuments, TrainingSmeProfile, companyOf, statusMetaOf } from "./TrainingSmeSections";
+import { ENROLLMENT_STATUS_META, TrainingSmeDocuments, TrainingSmeProfile, companyOf, statusMetaOf } from "./TrainingSmeSections";
+import dayjs from "dayjs";
 
 type Sort = "company" | "name" | "newest";
 const SORT_OPTIONS: SortOption<Sort>[] = [
@@ -192,7 +193,6 @@ export default function TrainingSmesRepository({
   const choices = useMemo(() => {
     const distinct = (values: string[]) => Array.from(new Set(values.filter(Boolean))).sort();
     const list = [
-      { key: "status" as const, label: "Status", allLabel: "Any status", values: distinct(inScope.map((e) => statusMetaOf(e).label || "")) },
       { key: "region" as const, label: "Region", allLabel: "All regions", values: distinct(inScope.flatMap((e) => regionOf(trainingById.get(e.trainingId)))) },
       { key: "category" as const, label: "Category", allLabel: "All categories", values: distinct(inScope.flatMap((e) => e.categories || [])) },
       ...(scopedTraining ? [] : [{ key: "training" as const, label: "Training", allLabel: "All trainings", values: distinct(inScope.map((e) => trainingById.get(e.trainingId)?.name || "")) }]),
@@ -245,6 +245,13 @@ export default function TrainingSmesRepository({
     discontinued: inScope.filter((e) => e.status === "discontinued").length,
   };
   const advancedCount = choices.filter((c) => filters[c.key] !== "all").length;
+  // KPIs, not status counts: those live once, in the status strip.
+  const WAIT_DAYS = 14;
+  const awaiting = inScope.filter((e) => e.status === "unassigned");
+  const waitingLong = awaiting.filter((e) => e.createdAt && dayjs().diff(dayjs(e.createdAt), "day") > WAIT_DAYS).length;
+  const oldestWait = awaiting.reduce((max, e) => (e.createdAt ? Math.max(max, dayjs().diff(dayjs(e.createdAt), "day")) : max), 0);
+  const settled = counts.enrolled + counts.discontinued;
+  const rate = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : "—");
 
   const renderDetail = () => {
     if (!selected) return null;
@@ -317,14 +324,14 @@ export default function TrainingSmesRepository({
     <>
       <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
         {[
-          { key: "all", title: isPhone ? "SMEs" : scopedTraining ? `${scopedTraining.name} SMEs` : "Training SMEs", value: counts.all, icon: <TeamOutlined />, tone: "accent" as const },
-          { key: "enrolled", title: "Enrolled", value: counts.enrolled, icon: <CheckCircleOutlined />, tone: "success" as const },
-          { key: "unassigned", title: isPhone ? "Awaiting" : "Awaiting training", value: counts.unassigned, icon: <ClockCircleOutlined />, tone: "warning" as const },
-          { key: "discontinued", title: "Discontinued", value: counts.discontinued, icon: <StopOutlined />, tone: "danger" as const },
-        // Phones: two tiles (SMEs, Awaiting), like every page.
-        ].filter((t) => !isPhone || t.key === "all" || t.key === "unassigned").map((t) => (
+          { key: "placed", title: "Placement rate", value: rate(counts.enrolled, counts.all), subtitle: `${counts.enrolled} of ${counts.all} enrolled in a training`, icon: <CheckCircleOutlined />, tone: "success" as const },
+          { key: "waiting", title: isPhone ? `Waiting ${WAIT_DAYS}+ days` : `Awaiting over ${WAIT_DAYS} days`, value: waitingLong, subtitle: awaiting.length ? `Oldest has waited ${oldestWait} days` : "Nobody awaiting training", icon: <ClockCircleOutlined />, tone: (waitingLong ? "danger" : "neutral") as "danger" | "neutral" },
+          { key: "dropout", title: "Drop-out rate", value: rate(counts.discontinued, settled), subtitle: "Discontinued of those placed", icon: <StopOutlined />, tone: "warning" as const },
+          { key: "all", title: scopedTraining ? `${scopedTraining.name} SMEs` : "Training SMEs", value: counts.all, subtitle: "In this view", icon: <TeamOutlined />, tone: "accent" as const },
+        // Phones: the first two KPIs, like every page.
+        ].slice(0, isPhone ? 2 : undefined).map((t) => (
           <Col key={t.key} xs={12} xl={6}>
-            <MetricTile title={t.title} value={t.value} icon={t.icon} tone={t.tone} loading={loading} compact={isPhone} />
+            <MetricTile title={t.title} value={t.value} subtitle={isPhone ? undefined : t.subtitle} icon={t.icon} tone={t.tone} loading={loading} compact={isPhone} />
           </Col>
         ))}
       </Row>
@@ -369,6 +376,23 @@ export default function TrainingSmesRepository({
           )}
         </div>
       </DashboardFilterBar>
+
+      {inScope.length > 0 && (
+        <Segmented
+          className="tsr-status-strip"
+          block={!isPhone}
+          value={filters.status}
+          onChange={(value) => patch({ status: String(value) })}
+          aria-label="Filter by status"
+          style={{ marginBottom: 12, maxWidth: "100%", overflowX: "auto" }}
+          options={[
+            { value: "all", label: `All (${counts.all})` },
+            { value: ENROLLMENT_STATUS_META.unassigned.label, label: `${isPhone ? "Awaiting" : ENROLLMENT_STATUS_META.unassigned.label} (${counts.unassigned})` },
+            { value: ENROLLMENT_STATUS_META.enrolled.label, label: `Enrolled (${counts.enrolled})` },
+            { value: ENROLLMENT_STATUS_META.discontinued.label, label: `Discontinued (${counts.discontinued})` },
+          ]}
+        />
+      )}
 
       {!loading && !accessibleTrainings.length ? (
         <MotionCard>

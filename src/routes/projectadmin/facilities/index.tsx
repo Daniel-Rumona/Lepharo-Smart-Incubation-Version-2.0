@@ -29,6 +29,7 @@ import type { ColumnsType } from 'antd/es/table'
 import type { UploadFile } from 'antd/es/upload/interface'
 import {
     AlertOutlined,
+    HourglassOutlined,
     DeleteOutlined,
     DownloadOutlined,
     EditOutlined,
@@ -511,6 +512,12 @@ const FacilitiesManagementPage: React.FC = () => {
     const activeIssues = issues.filter(item => item.status !== 'Resolved')
     const highRisk = activeIssues.filter(item => item.risk === 'High').length
     const openGaps = gaps.filter(item => item.status !== 'Closed').length
+    // KPIs: how long the oldest open issue has waited, and how full the centre is.
+    const oldestIssueDays = activeIssues.length
+        ? Math.max(...activeIssues.map(item => Math.max(0, dayjs().diff(dayjs(toMillis(item.createdAt)), 'day'))))
+        : null
+    const occupied = workshops.filter(item => ['Lease signed', 'Lease updated'].includes(effectiveLeaseStatus(item))).length
+    const occupancy = workshops.length ? Math.round((occupied / workshops.length) * 100) : null
     const needsTotal = needs.reduce((sum, item) => sum + (item.price || 0), 0)
 
     const gapColumns: ColumnsType<FacilityGap> = [
@@ -662,9 +669,9 @@ const FacilitiesManagementPage: React.FC = () => {
 
                 <Row gutter={[16, 16]}>
                     {[
-                        { icon: <ToolOutlined />, tone: 'warning' as const, title: 'Open issues', value: activeIssues.length, onClick: () => { setSegment('issues'); setStatusFilter('active'); setRiskFilter('all') } },
-                        { icon: <AlertOutlined />, tone: 'danger' as const, title: 'High risk', value: highRisk, onClick: () => { setSegment('issues'); setStatusFilter('active'); setRiskFilter('High') } },
-                        { icon: <WarningOutlined />, tone: 'info' as const, title: 'Open gaps', value: openGaps, onClick: () => setSegment('gaps') },
+                        { icon: <HourglassOutlined />, tone: (oldestIssueDays ?? 0) > 14 ? 'danger' as const : 'warning' as const, title: 'Oldest open issue', mobileTitle: 'Oldest issue', value: oldestIssueDays == null ? 'None' : `${oldestIssueDays} day${oldestIssueDays === 1 ? '' : 's'}`, subtitle: `${activeIssues.length} open · ${openGaps} open gaps`, onClick: () => { setSegment('issues'); setStatusFilter('active'); setRiskFilter('all') } },
+                        { icon: <AlertOutlined />, tone: 'danger' as const, title: 'High-risk issues open', mobileTitle: 'High risk', value: highRisk, onClick: () => { setSegment('issues'); setStatusFilter('active'); setRiskFilter('High') } },
+                        { icon: <ToolOutlined />, tone: 'info' as const, title: 'Workshop occupancy', value: occupancy == null ? '—' : `${occupancy}%`, subtitle: `${occupied} of ${workshops.length} let`, onClick: () => setSegment('workshops') },
                         { icon: <ShoppingCartOutlined />, tone: 'accent' as const, title: 'Needs list value', value: rand(needsTotal), subtitle: `${needs.length} items`, onClick: () => setSegment('needs') }
                     ].filter((_, index) => !isPhone || index < 2).map(metric => (
                         <Col xs={12} sm={12} xl={6} key={metric.title}>

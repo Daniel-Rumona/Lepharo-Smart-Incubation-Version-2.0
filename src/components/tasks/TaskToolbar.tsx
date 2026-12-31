@@ -45,6 +45,8 @@ type Props = {
     /** Why New task is unavailable (e.g. no programme picked in the header). */
     createDisabledReason?: string
     onCreate: () => void
+    /** Tasks per status, shown on the switch (the page's tiles carry KPIs). */
+    statusCounts?: Partial<Record<string, number>>
 }
 
 /** Search, status, filters, view and archive switches, and New task. */
@@ -60,8 +62,11 @@ export const TaskToolbar: React.FC<Props> = ({
     assigneeOptions,
     canCreate,
     createDisabledReason,
-    onCreate
+    onCreate,
+    statusCounts
 }) => {
+    const counted = (label: string, key: string) =>
+        statusCounts?.[key] === undefined ? label : `${label} ${statusCounts[key]}`
     const advancedCount =
         Number(!lockedDepartment && filters.departmentId !== 'all') +
         Number(filters.assigneeId !== 'all') +
@@ -143,8 +148,8 @@ export const TaskToolbar: React.FC<Props> = ({
                     value={filters.status}
                     onChange={v => onChange({ status: v as StatusFilter })}
                     options={[
-                        { label: 'All', value: 'all' },
-                        ...STATUS_ORDER.map(s => ({ label: STATUS_META[s].label, value: s }))
+                        { label: counted('All', 'all'), value: 'all' },
+                        ...STATUS_ORDER.map(s => ({ label: counted(STATUS_META[s].label, s), value: s }))
                     ]}
                 />
                 <Popover content={panel} trigger='click' placement='bottomLeft' title='Filters'>

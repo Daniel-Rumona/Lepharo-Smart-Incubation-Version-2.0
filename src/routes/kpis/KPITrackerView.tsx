@@ -11,7 +11,7 @@ import { useActiveProgramId } from '@/lib/useActiveProgramId'
 import { useColorMode } from '@/contexts/ThemeContext'
 import { DashboardFilterBar, MotionCard } from '@/components/dashboards/metrics/Header'
 import { MetricsGrid } from '@/components/dashboards/metrics/MetricsGrid'
-import { AimOutlined, EditOutlined, FallOutlined, RiseOutlined, TrophyOutlined } from '@ant-design/icons'
+import { AimOutlined, EditOutlined, RiseOutlined, TrophyOutlined } from '@ant-design/icons'
 import { DepartmentSelect } from '@/components/kpis/builder/DepartmentSelect'
 import {
     STATUS_ORDER,
@@ -245,6 +245,24 @@ const KPITrackerView: React.FC = () => {
         return { total: rows.length, achieved: n(['achieved']), onTrack: n(['on-track']), behind: n(['behind']), update: n(['to-update', 'no-target']) }
     }, [rows])
 
+    const trackerKpis = useMemo(() => {
+        const judged = rows.filter(r => r.status === 'achieved' || r.status === 'on-track' || r.status === 'behind')
+        const onTarget = judged.filter(r => r.status !== 'behind').length
+        const withPercent = rows.filter(r => r.percent != null)
+        const avgProgress = withPercent.length ? Math.round(withPercent.reduce((sum, r) => sum + Math.min(r.percent!, 100), 0) / withPercent.length) : null
+        const finished = rows.filter(r => r.elapsed >= 1 && r.percent != null)
+        const achievedFinished = finished.filter(r => r.status === 'achieved').length
+        const current = rows.filter(r => r.status !== 'to-update' && r.status !== 'no-target').length
+        const loadingTiles = defsLoading || rowsLoading
+        const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '—')
+        return [
+            { key: 'onTarget', title: 'On target', mobileTitle: 'On target', value: pct(onTarget, judged.length), subtitle: judged.length ? `${onTarget} of ${judged.length} achieved or on pace` : 'No KPIs with actuals yet', icon: <RiseOutlined />, tone: 'success' as const, important: true, loading: loadingTiles },
+            { key: 'progress', title: 'Average progress', mobileTitle: 'Progress', value: avgProgress == null ? '—' : `${avgProgress}%`, subtitle: 'Of target reached, this period', icon: <AimOutlined />, tone: 'accent' as const, important: true, loading: loadingTiles },
+            { key: 'hitRate', title: 'Targets hit', value: pct(achievedFinished, finished.length), subtitle: finished.length ? 'Of periods that have ended' : 'No ended periods yet', icon: <TrophyOutlined />, tone: 'info' as const, loading: loadingTiles },
+            { key: 'upToDate', title: 'Up to date', value: pct(current, rows.length), subtitle: 'KPIs with a target and an actual', icon: <EditOutlined />, tone: 'warning' as const, loading: loadingTiles }
+        ]
+    }, [rows, defsLoading, rowsLoading])
+
     const patchTarget = (kpiId: string, target: TargetDoc) =>
         setTargetsByKpi(current => {
             const list = current[kpiId] || []
@@ -332,16 +350,8 @@ const KPITrackerView: React.FC = () => {
         <div className='ws-page'>
             {/* Phones show the two marked important (MetricsGrid). */}
             <motion.div {...rise(0)} style={{ marginBottom: 12 }}>
-                <MetricsGrid
-                    gutter={[12, 12]}
-                    metrics={[
-                        { key: 'total', title: 'KPIs tracked', mobileTitle: 'KPIs', value: counts.total, icon: <AimOutlined />, tone: 'accent', loading: defsLoading || rowsLoading },
-                        { key: 'achieved', title: 'Achieved', value: counts.achieved, icon: <TrophyOutlined />, tone: 'success', loading: defsLoading || rowsLoading },
-                        { key: 'on-track', title: 'On track', value: counts.onTrack, icon: <RiseOutlined />, tone: 'info', loading: defsLoading || rowsLoading },
-                        { key: 'behind', title: 'Behind target', mobileTitle: 'Behind', value: counts.behind, icon: <FallOutlined />, tone: 'danger', important: true, loading: defsLoading || rowsLoading },
-                        { key: 'update', title: 'Need an update', mobileTitle: 'To update', value: counts.update, icon: <EditOutlined />, tone: 'warning', important: true, loading: defsLoading || rowsLoading }
-                    ]}
-                />
+                {/* KPIs about the KPIs; the per-status counts are the strip below. */}
+                <MetricsGrid gutter={[12, 12]} metrics={trackerKpis} />
             </motion.div>
             <motion.div {...rise(0)}>
                 <DashboardFilterBar>

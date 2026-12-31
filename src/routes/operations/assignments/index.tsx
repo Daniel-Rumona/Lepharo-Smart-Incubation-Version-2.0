@@ -4952,38 +4952,47 @@ export const InterventionsAssignments: React.FC = () => {
         },
     ];
 
+    // KPIs: rates and time to complete, not raw counts. Phones show the first two.
+    const pctOf = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : "—");
+    const completionDays = visibleAssignments
+        .filter((a: any) => getCompositeStatus(a).label === "Completed")
+        .map((a: any) => {
+            const start = a?.assignedAt?.toDate?.() || a?.createdAt?.toDate?.() || null;
+            const end = a?.completedAt?.toDate?.() || null;
+            return start && end ? (end.getTime() - start.getTime()) / 86_400_000 : NaN;
+        })
+        .filter((days: number) => Number.isFinite(days) && days >= 0);
+    const avgCompletionDays = completionDays.length
+        ? completionDays.reduce((sum: number, days: number) => sum + days, 0) / completionDays.length
+        : null;
     const progressCards = [
         {
-            title: "Total SMEs",
-            value: `${activeSmeCount}`,
-            icon: <PayCircleOutlined style={{ fontSize: 18 }} />,
-            tone: METRIC_ACCENT.purple.tone,
-            subtitle: "Confirmed SMEs currently available.",
-        },
-        {
-            title: "Assigned / Required",
-            value: `${totalAssigned} / ${totalRequired}`,
+            title: "Assignment coverage",
+            value: pctOf(totalAssigned, totalRequired),
             icon: <CheckCircleOutlined style={{ fontSize: 18 }} />,
             tone: METRIC_ACCENT.blue.tone,
-            subtitle: "Allocated against total required.",
+            subtitle: `${totalAssigned} of ${totalRequired} required interventions assigned`,
         },
         {
-            title: "Completed / Assigned",
-            value: `${totalCompleted} / ${totalAssigned}`,
+            title: "Completion rate",
+            value: pctOf(totalCompleted, totalAssigned),
             icon: <CalendarOutlined style={{ fontSize: 18 }} />,
             tone: METRIC_ACCENT.green.tone,
-            subtitle: "Completed out of assigned.",
+            subtitle: `${totalCompleted} of ${totalAssigned} assigned completed`,
         },
         {
-            title: "Completion Rate",
-            value: `${completionRate}%`,
+            title: "Average time to complete",
+            value: avgCompletionDays == null ? "—" : `${avgCompletionDays < 10 ? avgCompletionDays.toFixed(1) : Math.round(avgCompletionDays)} days`,
             icon: <CommentOutlined style={{ fontSize: 18 }} />,
             tone: METRIC_ACCENT.orange.tone,
-            subtitle: (
-                <div>
-                    <div>Overall completion.</div>
-                </div>
-            ),
+            subtitle: avgCompletionDays == null ? "No completed assignments with dates yet" : "Assigned to completed",
+        },
+        {
+            title: "Needs reassignment",
+            value: `${needsReassignCount}`,
+            icon: <PayCircleOutlined style={{ fontSize: 18 }} />,
+            tone: needsReassignCount ? "danger" as const : METRIC_ACCENT.purple.tone,
+            subtitle: `Across ${activeSmeCount} SMEs in view`,
         },
     ];
 
@@ -5403,10 +5412,8 @@ export const InterventionsAssignments: React.FC = () => {
     );
 
     const MOBILE_METRIC_TITLES: Record<string, string> = {
-        "Assigned / Required": "Assigned",
-        "Completed / Assigned": "Completed",
-        "Total SMEs": "SMEs",
-        "Completion Rate": "Completion",
+        "Assignment coverage": "Coverage",
+        "Completion rate": "Completion",
     };
 
     const noData = !loading && beneficiaryRows.length === 0;
@@ -5430,7 +5437,7 @@ export const InterventionsAssignments: React.FC = () => {
                 wrap
             >
                 {(isMobile
-                    ? progressCards.filter(c => ['Assigned / Required', 'Completed / Assigned'].includes(c.title))
+                    ? progressCards.slice(0, 2)
                     : progressCards
                 ).map((c, i) => (
                     <Col xs={12} sm={12} lg={6} key={c.title} className="asx-metric-col">

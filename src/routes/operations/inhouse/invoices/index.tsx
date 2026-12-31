@@ -23,8 +23,8 @@ import {
 import {
     CheckCircleOutlined,
     CheckOutlined,
-    ClockCircleOutlined,
-    CloseCircleOutlined,
+    FieldTimeOutlined,
+    HourglassOutlined,
     CloseOutlined,
     EyeOutlined,
     EyeInvisibleOutlined,
@@ -103,6 +103,7 @@ const STATUS_OPTIONS = [
     { value: 'rejected', label: 'Rejected' }
 ]
 
+const daysText = (d: number | null) => (d == null ? '—' : `${d < 10 && d % 1 ? d.toFixed(1) : Math.round(d)} day${Math.round(d) === 1 ? '' : 's'}`)
 const clip = (s?: string) => (s ? `${s.slice(0, 10)}…${s.slice(-6)}` : '—')
 const isPdf = (url?: string) => !!url && /\.pdf($|\?)/i.test(url)
 const isImage = (url?: string) => !!url && /\.(png|jpe?g|gif|webp)($|\?)/i.test(url)
@@ -242,7 +243,27 @@ const ConsolidatedInvoicePacks: React.FC = () => {
             ),
             rejected: confirmedPacks.filter(p => decisionOf(p) === 'rejected').length,
             missingInvoice: confirmedPacks.filter(p => !invoiceOf(p)).length,
-            total: confirmedPacks.length
+            total: confirmedPacks.length,
+            // KPIs: how long packs wait for finance, and how quickly finance decides.
+            ...(() => {
+                const DAY = 86_400_000
+                const readyAt = (p: ConsolidatedPack) => toDate(finalApproval(p)?.date) ?? toDate(p.createdAt)
+                const ages = awaiting.map(p => readyAt(p)).filter((d): d is Date => !!d).map(d => Math.max(0, Math.floor((Date.now() - d.getTime()) / DAY)))
+                const decidedDays = confirmedPacks
+                    .filter(p => decisionOf(p))
+                    .map(p => {
+                        const start = readyAt(p)
+                        const end = toDate(decisionsByPack[p.id]?.decidedAt)
+                        return start && end && end >= start ? (end.getTime() - start.getTime()) / DAY : null
+                    })
+                    .filter((d): d is number => d !== null)
+                const decided = approved.length + confirmedPacks.filter(p => decisionOf(p) === 'rejected').length
+                return {
+                    oldestAwaiting: ages.length ? Math.max(...ages) : null,
+                    avgDecisionDays: decidedDays.length ? decidedDays.reduce((t, d) => t + d, 0) / decidedDays.length : null,
+                    approvalRate: decided ? Math.round((approved.length / decided) * 100) : null
+                }
+            })()
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [confirmedPacks, decisionsByPack])
@@ -466,43 +487,40 @@ const ConsolidatedInvoicePacks: React.FC = () => {
     // ---------- Render ----------
     return (
         <div style={{ padding: isDesktop ? 24 : 12, minHeight: '100vh' }}>
-            {/* Metrics: two side by side on mobile */}
+            {/* KPIs, not counts (the counts are on the status strip). Phones
+                show the first two. */}
             <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
                 <Col xs={12} md={6}>
                     <MetricTile
-                        icon={<ClockCircleOutlined />}
-                        tone='warning'
-                        title='Awaiting Decision'
-                        value={metrics.awaiting}
-                        subtitle={
-                            isMobile
-                                ? undefined
-                                : metrics.awaitingMissingInvoice
-                                    ? `${metrics.awaitingMissingInvoice} without an invoice`
-                                    : 'All have invoices'
-                        }
+                        icon={<HourglassOutlined />}
+                        tone={(metrics.oldestAwaiting ?? 0) > 7 ? 'danger' : 'warning'}
+                        title='Oldest awaiting decision'
+                        mobileTitle='Oldest waiting'
+                        value={daysText(metrics.oldestAwaiting)}
+                        subtitle={isMobile ? undefined : metrics.awaiting ? `${plural(metrics.awaiting, 'pack')} awaiting` : 'Nothing waiting'}
                         compact={isMobile}
                         loading={loading}
                     />
                 </Col>
                 <Col xs={12} md={6}>
                     <MetricTile
-                        icon={<CheckCircleOutlined />}
-                        tone='success'
-                        title='Approved'
-                        value={metrics.approved}
-                        subtitle={isMobile ? undefined : `${formatMoney(metrics.approvedAmount)} paid`}
+                        icon={<FieldTimeOutlined />}
+                        tone='info'
+                        title='Average decision time'
+                        mobileTitle='Decision time'
+                        value={daysText(metrics.avgDecisionDays)}
+                        subtitle={isMobile ? undefined : 'Pack confirmed to decided'}
                         compact={isMobile}
                         loading={loading}
                     />
                 </Col>
                 <Col xs={0} md={6}>
                     <MetricTile
-                        icon={<CloseCircleOutlined />}
-                        tone='danger'
-                        title='Rejected'
-                        value={metrics.rejected}
-                        subtitle={`of ${plural(metrics.total, 'confirmed pack')}`}
+                        icon={<CheckCircleOutlined />}
+                        tone='success'
+                        title='Approval rate'
+                        value={metrics.approvalRate == null ? '—' : `${metrics.approvalRate}%`}
+                        subtitle={`${formatMoney(metrics.approvedAmount)} paid`}
                         loading={loading}
                     />
                 </Col>
@@ -510,7 +528,7 @@ const ConsolidatedInvoicePacks: React.FC = () => {
                     <MetricTile
                         icon={<WarningOutlined />}
                         tone='warning'
-                        title='Missing Invoice'
+                        title='Missing invoice'
                         value={metrics.missingInvoice}
                         subtitle='Departments still to attach one'
                         loading={loading}
@@ -525,7 +543,10 @@ const ConsolidatedInvoicePacks: React.FC = () => {
                             block
                             value={statusFilter}
                             onChange={value => setStatusFilter(value as StatusFilter)}
-                            options={STATUS_OPTIONS}
+                            options={STATUS_OPTIONS.map(o => ({
+                                value: o.value,
+                                label: `${o.label} ${loading ? '' : o.value === 'all' ? metrics.total : o.value === 'awaiting' ? metrics.awaiting : o.value === 'approved' ? metrics.approved : metrics.rejected}`.trim()
+                            }))}
                         />
                     </Col>
                     <Col {...barCol('1 1 200px')}>

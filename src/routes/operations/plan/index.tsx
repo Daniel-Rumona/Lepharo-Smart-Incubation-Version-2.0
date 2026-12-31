@@ -1867,23 +1867,28 @@ const DiagnosticPlanConfirmations: React.FC = () => {
                 />
             </Helmet>
 
-            {/* The role's stages as figures; phones show the first two (the
-                waiting ones), as on every page. */}
+            {/* KPIs (the stage counts are on the status strip); phones show the
+                first two, as on every page. */}
             <div style={{ marginBottom: 12 }}>
                 <MetricsGrid
                     gutter={[12, 12]}
-                    metrics={[
-                        ...STATUS_SEGMENTS.filter(segment => segment.value !== 'all').map((segment, index): DashboardMetric => ({
-                            key: segment.value,
-                            title: segment.label,
-                            value: statusCounts[segment.value] || 0,
-                            icon: segment.tone === 'success' ? <CheckCircleOutlined /> : segment.tone === 'info' ? <TeamOutlined /> : <ClockCircleOutlined />,
-                            tone: segment.tone as DashboardMetric['tone'],
-                            important: index < 2,
-                            loading: listLoading
-                        })),
-                        { key: 'all', title: 'All plans', value: statusCounts.all || 0, icon: <FileTextOutlined />, tone: 'accent', loading: listLoading }
-                    ]}
+                    metrics={(() => {
+                        const rows = searchedRows
+                        const sum = (pick: (r: DpRow) => number | null) => rows.reduce((t, r) => t + (pick(r) || 0), 0)
+                        const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '—')
+                        const deptIn = sum(r => r.submittedDeptCount)
+                        const deptNeeded = sum(r => r.requiredDeptCount)
+                        const smeIn = sum(r => r.submittedSmmeCount)
+                        const smeNeeded = sum(r => r.requiredSmmeCount)
+                        const finalised = rows.filter(r => r.isFinalisedOverall).length
+                        const changes = rows.filter(r => r.devPlanChangeRequested).length
+                        return [
+                            { key: 'depts', title: 'Department plans in', mobileTitle: 'Depts in', value: pct(deptIn, deptNeeded), subtitle: `${deptIn} of ${deptNeeded} department plans`, icon: <TeamOutlined />, tone: 'info', important: true, loading: listLoading },
+                            { key: 'final', title: 'Plans finalised', mobileTitle: 'Finalised', value: pct(finalised, rows.length), subtitle: `${finalised} of ${rows.length} SMEs`, icon: <CheckCircleOutlined />, tone: 'success', important: true, loading: listLoading },
+                            { key: 'sme', title: 'SME sign-off', value: pct(smeIn, smeNeeded), subtitle: 'Department plans the SME confirmed', icon: <FileTextOutlined />, tone: 'accent', loading: listLoading },
+                            { key: 'changes', title: 'Change requests open', value: changes, subtitle: 'Plans reopened for edits', icon: <ClockCircleOutlined />, tone: changes ? 'warning' : 'neutral', loading: listLoading }
+                        ] as DashboardMetric[]
+                    })()}
                 />
             </div>
 

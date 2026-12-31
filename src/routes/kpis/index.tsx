@@ -1052,15 +1052,15 @@ const KPIManager: React.FC = () => {
 
     const tiles = [
         { key: 'total', title: isPhone ? 'KPIs' : 'KPIs in view', value: kpiStats.total, icon: <NumberOutlined />, tone: 'accent' as const },
-        { key: 'live', title: isPhone ? 'Live' : 'Tracked live', value: kpiStats.live, icon: <LineChartOutlined />, tone: 'info' as const },
-        { key: 'target', title: isPhone ? 'Targets' : 'With a target', value: kpiStats.withTarget, icon: <AimOutlined />, tone: 'success' as const },
+        { key: 'live', title: isPhone ? 'Live' : 'Tracked live', value: kpiStats.total ? `${Math.round((kpiStats.live / kpiStats.total) * 100)}%` : '—', icon: <LineChartOutlined />, tone: 'info' as const },
+        { key: 'target', title: isPhone ? 'Target coverage' : 'Target coverage', value: kpiStats.total ? `${Math.round((kpiStats.withTarget / kpiStats.total) * 100)}%` : '—', icon: <AimOutlined />, tone: 'success' as const },
         { key: 'missing', title: isPhone ? 'No target' : 'Need a target', value: kpiStats.needsTarget, icon: <CalendarOutlined />, tone: 'warning' as const }
     ]
 
     return (
         <div className='ws-page'>
             <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
-                {(isPhone ? tiles.filter(t => t.key === 'total' || t.key === 'missing') : tiles).map((t, i) => (
+                {(isPhone ? tiles.filter(t => t.key === 'target' || t.key === 'missing') : tiles).map((t, i) => (
                     <Col key={t.key} xs={12} xl={6}>
                         <motion.div {...rise(i * 0.05)}>
                             <MetricTile title={t.title} value={t.value} icon={t.icon} tone={t.tone} loading={loading} compact={isPhone} />

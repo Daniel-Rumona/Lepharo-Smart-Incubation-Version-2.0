@@ -35,7 +35,6 @@ import {
     EyeOutlined,
     CheckCircleOutlined,
     CloseCircleOutlined,
-    WarningOutlined,
     SafetyCertificateOutlined,
     FileTextOutlined,
     PlusOutlined,
@@ -3210,54 +3209,34 @@ const ComplianceTrackingPage: React.FC = () => {
         })
     }
 
+    // KPIs, not counts (the SME counts are on the segment switch): document
+    // coverage, how many SMEs are fully compliant, what's about to lapse and
+    // how long uploads wait for review.
+    const complianceKpis = (() => {
+        const covered = beforeSegment.reduce((total, view) => total + view.covered, 0)
+        const required = beforeSegment.reduce((total, view) => total + view.required, 0)
+        const reviewAges = beforeSegment.flatMap(view =>
+            entriesForPart(view.participantId)
+                .filter(entry => entry.bucket === 'review')
+                .map(entry => asDayjs(entry.document?.uploadedAt))
+                .filter((uploaded): uploaded is NonNullable<typeof uploaded> => !!uploaded)
+                .map(uploaded => Math.max(0, dayjs().diff(uploaded, 'day')))
+        )
+        const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '—')
+        return { covered, required, rate: pct(covered, required), compliantRate: pct(tileCounts.compliant, tileCounts.all), oldestReview: reviewAges.length ? Math.max(...reviewAges) : null }
+    })()
     const complianceTiles: {
-        segment: ComplianceFilterState['segment']
+        segment: string
         title: string
         mobileTitle: string
         tone: MetricTone
         icon: React.ReactNode
-        value: number
+        value: React.ReactNode
     }[] = [
-        {
-            segment: 'all',
-            title: 'SMEs in scope',
-            mobileTitle: 'SMEs',
-            tone: 'accent',
-            icon: <TeamOutlined />,
-            value: tileCounts.all,
-        },
-        {
-            segment: 'action',
-            title: 'Need SME action',
-            mobileTitle: 'SME action',
-            tone: 'danger',
-            icon: <WarningOutlined />,
-            value: tileCounts.action,
-        },
-        {
-            segment: 'review',
-            title: 'Awaiting staff review',
-            mobileTitle: 'To review',
-            tone: 'info',
-            icon: <FileSearchOutlined />,
-            value: tileCounts.review,
-        },
-        {
-            segment: 'expiring',
-            title: 'Expiring within 30 days',
-            mobileTitle: 'Expiring',
-            tone: 'warning',
-            icon: <FieldTimeOutlined />,
-            value: tileCounts.expiring,
-        },
-        {
-            segment: 'compliant',
-            title: 'Fully compliant',
-            mobileTitle: 'Compliant',
-            tone: 'success',
-            icon: <SafetyCertificateOutlined />,
-            value: tileCounts.compliant,
-        }
+        { segment: 'rate', title: `Documents valid (${complianceKpis.covered} of ${complianceKpis.required})`, mobileTitle: 'Docs valid', tone: 'success', icon: <SafetyCertificateOutlined />, value: complianceKpis.rate },
+        { segment: 'expiring', title: 'Documents expiring in 30 days', mobileTitle: 'Expiring', tone: tileCounts.expiringDocuments ? 'warning' : 'neutral', icon: <FieldTimeOutlined />, value: tileCounts.expiringDocuments },
+        { segment: 'compliant', title: 'SMEs fully compliant', mobileTitle: 'Compliant', tone: 'accent', icon: <TeamOutlined />, value: complianceKpis.compliantRate },
+        { segment: 'review', title: 'Oldest upload awaiting review', mobileTitle: 'Oldest review', tone: (complianceKpis.oldestReview ?? 0) > 7 ? 'danger' : 'info', icon: <FileSearchOutlined />, value: complianceKpis.oldestReview == null ? 'None' : `${complianceKpis.oldestReview} day${complianceKpis.oldestReview === 1 ? '' : 's'}` }
     ]
 
     const toolbarActions = (
@@ -3445,6 +3424,7 @@ const ComplianceTrackingPage: React.FC = () => {
                                 groupOptions={groupOptions}
                                 documentOptions={documentOptions}
                                 actions={toolbarActions}
+                                counts={pageLoading ? undefined : { all: tileCounts.all, action: tileCounts.action, review: tileCounts.review, expiring: tileCounts.expiring, compliant: tileCounts.compliant }}
                             />
 
                             <div className='ws-layout'>

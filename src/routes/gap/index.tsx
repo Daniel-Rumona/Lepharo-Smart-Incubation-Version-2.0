@@ -272,6 +272,36 @@ const GAPAnalysisTable: React.FC = () => {
         }
     }, [domainFilteredRecords])
 
+    // KPIs, not counts: how complete and how quickly confirmed GAPs are.
+    const gapKpis = useMemo(() => {
+        const base = domainFilteredRecords
+        const submittedOf = (r: any) => toJsDate(r?.manuallyCreated ? r?.gapAgreement?.acceptedAt : r?.submittedAt)
+        const daysBetween = (from: Date, to: Date) => Math.max(0, (to.getTime() - from.getTime()) / 86_400_000)
+        const waits = base
+            .filter(r => getStatus(r) === 'Pending')
+            .map(r => submittedOf(r))
+            .filter((d): d is Date => !!d)
+            .map(d => Math.floor(daysBetween(d, new Date())))
+        const oldest = waits.length ? Math.max(...waits) : null
+        const spans = base
+            .filter(r => !r?.manuallyCreated && getStatus(r) === 'Confirmed')
+            .map(r => {
+                const from = submittedOf(r)
+                const to = toJsDate(r?.romReview?.confirmedAt)
+                return from && to ? daysBetween(from, to) : null
+            })
+            .filter((d): d is number => d != null)
+        const avg = spans.length ? spans.reduce((sum, d) => sum + d, 0) / spans.length : null
+        const uploaded = counts.pending + counts.confirmed
+        const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '—')
+        return [
+            { key: 'oldest', title: 'Oldest awaiting confirmation', mobileTitle: 'Oldest waiting', value: oldest == null ? '—' : `${oldest} day${oldest === 1 ? '' : 's'}`, subtitle: counts.pending ? `${counts.pending} to confirm` : 'Nothing to confirm', icon: <ClockCircleOutlined />, tone: (oldest != null && oldest > 7 ? 'danger' : 'warning') as 'danger' | 'warning', important: true, loading },
+            { key: 'rate', title: 'Confirmation rate', mobileTitle: 'Confirmed', value: pct(counts.confirmed, uploaded), subtitle: `${counts.confirmed} of ${uploaded} uploaded`, icon: <CheckCircleOutlined />, tone: 'success' as const, important: true, loading },
+            { key: 'speed', title: 'Average time to confirm', value: avg == null ? '—' : `${avg < 10 ? avg.toFixed(1) : Math.round(avg)} days`, subtitle: spans.length ? 'Submitted to ROM confirmation' : 'Recorded as GAPs are confirmed', icon: <FieldTimeOutlined />, tone: 'info' as const, loading },
+            { key: 'coverage', title: 'GAP coverage', value: pct(uploaded, counts.all), subtitle: 'SMEs with a GAP uploaded', icon: <TeamOutlined />, tone: 'accent' as const, loading }
+        ]
+    }, [domainFilteredRecords, counts, loading]) // eslint-disable-line react-hooks/exhaustive-deps
+
     // "Not uploaded" only shows when there is something in it.
     const segments = [
         { value: 'pending', label: 'To confirm', tone: 'warning' },
@@ -331,15 +361,8 @@ const GAPAnalysisTable: React.FC = () => {
                 <>
                     {/* Phones show the two marked important (MetricsGrid). */}
                     <div style={{ marginBottom: 12 }}>
-                        <MetricsGrid
-                            gutter={[12, 12]}
-                            metrics={[
-                                { key: 'all', title: 'SMEs with a GAP', mobileTitle: 'SMEs', value: counts.all, icon: <TeamOutlined />, tone: 'accent' },
-                                { key: 'pending', title: 'To confirm', value: counts.pending, icon: <ClockCircleOutlined />, tone: 'warning', important: true },
-                                { key: 'confirmed', title: 'Confirmed', value: counts.confirmed, icon: <CheckCircleOutlined />, tone: 'success', important: true },
-                                { key: 'missing', title: 'Not uploaded', value: counts.missing, icon: <ExclamationCircleOutlined />, tone: 'danger' }
-                            ]}
-                        />
+                        {/* KPIs; the per-status counts are in the strip below. */}
+                        <MetricsGrid gutter={[12, 12]} metrics={gapKpis} />
                     </div>
                     <DashboardFilterBar>
                         <div className='ws-toolbar'>

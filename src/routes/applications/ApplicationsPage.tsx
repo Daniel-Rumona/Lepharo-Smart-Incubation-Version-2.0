@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Col, Drawer, Empty, Row, message } from 'antd'
-import { CheckCircleOutlined, ClockCircleOutlined, CloseCircleOutlined, FileTextOutlined } from '@ant-design/icons'
+import { ClockCircleOutlined, FieldTimeOutlined, HourglassOutlined, PercentageOutlined } from '@ant-design/icons'
 import { Helmet } from 'react-helmet'
 import { useSearchParams } from 'react-router-dom'
 import { motion, useReducedMotion } from 'framer-motion'
@@ -9,7 +9,7 @@ import { useActiveProgramId } from '@/lib/useActiveProgramId'
 import { useIsMobile } from '@/hooks/useIsMobile'
 import { MotionCard } from '@/components/dashboards/metrics/Header'
 import { MetricTile, type MetricTone } from '@/components/dashboards/metrics/MetricTile'
-import { isControlAccountEmail, displayName, type Application } from './applicationData'
+import { isControlAccountEmail, displayName, pendingDays, toDayjs, STALLED_REMINDER_DAYS, type Application } from './applicationData'
 import { hasApplicationScope, useApplications } from './useApplications'
 import { ApplicationFilters, DEFAULT_FILTERS, type ApplicationFilterState } from './ApplicationFilters'
 import { ApplicationList } from './ApplicationList'
@@ -18,12 +18,6 @@ import { ApplicationsAnalytics } from './ApplicationsAnalytics'
 import { exportApplicationsWorkbook } from './exportApplications'
 import './applications.css'
 
-const STAT_TILES: { key: ApplicationFilterState['status']; title: string; tone: MetricTone; icon: React.ReactNode }[] = [
-    { key: 'all', title: 'Total applications', tone: 'accent', icon: <FileTextOutlined /> },
-    { key: 'pending', title: 'Pending', tone: 'warning', icon: <ClockCircleOutlined /> },
-    { key: 'accepted', title: 'Accepted', tone: 'success', icon: <CheckCircleOutlined /> },
-    { key: 'rejected', title: 'Rejected', tone: 'danger', icon: <CloseCircleOutlined /> }
-]
 
 const distinct = (apps: Application[], key: (a: Application) => string) =>
     Array.from(new Set(apps.map(key).map(v => v.trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b))
@@ -102,6 +96,30 @@ const ApplicationsPage: React.FC = () => {
         return c
     }, [beforeStatus])
 
+    // KPIs, not counts: the per-status counts are in the status switch.
+    const kpiTiles = useMemo(() => {
+        const waits = beforeStatus.map(pendingDays).filter((d): d is number => d != null)
+        const oldest = waits.length ? Math.max(...waits) : null
+        const stalled = waits.filter(d => d > STALLED_REMINDER_DAYS).length
+        const decided = counts.accepted + counts.rejected
+        const spans = beforeStatus
+            .filter(a => a.applicationStatus !== 'pending' && a.submittedAt)
+            .map(a => {
+                const at = toDayjs(a.decision?.decidedAt)
+                return at ? Math.max(0, at.diff(a.submittedAt!, 'hour') / 24) : null
+            })
+            .filter((d): d is number => d != null)
+        const avg = spans.length ? spans.reduce((sum, d) => sum + d, 0) / spans.length : null
+        const days = (n: number) => `${n} day${n === 1 ? '' : 's'}`
+        const tiles: { key: string; title: string; mobileTitle?: string; tone: MetricTone; icon: React.ReactNode; value: React.ReactNode; subtitle: string }[] = [
+            { key: 'oldest', title: 'Oldest pending', mobileTitle: 'Oldest pending', tone: oldest != null && oldest > STALLED_REMINDER_DAYS ? 'danger' : 'warning', icon: <HourglassOutlined />, value: oldest == null ? '—' : days(oldest), subtitle: counts.pending ? `${counts.pending} awaiting a decision` : 'Nothing awaiting a decision' },
+            { key: 'rate', title: 'Acceptance rate', mobileTitle: 'Accepted', tone: 'success', icon: <PercentageOutlined />, value: decided ? `${Math.round((counts.accepted / decided) * 100)}%` : '—', subtitle: `${counts.accepted} of ${decided} decided` },
+            { key: 'speed', title: 'Average decision time', tone: 'info', icon: <FieldTimeOutlined />, value: avg == null ? '—' : `${avg < 10 ? avg.toFixed(1) : Math.round(avg)} days`, subtitle: spans.length ? 'Submitted to decided' : 'Recorded as decisions are made' },
+            { key: 'stalled', title: `Waiting over ${STALLED_REMINDER_DAYS} days`, tone: stalled ? 'danger' : 'neutral', icon: <ClockCircleOutlined />, value: stalled, subtitle: 'Pending applications' }
+        ]
+        return tiles
+    }, [beforeStatus, counts])
+
     // ?app=<id> (from escalation emails and notifications) opens that application once it has loaded.
     const [searchParams, setSearchParams] = useSearchParams()
     const linkedAppId = searchParams.get('app')
@@ -174,15 +192,16 @@ const ApplicationsPage: React.FC = () => {
 
             <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
                 {/* Phones: the first two tiles only (the app-wide rule). */}
-                {STAT_TILES.slice(0, isMobile ? 2 : undefined).map(t => (
-                    // Read-only summaries; status is filtered from the toolbar.
+                {kpiTiles.slice(0, isMobile ? 2 : undefined).map(t => (
+                    // KPIs; the status counts are in the toolbar's status switch.
                     <Col key={t.key} xs={12} lg={6}>
                         <MetricTile
                             icon={t.icon}
                             tone={t.tone}
                             title={t.title}
-                            mobileTitle={t.key === 'all' ? 'Total' : undefined}
-                            value={counts[t.key]}
+                            mobileTitle={t.mobileTitle}
+                            value={t.value}
+                            subtitle={isMobile ? undefined : t.subtitle}
                             loading={loading}
                             compact={isMobile}
                         />
@@ -198,6 +217,7 @@ const ApplicationsPage: React.FC = () => {
                     ageGroupOptions={ageGroupOptions}
                     hubOptions={hubOptions}
                     showHub={showHub}
+                    statusCounts={loading ? undefined : counts}
                     onAnalytics={() => setAnalyticsOpen(true)}
                     onExport={exportVisible}
                     exporting={exporting}

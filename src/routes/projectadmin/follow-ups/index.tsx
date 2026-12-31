@@ -29,7 +29,9 @@ import {
   EditOutlined,
   EyeOutlined,
   UserOutlined,
-  CalendarOutlined
+  CalendarOutlined,
+  FieldTimeOutlined,
+  PercentageOutlined
 } from '@ant-design/icons'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
@@ -519,6 +521,30 @@ const CenterCoordinatorFollowUps: React.FC = () => {
     )
   }
 
+  // KPIs, not counts (the counts are in the status filter): lateness,
+  // on-time rate, how long a follow-up takes and what's due this week.
+  const kpis = (() => {
+    const now = dayjs()
+    const valid = (d?: Date) => !!d && !Number.isNaN(new Date(d).getTime())
+    const overdueDays = followUps
+      .filter(f => f.status === 'Overdue' || (f.status === 'Pending' && valid(f.scheduledDate) && dayjs(f.scheduledDate).isBefore(now, 'day')))
+      .map(f => Math.max(0, now.diff(dayjs(f.scheduledDate), 'day')))
+    const completed = followUps.filter(f => f.status === 'Completed' && valid(f.completedAt))
+    const onTime = completed.filter(f => valid(f.scheduledDate) && !dayjs(f.completedAt).isAfter(dayjs(f.scheduledDate).endOf('day'))).length
+    const durations = completed
+      .filter(f => valid(f.createdAt))
+      .map(f => Math.max(0, dayjs(f.completedAt).diff(dayjs(f.createdAt), 'hour') / 24))
+    const dueThisWeek = followUps.filter(f => f.status === 'Pending' && valid(f.scheduledDate) &&
+      !dayjs(f.scheduledDate).isBefore(now, 'day') && !dayjs(f.scheduledDate).isAfter(now.add(7, 'day'), 'day')).length
+    return {
+      oldestOverdue: overdueDays.length ? Math.max(...overdueDays) : null,
+      onTimeRate: completed.length ? Math.round((onTime / completed.length) * 100) : null,
+      avgDays: durations.length ? durations.reduce((t, d) => t + d, 0) / durations.length : null,
+      dueThisWeek
+    }
+  })()
+  const daysText = (d: number | null) => (d == null ? '—' : `${d < 10 && d % 1 ? d.toFixed(1) : Math.round(d)} day${Math.round(d) === 1 ? '' : 's'}`)
+
   const metricProps = (filter: 'all' | 'Pending' | 'Overdue' | 'Completed') => {
     const active = statusFilter === filter
     return {
@@ -546,11 +572,11 @@ const CenterCoordinatorFollowUps: React.FC = () => {
         onChange={setStatusFilter}
         style={{ minWidth: 150, flex: '1 1 150px' }}
         options={[
-          { value: 'all', label: 'All statuses' },
-          { value: 'Pending', label: 'Pending' },
-          { value: 'Overdue', label: 'Overdue' },
-          { value: 'Completed', label: 'Completed' },
-          { value: 'Cancelled', label: 'Cancelled' }
+          { value: 'all', label: `All statuses (${stats.total})` },
+          { value: 'Pending', label: `Pending (${stats.pending})` },
+          { value: 'Overdue', label: `Overdue (${stats.overdue})` },
+          { value: 'Completed', label: `Completed (${stats.completed})` },
+          { value: 'Cancelled', label: `Cancelled (${stats.cancelled})` }
         ]}
       />
       <Select
@@ -586,52 +612,52 @@ const CenterCoordinatorFollowUps: React.FC = () => {
 
   return (
     <div style={{ padding: '24px', minHeight: '100vh' }}>
-      {/* Statistics */}
+      {/* KPIs; the status counts are in the status filter. Phones show the first two. */}
       <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
-        {!isPhone && <Col xs={24} sm={12} xl={6}>
-          <MetricTile
-            {...metricProps('all')}
-            loading={loading}
-            icon={<ClockCircleOutlined />}
-            tone='accent'
-            title='Total Follow-ups'
-            value={stats.total}
-            subtitle='Click to show all'
-          />
-        </Col>}
-        <Col xs={12} sm={12} xl={6}>
-          <MetricTile
-            {...metricProps('Pending')}
-            compact={isPhone}
-            loading={loading}
-            icon={<ClockCircleOutlined />}
-            tone='warning'
-            title='Pending'
-            value={stats.pending}
-            subtitle={isPhone ? undefined : 'Waiting to be actioned'}
-          />
-        </Col>
         <Col xs={12} sm={12} xl={6}>
           <MetricTile
             {...metricProps('Overdue')}
             compact={isPhone}
             loading={loading}
             icon={<ExclamationCircleOutlined />}
-            tone='danger'
-            title='Overdue'
-            value={stats.overdue}
-            subtitle={isPhone ? undefined : 'Past their scheduled date'}
+            tone={kpis.oldestOverdue ? 'danger' : 'success'}
+            title='Most overdue'
+            mobileTitle='Most overdue'
+            value={kpis.oldestOverdue == null ? 'None' : daysText(kpis.oldestOverdue)}
+            subtitle={isPhone ? undefined : stats.overdue ? `${stats.overdue} past their date · tap to show` : 'Nothing past its date'}
+          />
+        </Col>
+        <Col xs={12} sm={12} xl={6}>
+          <MetricTile
+            compact={isPhone}
+            loading={loading}
+            icon={<PercentageOutlined />}
+            tone='success'
+            title='Done on time'
+            mobileTitle='On time'
+            value={kpis.onTimeRate == null ? '—' : `${kpis.onTimeRate}%`}
+            subtitle={isPhone ? undefined : 'Completed by the scheduled date'}
           />
         </Col>
         {!isPhone && <Col xs={24} sm={12} xl={6}>
           <MetricTile
-            {...metricProps('Completed')}
             loading={loading}
-            icon={<CheckCircleOutlined />}
-            tone='success'
-            title='Completed'
-            value={stats.completed}
-            subtitle='Done and closed'
+            icon={<FieldTimeOutlined />}
+            tone='info'
+            title='Average time to complete'
+            value={daysText(kpis.avgDays)}
+            subtitle='Logged to done'
+          />
+        </Col>}
+        {!isPhone && <Col xs={24} sm={12} xl={6}>
+          <MetricTile
+            {...metricProps('Pending')}
+            loading={loading}
+            icon={<CalendarOutlined />}
+            tone='warning'
+            title='Due this week'
+            value={kpis.dueThisWeek}
+            subtitle={`${stats.pending} pending in all`}
           />
         </Col>}
       </Row>

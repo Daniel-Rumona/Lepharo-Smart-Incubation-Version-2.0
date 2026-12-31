@@ -27,6 +27,8 @@ export const DEFAULT_GROUP_FILTERS: GroupFilterState = {
 }
 
 type Props = {
+    /** Rows per group (and 'all'), shown in the group switch. */
+    groupCounts?: Record<string, number>
     filters: GroupFilterState
     onChange: (patch: Partial<GroupFilterState>) => void
     movementOptions: string[]
@@ -39,6 +41,7 @@ type Props = {
 
 /** Search, the group switch, a Filters popover (movement state, stage) and ROM's bulk reminder. */
 export const GroupFilters: React.FC<Props> = ({
+    groupCounts,
     filters,
     onChange,
     movementOptions,
@@ -49,6 +52,9 @@ export const GroupFilters: React.FC<Props> = ({
 }) => {
     // Phones get the bare letters: five "Group X" segments don't fit.
     const isMobile = useIsMobile()
+    // The group counts live here, in the switch that filters by them.
+    const withCount = (label: string, key: string) =>
+        groupCounts ? <span className='gpx-seg'>{label}<span className='gpx-seg-count'>{groupCounts[key] || 0}</span></span> : label
     const advancedCount = Number(filters.movement !== 'all') + Number(filters.stage !== 'all')
     const hasAdvanced = movementOptions.length > 0 || stageOptions.length > 0
 
@@ -95,8 +101,8 @@ export const GroupFilters: React.FC<Props> = ({
                     value={filters.group}
                     onChange={group => onChange({ group: group as GroupFilterState['group'] })}
                     options={[
-                        { label: 'All', value: 'all' },
-                        ...GROUPS.map(group => ({ label: isMobile && group !== 'Graduated' ? group : groupLabel(group), value: group }))
+                        { label: withCount('All', 'all'), value: 'all' },
+                        ...GROUPS.map(group => ({ label: withCount(isMobile && group !== 'Graduated' ? group : groupLabel(group), group), value: group }))
                     ]}
                 />
 

@@ -228,11 +228,15 @@ const DataExportSettingsPage: React.FC = () => {
             </div>
         )
 
-    const tiles: { key: string; title: string; mobileTitle?: string; value: number; tone: MetricTone; icon: React.ReactNode }[] = [
-        { key: 'departments', title: 'Departments', value: counts.all, tone: 'accent', icon: <TeamOutlined /> },
-        { key: 'with', title: 'With export access', mobileTitle: 'With access', value: counts.with, tone: 'success', icon: <CheckCircleOutlined /> },
-        { key: 'none', title: 'No export access', mobileTitle: 'No access', value: counts.none, tone: 'warning', icon: <StopOutlined /> },
-        { key: 'datasets', title: 'Datasets available', mobileTitle: 'Datasets', value: DATASETS.length, tone: 'info', icon: <DatabaseOutlined /> }
+    // KPIs; the with / without access counts live in the strip below.
+    const withAccess = departments.filter(d => allowedOf(d.id).length > 0)
+    const grantedTotal = withAccess.reduce((sum, d) => sum + allowedOf(d.id).length, 0)
+    const fullAccess = departments.filter(d => allowedOf(d.id).length >= DATASETS.length).length
+    const tiles: { key: string; title: string; mobileTitle?: string; value: React.ReactNode; tone: MetricTone; icon: React.ReactNode }[] = [
+        { key: 'coverage', title: 'Departments with access', mobileTitle: 'Coverage', value: counts.all ? `${Math.round((counts.with / counts.all) * 100)}%` : '—', tone: 'success', icon: <CheckCircleOutlined /> },
+        { key: 'depth', title: 'Datasets per department', mobileTitle: 'Datasets each', value: withAccess.length ? (grantedTotal / withAccess.length).toFixed(1) : '—', tone: 'info', icon: <DatabaseOutlined /> },
+        { key: 'full', title: 'Full access', value: fullAccess, tone: fullAccess ? 'warning' : 'neutral', icon: <StopOutlined /> },
+        { key: 'datasets', title: 'Datasets available', mobileTitle: 'Datasets', value: DATASETS.length, tone: 'accent', icon: <TeamOutlined /> }
     ]
 
     const pageItems = visible.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
@@ -355,7 +359,7 @@ const DataExportSettingsPage: React.FC = () => {
             </Helmet>
 
             <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
-                {(isMobile ? tiles.filter(t => t.key === 'with' || t.key === 'none') : tiles).map((t, i) => (
+                {(isMobile ? tiles.slice(0, 2) : tiles).map((t, i) => (
                     <Col key={t.key} xs={12} lg={6}>
                         <motion.div {...rise(i * 0.05)}>
                             <MetricTile

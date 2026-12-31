@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Alert, Col, Drawer, Empty, Modal, Row } from 'antd'
-import { CheckCircleOutlined, ClockCircleOutlined, ExclamationCircleOutlined, TeamOutlined, TrophyOutlined } from '@ant-design/icons'
+import { CheckCircleOutlined, HourglassOutlined, RiseOutlined, SwapOutlined } from '@ant-design/icons'
 import { Helmet } from 'react-helmet'
 import { motion, useReducedMotion } from 'framer-motion'
 import { MotionCard } from '@/components/dashboards/metrics/Header'
@@ -196,35 +196,43 @@ export default function GroupMovementTimeline() {
         />
     ) : null
 
-    // Each department sees the counts it acts on: ROM submits ready SMEs and
-    // chases missing details; M&E reviews what ROM submitted. Everyone else
-    // gets a neutral overview.
-    type Tile = { key: string; title: string; mobileTitle?: string; tone: MetricTone; icon: React.ReactNode; value: number; subtitle: string }
-    const totalTile: Tile = { key: 'total', title: 'Total SMEs', mobileTitle: 'Total', tone: 'accent' as const, icon: <TeamOutlined />, value: metrics.total, subtitle: isAllPrograms ? 'Accepted across all programmes' : 'Accepted in this programme' }
-    const graduatedTile: Tile = { key: 'graduated', title: 'Graduated', tone: 'info' as const, icon: <TrophyOutlined />, value: metrics.graduated, subtitle: 'Completed incubation' }
-    const tiles: Tile[] = isROM
-        ? [
-            totalTile,
-            { key: 'ready', title: 'Ready to submit', mobileTitle: 'Ready', tone: 'success' as const, icon: <CheckCircleOutlined />, value: metrics.ready, subtitle: 'Eligible, not yet sent to M&E' },
-            { key: 'pending', title: 'Awaiting M&E', mobileTitle: 'With M&E', tone: 'warning' as const, icon: <ClockCircleOutlined />, value: metrics.pending, subtitle: 'Submitted, not yet confirmed' },
-            { key: 'needs', title: 'Needs details', mobileTitle: 'Needs details', tone: 'danger' as const, icon: <ExclamationCircleOutlined />, value: metrics.needsDetails, subtitle: 'Still missing requirements' }
-        ]
-        : isME
-            ? [
-                totalTile,
-                { key: 'pending', title: 'Awaiting your review', mobileTitle: 'To review', tone: 'warning' as const, icon: <ClockCircleOutlined />, value: metrics.pending, subtitle: metrics.overdue ? `${metrics.overdue} waiting over 7 days` : 'Submitted by ROM' },
-                { key: 'confirmed', title: 'Confirmed', tone: 'success' as const, icon: <CheckCircleOutlined />, value: metrics.confirmedRecently, subtitle: 'Movements in the last 30 days' },
-                graduatedTile
-            ]
-            : [
-                totalTile,
-                { key: 'ready', title: 'Ready to move', tone: 'success' as const, icon: <CheckCircleOutlined />, value: metrics.ready, subtitle: 'Eligible, not yet submitted' },
-                { key: 'pending', title: 'Pending M&E', tone: 'warning' as const, icon: <ClockCircleOutlined />, value: metrics.pending, subtitle: 'Submitted by ROM' },
-                graduatedTile
-            ]
+    // KPIs, not counts: how ready SMEs are and how fast movements flow. The
+    // per-state counts are the chips below the toolbar; per-group counts are
+    // in the group switch.
+    const movable = rows.filter(row => !!eligibilityFor(row).target)
+    const avgReadiness = movable.length
+        ? Math.round(movable.reduce((sum, row) => sum + eligibilityFor(row).progress, 0) / movable.length)
+        : null
+    const readyShare = movable.length ? Math.round((metrics.ready / movable.length) * 100) : null
+    const waitingDays = rows
+        .map(row => row.pendingMovement?.requestedAt ? Math.max(0, Math.floor((Date.now() - new Date(row.pendingMovement.requestedAt).getTime()) / 86_400_000)) : null)
+        .filter((d): d is number => d != null && Number.isFinite(d))
+    const oldestWithMe = waitingDays.length ? Math.max(...waitingDays) : null
+    type Tile = { key: string; title: string; mobileTitle?: string; tone: MetricTone; icon: React.ReactNode; value: React.ReactNode; subtitle: string }
+    const tiles: Tile[] = [
+        { key: 'readiness', title: 'Average readiness', mobileTitle: 'Readiness', tone: 'accent', icon: <RiseOutlined />, value: avgReadiness == null ? '—' : `${avgReadiness}%`, subtitle: 'Requirements met for the next group' },
+        { key: 'readyShare', title: 'Ready to move', mobileTitle: 'Ready', tone: 'success', icon: <CheckCircleOutlined />, value: readyShare == null ? '—' : `${readyShare}%`, subtitle: movable.length ? `${metrics.ready} of ${movable.length} SMEs eligible now` : 'No SMEs with a next group' },
+        { key: 'oldest', title: 'Oldest awaiting M&E', mobileTitle: 'Oldest with M&E', tone: oldestWithMe != null && oldestWithMe > 7 ? 'danger' : 'warning', icon: <HourglassOutlined />, value: oldestWithMe == null ? '—' : `${oldestWithMe} day${oldestWithMe === 1 ? '' : 's'}`, subtitle: metrics.overdue ? `${metrics.overdue} waiting over 7 days` : 'Since ROM submitted' },
+        { key: 'moved', title: 'Moved in 30 days', mobileTitle: 'Moved (30d)', tone: 'info', icon: <SwapOutlined />, value: metrics.confirmedRecently, subtitle: 'Movements M&E confirmed' }
+    ]
 
-    // Phones show the two tiles each role acts on.
-    const phoneTileKeys = isROM ? ['ready', 'needs'] : isME ? ['pending', 'confirmed'] : ['ready', 'pending']
+    // Phones show the two each role acts on.
+    const phoneTileKeys = isROM ? ['readiness', 'oldest'] : isME ? ['oldest', 'moved'] : ['readiness', 'moved']
+
+    // Movement states as filter chips, each with its count (the only place it shows).
+    const stateCounts = useMemo(() => {
+        const counts: Record<string, number> = {}
+        rows.forEach(row => {
+            const label = MOVEMENT_META[movementStateOf(row, eligibilityFor(row))].label
+            counts[label] = (counts[label] || 0) + 1
+        })
+        return counts
+    }, [rows, eligibilityFor])
+    const groupCounts = useMemo(() => {
+        const counts: Record<string, number> = { all: rows.length }
+        rows.forEach(row => { counts[row.group] = (counts[row.group] || 0) + 1 })
+        return counts
+    }, [rows])
 
     return (
         <div className='ws-page'>
@@ -296,8 +304,26 @@ export default function GroupMovementTimeline() {
                     onRemindAll={isROM ? remindAll : undefined}
                     reminding={busyKey === 'reminder:all'}
                     busy={!!busyKey}
+                    groupCounts={loading ? undefined : groupCounts}
                 />
             </motion.div>
+
+            {!loading && rows.length > 0 && (
+                <div className='gpx-chips' role='group' aria-label='Filter by movement state'>
+                    {['all', ...Object.values(MOVEMENT_META).map(meta => meta.label)].map(label => (
+                        <button
+                            key={label}
+                            type='button'
+                            className={`gpx-chip${filters.movement === label ? ' is-active' : ''}`}
+                            aria-pressed={filters.movement === label}
+                            onClick={() => patchFilters({ movement: label })}
+                        >
+                            {label === 'all' ? 'All' : label}
+                            <span className='gpx-chip-count'>{label === 'all' ? rows.length : stateCounts[label] || 0}</span>
+                        </button>
+                    ))}
+                </div>
+            )}
 
             <div className='ws-layout'>
                 <GroupList

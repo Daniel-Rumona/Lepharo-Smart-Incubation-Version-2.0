@@ -130,11 +130,17 @@ const MarketLinkageWorkspace: React.FC = () => {
         <OpportunityDetail opportunity={selected} onEdit={() => setForm({ open: true, editing: selected })} onChanged={load} />
     ) : null
 
+    // KPIs, not counts: open/closed counts live in the strip below.
+    const considered = open.reduce((sum, o) => sum + (o.matchSummary?.considered || 0), 0)
+    const notInvited = open.reduce((sum, o) => sum + Math.max(0, (o.matchSummary?.eligible || 0) - o.invitedCount), 0)
+    const invitedOpen = open.reduce((sum, o) => sum + o.invitedCount, 0)
+    const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '—')
+    void invited
     const tiles = [
-        { title: 'Open opportunities', value: open.length, icon: <ShopOutlined />, tone: 'accent' as const },
-        { title: 'Closing this week', value: closingSoon, icon: <ClockCircleOutlined />, tone: 'warning' as const },
-        { title: 'Eligible matches', value: eligible, icon: <TrophyOutlined />, tone: 'success' as const },
-        { title: 'SMEs invited', value: invited, icon: <SendOutlined />, tone: 'info' as const }
+        { title: 'Closing this week', value: closingSoon, subtitle: 'Open opportunities due in 7 days', icon: <ClockCircleOutlined />, tone: (closingSoon ? 'warning' : 'neutral') as 'warning' | 'neutral' },
+        { title: 'Eligible not invited', value: notInvited, subtitle: 'Matched SMEs still to invite', icon: <SendOutlined />, tone: (notInvited ? 'danger' : 'success') as 'danger' | 'success' },
+        { title: 'Match rate', value: pct(eligible, considered), subtitle: `${eligible} eligible of ${considered} checked`, icon: <TrophyOutlined />, tone: 'success' as const },
+        { title: 'Invite coverage', value: pct(Math.min(invitedOpen, eligible), eligible), subtitle: 'Eligible SMEs invited', icon: <ShopOutlined />, tone: 'info' as const }
     ]
 
     return (
@@ -162,7 +168,7 @@ const MarketLinkageWorkspace: React.FC = () => {
                 {tiles.slice(0, isMobile ? 2 : undefined).map((t, i) => (
                     <Col key={t.title} xs={12} lg={6}>
                         <motion.div {...rise(i * 0.05)}>
-                            <MetricTile icon={t.icon} tone={t.tone} title={t.title} value={t.value} loading={loading} compact={isMobile} />
+                            <MetricTile icon={t.icon} tone={t.tone} title={t.title} value={t.value} subtitle={isMobile ? undefined : t.subtitle} loading={loading} compact={isMobile} />
                         </motion.div>
                     </Col>
                 ))}

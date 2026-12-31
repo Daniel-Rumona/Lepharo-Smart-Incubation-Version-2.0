@@ -54,7 +54,6 @@ import {
     FileTextOutlined,
     UploadOutlined,
     RightOutlined,
-    PauseCircleOutlined,
     FlagOutlined,
     ClockCircleOutlined,
     SendOutlined,
@@ -3046,24 +3045,39 @@ const ProgramManager: React.FC = () => {
                 <DashboardLoader label='Getting your programs ready' />
             ) : (
                 <>
-                    {/* Programmes by status; phones show Active and Upcoming. */}
+                    {/* KPIs (the status counts are on the strip); phones show the first two. */}
                     <div style={{ marginBottom: 12 }}>
                         <MetricsGrid
                             gutter={[12, 12]}
-                            metrics={STATUS_SEGMENTS.filter(segment => segment.value !== 'all').map((segment): DashboardMetric => ({
-                                key: segment.value,
-                                title: segment.label,
-                                value: statusCounts[segment.value] || 0,
-                                icon: {
-                                    Active: <FlagOutlined />,
-                                    Upcoming: <ClockCircleOutlined />,
-                                    Completed: <SafetyCertificateOutlined />,
-                                    Inactive: <PauseCircleOutlined />
-                                }[segment.value],
-                                tone: (segment.tone === 'neutral' ? 'accent' : segment.tone) as DashboardMetric['tone'],
-                                important: segment.value === 'Active' || segment.value === 'Upcoming',
-                                loading: dataLoading
-                            }))}
+                            metrics={(() => {
+                                const dayOf = (v: any) => {
+                                    const raw = v?.toDate ? v.toDate() : v?.seconds ? new Date(v.seconds * 1000) : v
+                                    const parsed = raw ? dayjs(raw) : null
+                                    return parsed && parsed.isValid() ? parsed : null
+                                }
+                                const today = dayjs().startOf('day')
+                                const active = searchedPrograms.filter(p => (p.status || 'Active') === 'Active')
+                                const endingSoon = active.filter(p => {
+                                    const end = dayOf(p.endDate)
+                                    return !!end && !end.isBefore(today) && !end.isAfter(today.add(30, 'day'))
+                                }).length
+                                const startingSoon = searchedPrograms.filter(p => {
+                                    const start = dayOf(p.startDate)
+                                    return !!start && !start.isBefore(today) && !start.isAfter(today.add(30, 'day'))
+                                }).length
+                                const capacity = active.reduce((sum, p) => sum + (Number(p.maxCapacity) || 0), 0)
+                                const lengths = searchedPrograms
+                                    .map(p => [dayOf(p.startDate), dayOf(p.endDate)] as const)
+                                    .filter(([start, end]) => start && end && end.isAfter(start))
+                                    .map(([start, end]) => end!.diff(start!, 'month', true))
+                                const avgMonths = lengths.length ? lengths.reduce((t, m) => t + m, 0) / lengths.length : null
+                                return [
+                                    { key: 'ending', title: 'Ending in 30 days', mobileTitle: 'Ending soon', value: endingSoon, subtitle: `Of ${active.length} active`, icon: <ClockCircleOutlined />, tone: endingSoon ? 'warning' : 'neutral', important: true, loading: dataLoading },
+                                    { key: 'capacity', title: 'Active capacity', mobileTitle: 'Capacity', value: capacity ? capacity.toLocaleString('en-ZA') : '—', subtitle: 'SME places across active programmes', icon: <FlagOutlined />, tone: 'success', important: true, loading: dataLoading },
+                                    { key: 'starting', title: 'Starting in 30 days', value: startingSoon, subtitle: 'Programmes about to begin', icon: <CalendarOutlined />, tone: 'info', loading: dataLoading },
+                                    { key: 'length', title: 'Average length', value: avgMonths == null ? '—' : `${avgMonths < 10 ? avgMonths.toFixed(1) : Math.round(avgMonths)} months`, subtitle: 'Start to end', icon: <CalendarOutlined />, tone: 'accent', loading: dataLoading }
+                                ] as DashboardMetric[]
+                            })()}
                         />
                     </div>
                     <DashboardFilterBar>

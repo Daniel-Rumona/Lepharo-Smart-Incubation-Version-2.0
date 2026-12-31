@@ -105,7 +105,22 @@ const AdminLeaveManagement: React.FC = () => {
             ).length,
             daysThisYear: approved
                 .filter(r => dayjs(r.from).isSame(today, 'year'))
-                .reduce((sum, r) => sum + requestDays(r), 0)
+                .reduce((sum, r) => sum + requestDays(r), 0),
+            approved: approved.length,
+            rejected: requests.filter(r => r.status === 'rejected').length,
+            // KPIs: how long a request waits, and how quickly it's decided.
+            oldestPending: (() => {
+                const ages = requests
+                    .filter(r => r.status === 'pending' && dayjs(r.appliedDate).isValid())
+                    .map(r => Math.max(0, today.diff(dayjs(r.appliedDate), 'day')))
+                return ages.length ? Math.max(...ages) : null
+            })(),
+            avgApprovalDays: (() => {
+                const days = approved
+                    .filter(r => dayjs(r.appliedDate).isValid() && dayjs(r.approvedDate).isValid())
+                    .map(r => Math.max(0, dayjs(r.approvedDate).diff(dayjs(r.appliedDate), 'day')))
+                return days.length ? days.reduce((t, d) => t + d, 0) / days.length : null
+            })()
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [requests])
@@ -211,11 +226,12 @@ const AdminLeaveManagement: React.FC = () => {
             />
         ) : null
 
-    const tile = (key: string, title: string, value: number, icon: React.ReactNode, tone: any, onClick?: () => void) => (
+    const tile = (key: string, title: string, value: React.ReactNode, icon: React.ReactNode, tone: any, onClick?: () => void, subtitle?: string) => (
         <Col key={key} xs={12} lg={6}>
-            <MetricTile icon={icon} tone={tone} title={title} value={value} loading={data.loading} compact={isMobile} onClick={onClick} />
+            <MetricTile icon={icon} tone={tone} title={title} value={value} subtitle={isMobile ? undefined : subtitle} loading={data.loading} compact={isMobile} onClick={onClick} />
         </Col>
     )
+    const days = (d: number | null) => (d == null ? '—' : `${d < 10 && d % 1 ? d.toFixed(1) : Math.round(d)} day${Math.round(d) === 1 ? '' : 's'}`)
 
     return (
         <div className='ws-page'>
@@ -224,13 +240,14 @@ const AdminLeaveManagement: React.FC = () => {
             </Helmet>
 
             <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
-                {tile('pending', 'Pending', tiles.pending, <ClockCircleOutlined />, 'warning', () => {
+                {/* KPIs; the status counts are on the status strip. */}
+                {tile('pending', 'Oldest pending', days(tiles.oldestPending), <ClockCircleOutlined />, (tiles.oldestPending ?? 0) > 3 ? 'danger' : 'warning', () => {
                     setView('requests')
                     setStatus('pending')
-                })}
-                {tile('onLeave', 'On leave today', tiles.onLeave, <TeamOutlined />, 'info')}
-                {!isPhone && tile('upcoming', 'Starting in 30 days', tiles.upcoming, <CalendarOutlined />, 'accent')}
-                {!isPhone && tile('days', 'Days taken this year', tiles.daysThisYear, <FieldTimeOutlined />, 'success')}
+                }, tiles.pending ? `${tiles.pending} awaiting a decision` : 'Nothing waiting')}
+                {tile('onLeave', 'On leave today', tiles.onLeave, <TeamOutlined />, 'info', undefined, `${tiles.upcoming} starting in 30 days`)}
+                {!isPhone && tile('speed', 'Average approval time', days(tiles.avgApprovalDays), <FieldTimeOutlined />, 'accent', undefined, 'Applied to approved')}
+                {!isPhone && tile('days', 'Days taken this year', tiles.daysThisYear, <CalendarOutlined />, 'success', undefined, 'Approved working days')}
             </Row>
 
             <DashboardFilterBar>
@@ -264,7 +281,10 @@ const AdminLeaveManagement: React.FC = () => {
                             onChange={v => setStatus(v as typeof status)}
                             options={[
                                 { label: 'All', value: 'all' },
-                                ...(['pending', 'approved', 'rejected'] as LeaveStatus[]).map(s => ({ label: STATUS_LABEL[s], value: s }))
+                                ...(['pending', 'approved', 'rejected'] as LeaveStatus[]).map(s => ({
+                                    label: `${STATUS_LABEL[s]} ${data.loading ? '' : s === 'pending' ? tiles.pending : s === 'approved' ? tiles.approved : tiles.rejected}`.trim(),
+                                    value: s
+                                }))
                             ]}
                         />
                     )}

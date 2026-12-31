@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { App, Button, Drawer, Dropdown, Empty, Grid, Input, Pagination, Progress, Segmented, Select } from 'antd'
-import { CheckCircleOutlined, ClockCircleOutlined, DeleteOutlined, EditOutlined, EyeOutlined, FileTextOutlined, MoreOutlined, OrderedListOutlined, PlusOutlined, RiseOutlined, SearchOutlined, SortAscendingOutlined, SyncOutlined } from '@ant-design/icons'
+import { CheckCircleOutlined, ClockCircleOutlined, DeleteOutlined, EyeOutlined, FileTextOutlined, MoreOutlined, OrderedListOutlined, PlusOutlined, RiseOutlined, SearchOutlined, SortAscendingOutlined, SyncOutlined } from '@ant-design/icons'
 import { SortSelect, type SortOption } from '@/components/workspace'
 import { db } from '@/firebase'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
@@ -100,6 +100,25 @@ const ReportsHubPage: React.FC<Props> = ({ user, onCreate, onManageTemplates, on
         searched.forEach(item => c[stageOf(item)]++)
         return c
     }, [searched])
+    // KPIs, not counts (the counts are on the status strip): how far the open
+    // reports are, how long review takes to start, and drafts gone quiet.
+    const kpis = useMemo(() => {
+        const now = Date.now()
+        const day = 86_400_000
+        const open = searched.filter(item => stageOf(item) !== 'done')
+        const avgProgress = open.length ? Math.round(open.reduce((n, item) => n + (Number(item.progressPercent) || 0), 0) / open.length) : null
+        const inReview = searched.filter(item => stageOf(item) === 'review')
+        const reviewAges = inReview.map(item => Math.max(0, Math.floor((now - millis(item.updatedAt || item.createdAt)) / day)))
+        const stale = searched.filter(item => stageOf(item) === 'writing' && now - millis(item.updatedAt || item.createdAt) > 14 * day).length
+        return {
+            avgProgress,
+            openCount: open.length,
+            oldestReview: reviewAges.length ? Math.max(...reviewAges) : null,
+            reviewCount: inReview.length,
+            completion: searched.length ? Math.round((counts.done / searched.length) * 100) : null,
+            stale
+        }
+    }, [searched, counts])
     const filtered = status === 'all' ? searched : searched.filter(item => stageOf(item) === status)
     const rows = sort === 'default' ? filtered : [...filtered].sort(REPORT_SORTERS[sort])
     const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
@@ -234,10 +253,10 @@ const ReportsHubPage: React.FC<Props> = ({ user, onCreate, onManageTemplates, on
                 <MetricsGrid
                     gutter={[12, 12]}
                     metrics={[
-                        { key: 'writing', title: 'Writing', value: counts.writing, icon: <EditOutlined />, tone: 'info', important: true, loading: !loaded },
-                        { key: 'review', title: 'Waiting for review', mobileTitle: 'In review', value: counts.review, icon: <EyeOutlined />, tone: 'warning', important: true, loading: !loaded },
-                        { key: 'done', title: 'Done', value: counts.done, icon: <CheckCircleOutlined />, tone: 'success', loading: !loaded },
-                        { key: 'all', title: 'All reports', value: counts.all, icon: <FileTextOutlined />, tone: 'accent', loading: !loaded }
+                        { key: 'progress', title: 'Open reports complete', mobileTitle: 'Progress', value: kpis.avgProgress == null ? '—' : `${kpis.avgProgress}%`, subtitle: kpis.openCount ? `Average across ${kpis.openCount} open` : 'No open reports', icon: <RiseOutlined />, tone: 'info', important: true, loading: !loaded },
+                        { key: 'review', title: 'Longest in review', mobileTitle: 'In review', value: kpis.oldestReview == null ? '—' : `${kpis.oldestReview} day${kpis.oldestReview === 1 ? '' : 's'}`, subtitle: kpis.reviewCount ? `${kpis.reviewCount} waiting for review` : 'Nothing waiting', icon: <EyeOutlined />, tone: (kpis.oldestReview ?? 0) > 7 ? 'danger' : 'warning', important: true, loading: !loaded },
+                        { key: 'done', title: 'Completion rate', value: kpis.completion == null ? '—' : `${kpis.completion}%`, subtitle: 'Reports approved', icon: <CheckCircleOutlined />, tone: 'success', loading: !loaded },
+                        { key: 'stale', title: 'Drafts gone quiet', value: kpis.stale, subtitle: 'Not edited in 14 days', icon: <ClockCircleOutlined />, tone: kpis.stale ? 'danger' : 'neutral', loading: !loaded }
                     ]}
                 />
             </div>

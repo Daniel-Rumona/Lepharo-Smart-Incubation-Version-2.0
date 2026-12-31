@@ -238,11 +238,15 @@ export const ContractsView: React.FC<{ programId: string }> = ({ programId }) =>
     const rise = (delay: number) =>
         reduceMotion ? {} : { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.3, ease: 'easeOut' as const, delay } }
 
+    // KPIs: how contracts are being delivered and paid, not how many there are.
+    const overdueMilestones = contracts.reduce((sum, c) => sum + c.milestones.filter(isMilestoneOverdue).length, 0)
+    const contractsLate = contracts.filter(c => c.milestones.some(isMilestoneOverdue)).length
+    const share = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '—')
     const tiles = [
-        { title: 'Active contracts', value: totals.active, icon: <FileDoneOutlined />, tone: 'accent' as const },
-        { title: 'Value awarded', value: formatRand(totals.value), icon: <DollarOutlined />, tone: 'success' as const },
-        { title: 'Delivered', value: formatRand(totals.delivered), icon: <CheckCircleOutlined />, tone: 'info' as const },
-        { title: 'Paid to SMEs', value: formatRand(totals.paid), icon: <DollarOutlined />, tone: 'warning' as const }
+        { title: 'Delivery rate', value: share(totals.delivered, totals.value), subtitle: `${formatRand(totals.delivered)} of ${formatRand(totals.value)} awarded`, icon: <CheckCircleOutlined />, tone: 'success' as const },
+        { title: 'Overdue milestones', value: overdueMilestones, subtitle: contractsLate ? `Across ${contractsLate} contract${contractsLate === 1 ? '' : 's'}` : 'All milestones on time', icon: <FileDoneOutlined />, tone: (overdueMilestones ? 'danger' : 'neutral') as 'danger' | 'neutral' },
+        { title: 'Paid of delivered', value: share(totals.paid, totals.delivered), subtitle: `${formatRand(totals.paid)} paid to SMEs`, icon: <DollarOutlined />, tone: 'warning' as const },
+        { title: 'Value awarded', value: formatRand(totals.value), subtitle: `${totals.active} active contract${totals.active === 1 ? '' : 's'}`, icon: <DollarOutlined />, tone: 'info' as const }
     ]
 
     return (
@@ -252,7 +256,7 @@ export const ContractsView: React.FC<{ programId: string }> = ({ programId }) =>
                 {tiles.slice(0, isMobile ? 2 : undefined).map((t, i) => (
                     <Col key={t.title} xs={12} lg={6}>
                         <motion.div {...rise(i * 0.05)}>
-                            <MetricTile icon={t.icon} tone={t.tone} title={t.title} value={t.value} loading={loading} compact={isMobile} />
+                            <MetricTile icon={t.icon} tone={t.tone} title={t.title} value={t.value} subtitle={isMobile ? undefined : t.subtitle} loading={loading} compact={isMobile} />
                         </motion.div>
                     </Col>
                 ))}

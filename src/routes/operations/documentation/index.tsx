@@ -46,7 +46,9 @@ import {
     CloseCircleOutlined,
     ClockCircleOutlined,
     SortAscendingOutlined,
-    OrderedListOutlined
+    OrderedListOutlined,
+    FieldTimeOutlined,
+    PercentageOutlined
 } from '@ant-design/icons'
 import { SortSelect, type SortOption } from '@/components/workspace'
 
@@ -3004,57 +3006,81 @@ const DocumentationHub: React.FC = () => {
                 />
             ) : (
                 <>
+                    {/* KPIs, not counts: coverage, what's missing and how fast
+                        documents are reviewed. Phones show the first two. */}
                     {activeSegment === 'implementation_plan' && !isDepartmentView && (
                         <Row gutter={[16, 16]}>
                             <Col xs={12} md={12}>
                                 <MetricTile
-                                    icon={<FileTextOutlined />}
-                                    title='Total Plans'
-                                    value={totalPlans}
+                                    icon={<PercentageOutlined />}
+                                    tone='success'
+                                    title={isMobile ? 'Depts with a plan' : 'Departments with a plan'}
+                                    value={expectedDeptIds.length ? `${Math.round((departmentsSubmitted / expectedDeptIds.length) * 100)}%` : '—'}
+                                    subtitle={isMobile ? undefined : `${departmentsSubmitted} of ${expectedDeptIds.length} · ${totalPlans} plans uploaded`}
+                                    compact={isMobile}
                                 />
                             </Col>
                             <Col xs={12} md={12}>
                                 <MetricTile
-                                    icon={<TeamOutlined />}
-                                    title={isMobile ? 'Submitted' : 'Departments Submitted (any period)'}
-                                    value={departmentsSubmitted}
+                                    icon={<WarningOutlined />}
+                                    tone={missingDepartments ? 'danger' : 'success'}
+                                    title={isMobile ? 'Missing' : 'Departments still missing a plan'}
+                                    value={missingDepartments}
+                                    compact={isMobile}
                                 />
                             </Col>
                         </Row>
                     )}
 
-                    {activeSegment === 'weekly_report' && (isDirector || canReviewDocuments) && (
-                        <Row gutter={[16, 16]}>
-                            <Col xs={12} md={12} xl={6}>
-                                <MetricTile
-                                    icon={<FileTextOutlined />}
-                                    title={isMobile ? 'Reports' : 'Reports Submitted This Week'}
-                                    value={weeklyTotal}
-                                />
-                            </Col>
-                            <Col xs={12} md={12} xl={6}>
-                                <MetricTile
-                                    icon={<TeamOutlined />}
-                                    title={isMobile ? 'Depts Submitted' : 'Departments Submitted (This Week)'}
-                                    value={weeklyDeptSubmitted}
-                                />
-                            </Col>
-                            <Col xs={12} md={12} xl={6} style={{ display: isMobile ? 'none' : undefined }}>
-                                <MetricTile
-                                    icon={<WarningOutlined />}
-                                    title='Missing Departments (This Week)'
-                                    value={weeklyDeptMissing}
-                                />
-                            </Col>
-                            <Col xs={12} md={12} xl={6} style={{ display: isMobile ? 'none' : undefined }}>
-                                <MetricTile
-                                    icon={<FileTextOutlined />}
-                                    title='Valid / Pending+Queried (This Week)'
-                                    value={`${weeklyValid} / ${weeklyPendingOrQueried}`}
-                                />
-                            </Col>
-                        </Row>
-                    )}
+                    {activeSegment === 'weekly_report' && (isDirector || canReviewDocuments) && (() => {
+                        const expected = weeklyDeptSubmitted + weeklyDeptMissing
+                        const reviewDays = docPlans
+                            .filter(document => (document as any).validation?.at?.toDate && (document as any).createdAt?.toDate)
+                            .map(document => Math.max(0, dayjs((document as any).validation.at.toDate()).diff(dayjs((document as any).createdAt.toDate()), 'hour') / 24))
+                        const avgReview = reviewDays.length ? reviewDays.reduce((t, d) => t + d, 0) / reviewDays.length : null
+                        return (
+                            <Row gutter={[16, 16]}>
+                                <Col xs={12} md={12} xl={6}>
+                                    <MetricTile
+                                        icon={<PercentageOutlined />}
+                                        tone='success'
+                                        title={isMobile ? 'Depts in' : 'Departments in this week'}
+                                        value={expected ? `${Math.round((weeklyDeptSubmitted / expected) * 100)}%` : '—'}
+                                        subtitle={isMobile ? undefined : `${weeklyDeptSubmitted} of ${expected} · ${weeklyTotal} reports`}
+                                        compact={isMobile}
+                                    />
+                                </Col>
+                                <Col xs={12} md={12} xl={6}>
+                                    <MetricTile
+                                        icon={<WarningOutlined />}
+                                        tone={weeklyDeptMissing ? 'danger' : 'success'}
+                                        title={isMobile ? 'Missing' : 'Missing this week'}
+                                        value={weeklyDeptMissing}
+                                        subtitle={isMobile ? undefined : 'Departments yet to submit'}
+                                        compact={isMobile}
+                                    />
+                                </Col>
+                                <Col xs={12} md={12} xl={6} style={{ display: isMobile ? 'none' : undefined }}>
+                                    <MetricTile
+                                        icon={<CheckCircleOutlined />}
+                                        tone='info'
+                                        title='Validated this week'
+                                        value={weeklyTotal ? `${Math.round((weeklyValid / weeklyTotal) * 100)}%` : '—'}
+                                        subtitle={`${weeklyPendingOrQueried} pending or queried`}
+                                    />
+                                </Col>
+                                <Col xs={12} md={12} xl={6} style={{ display: isMobile ? 'none' : undefined }}>
+                                    <MetricTile
+                                        icon={<FieldTimeOutlined />}
+                                        tone='accent'
+                                        title='Average review time'
+                                        value={avgReview == null ? '—' : `${avgReview < 10 ? avgReview.toFixed(1) : Math.round(avgReview)} days`}
+                                        subtitle='Uploaded to validated'
+                                    />
+                                </Col>
+                            </Row>
+                        )
+                    })()}
 
                     {isInternalOps && (
                         <Row gutter={[16, 16]}>

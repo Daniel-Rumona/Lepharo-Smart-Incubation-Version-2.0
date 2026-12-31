@@ -21,10 +21,9 @@ import {
     EyeOutlined,
     EditOutlined,
     SearchOutlined,
-    FileTextOutlined,
-    ClockCircleOutlined,
     CheckCircleOutlined,
-    CloseCircleOutlined
+    HourglassOutlined,
+    RiseOutlined
 } from '@ant-design/icons'
 import dayjs, { Dayjs } from 'dayjs'
 import {
@@ -113,6 +112,37 @@ const EmployeeLeave = () => {
         const parsed = dayjs(value as any)
         return parsed.isValid() ? parsed.format('DD MMM YYYY') : '—'
     }
+
+    // KPIs, not counts: the status counts sit in the status filter.
+    const leaveKpis = (() => {
+        const today = dayjs().startOf('day')
+        const approved = leaveRequests.filter(request => String(request.status || '').toLowerCase() === 'approved')
+        const next = approved
+            .map(request => dayjs(request.from))
+            .filter(from => from.isValid() && !from.isBefore(today))
+            .sort((a, b) => a.valueOf() - b.valueOf())[0]
+        const onLeaveNow = approved.some(request => {
+            const from = dayjs(request.from)
+            const to = dayjs(request.to)
+            return from.isValid() && to.isValid() && !today.isBefore(from.startOf('day')) && !today.isAfter(to.endOf('day'))
+        })
+        const takenThisYear = approved
+            .filter(request => dayjs(request.from).isValid() && dayjs(request.from).year() === today.year())
+            .reduce((sum, request) => sum + countLeaveDays(request.from, request.to), 0)
+        const pendingAges = leaveRequests
+            .filter(request => request.status === 'pending')
+            .map(request => dayjs(request.appliedDate))
+            .filter(applied => applied.isValid())
+            .map(applied => Math.max(0, today.diff(applied.startOf('day'), 'day')))
+        const decided = requestMetrics.approved + requestMetrics.rejected
+        return {
+            next: onLeaveNow ? 'On leave now' : next ? (next.isSame(today, 'day') ? 'Today' : next.format('D MMM')) : '—',
+            nextSubtitle: onLeaveNow ? 'Enjoy the break' : next ? `In ${next.diff(today, 'day')} day${next.diff(today, 'day') === 1 ? '' : 's'}` : 'No approved leave ahead',
+            takenThisYear,
+            oldestPending: pendingAges.length ? Math.max(...pendingAges) : null,
+            approvalRate: decided ? Math.round((requestMetrics.approved / decided) * 100) : null
+        }
+    })()
 
     const addedByAnotherPerson = (request: any) => {
         const addedBy = String(request?.putByEmail || request?.createdByEmail || '').trim()
@@ -524,50 +554,57 @@ const EmployeeLeave = () => {
                 minHeight: '100vh'
             }}
         >
+            {/* KPIs; the status counts are in the Status filter. Phones show the first two. */}
             <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
-                <Col xs={12} sm={12} xl={6}>
+                {(<Col xs={12} sm={12} xl={6}>
                     <MotionCard>
                         <MetricTile
-                            title='Total Requests'
-                            value={requestMetrics.total}
-                            subtitle={isMobile ? undefined : 'All leave applications'}
+                            title='Next leave'
+                            mobileTitle='Next leave'
+                            value={leaveKpis.next}
+                            subtitle={isMobile ? undefined : leaveKpis.nextSubtitle}
                             compact={isMobile}
-                            icon={<FileTextOutlined />}
+                            icon={<CalendarOutlined />}
                             tone='accent'
                         />
                     </MotionCard>
-                </Col>
-                <Col xs={12} sm={12} xl={6}>
+                </Col>)}
+                {(<Col xs={12} sm={12} xl={6}>
                     <MotionCard>
                         <MetricTile
-                            title='Pending'
-                            value={requestMetrics.pending}
-                            subtitle={isMobile ? undefined : 'Awaiting a decision'}
+                            title='Days taken this year'
+                            mobileTitle='Taken this year'
+                            value={leaveKpis.takenThisYear}
+                            subtitle={isMobile ? undefined : 'Approved working days'}
                             compact={isMobile}
-                            icon={<ClockCircleOutlined />}
-                            tone='warning'
-                        />
-                    </MotionCard>
-                </Col>
-                {!isMobile && (<Col xs={12} sm={12} xl={6}>
-                    <MotionCard>
-                        <MetricTile
-                            title='Approved'
-                            value={requestMetrics.approved}
-                            subtitle='Requests approved'
-                            icon={<CheckCircleOutlined />}
-                            tone='success'
+                            icon={<RiseOutlined />}
+                            tone='info'
                         />
                     </MotionCard>
                 </Col>)}
                 {!isMobile && (<Col xs={12} sm={12} xl={6}>
                     <MotionCard>
                         <MetricTile
-                            title='Rejected'
-                            value={requestMetrics.rejected}
-                            subtitle='Requests declined'
-                            icon={<CloseCircleOutlined />}
-                            tone='danger'
+                            title='Oldest pending request'
+                            mobileTitle='Oldest pending'
+                            value={leaveKpis.oldestPending == null ? '—' : `${leaveKpis.oldestPending} day${leaveKpis.oldestPending === 1 ? '' : 's'}`}
+                            subtitle={isMobile ? undefined : requestMetrics.pending ? `${requestMetrics.pending} awaiting a decision` : 'Nothing waiting'}
+                            compact={isMobile}
+                            icon={<HourglassOutlined />}
+                            tone='warning'
+                        />
+                    </MotionCard>
+                </Col>)}
+                {!isMobile && (<Col xs={12} sm={12} xl={6}>
+                    <MotionCard>
+                        <MetricTile
+                            title='Approval rate'
+                            mobileTitle='Approved'
+                            value={leaveKpis.approvalRate == null ? '—' : `${leaveKpis.approvalRate}%`}
+                            subtitle={isMobile ? undefined : `${requestMetrics.approved} of ${requestMetrics.approved + requestMetrics.rejected} decided`}
+                            compact={isMobile}
+                            icon={<CheckCircleOutlined />}
+                            tone='success'
                         />
                     </MotionCard>
                 </Col>)}
@@ -595,9 +632,9 @@ const EmployeeLeave = () => {
                                         onChange={setStatusFilter}
                                         style={{ width: '100%' }}
                                         options={[
-                                            { value: 'pending', label: 'Pending' },
-                                            { value: 'approved', label: 'Approved' },
-                                            { value: 'rejected', label: 'Rejected' }
+                                            { value: 'pending', label: `Pending (${requestMetrics.pending})` },
+                                            { value: 'approved', label: `Approved (${requestMetrics.approved})` },
+                                            { value: 'rejected', label: `Rejected (${requestMetrics.rejected})` }
                                         ]}
                                     />
                                 </Col>

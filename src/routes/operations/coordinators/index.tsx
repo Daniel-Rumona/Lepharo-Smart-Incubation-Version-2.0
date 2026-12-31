@@ -43,7 +43,7 @@ import { auth, db, functions } from '@/firebase'
 import { useFullIdentity } from '@/hooks/useFullIdentity'
 import { isQuantilytixDomain } from '@/utils/quantilytixAccess'
 import { MotionCard } from '@/components/dashboards/metrics/Header'
-import { MetricTile } from '@/components/dashboards/metrics/MetricTile'
+import { MetricsGrid } from '@/components/dashboards/metrics/MetricsGrid'
 import { EntityAvatar, SortSelect, type SortOption } from '@/components/workspace'
 import './coordinators.css'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
@@ -872,12 +872,24 @@ export const CoordinatorsPage: React.FC = () => {
             0
         )
 
+        const rated = visibleCoordinators.filter(c => Number(c.rating || 0) > 0)
+        const lowRated = rated.filter(c => Number(c.rating) < 3).length
+        const activeLoad = visibleCoordinators.filter(c => c.active)
+        const loadPerActive = activeLoad.length
+            ? activeLoad.reduce((sum, c) => sum + Number(c.assignmentsCount || 0), 0) / activeLoad.length
+            : 0
+        const unassignedActive = activeLoad.filter(c => !Number(c.assignmentsCount || 0)).length
+
         return {
             total,
             active,
             inactive: Math.max(0, total - active),
             averageRating,
-            totalAssignments
+            totalAssignments,
+            ratedCount: rated.length,
+            lowRated,
+            loadPerActive,
+            unassignedActive
         }
     }, [visibleCoordinators])
 
@@ -1443,8 +1455,8 @@ export const CoordinatorsPage: React.FC = () => {
                         placeholder='Status'
                         style={{ width: '100%' }}
                         options={[
-                            { label: 'Active', value: 'active' },
-                            { label: 'Inactive', value: 'inactive' }
+                            { label: `Active (${totals.active})`, value: 'active' },
+                            { label: `Inactive (${totals.inactive})`, value: 'inactive' }
                         ]}
                     />
                 </Col>
@@ -1544,8 +1556,8 @@ export const CoordinatorsPage: React.FC = () => {
                     onChange={value => setStatusFilter(value)}
                     placeholder='Status'
                     options={[
-                        { label: 'Active', value: 'active' },
-                        { label: 'Inactive', value: 'inactive' }
+                        { label: `Active (${totals.active})`, value: 'active' },
+                        { label: `Inactive (${totals.inactive})`, value: 'inactive' }
                     ]}
                 />
             </div>
@@ -1624,58 +1636,18 @@ export const CoordinatorsPage: React.FC = () => {
                 <title>Coordinators | Smart Incubation</title>
             </Helmet>
 
-            <Row data-guide='coordinator-metrics' gutter={isMobile ? [10, 10] : [16, 16]} style={{ marginBottom: 16 }}>
-                <Col xs={12} md={12} xl={6}>
-                    <MetricTile
-                        icon={<TeamOutlined />}
-                        tone='accent'
-                        title='Total Coordinators'
-                        mobileTitle='Total'
-                        compact={isMobile}
-                        value={totals.total}
-                        subtitle={isMobile ? undefined : 'Deduped view'}
-                    />
-                </Col>
-
-                <Col xs={12} md={12} xl={6}>
-                    <MetricTile
-                        icon={<CheckCircleOutlined />}
-                        tone='success'
-                        title='Active Coordinators'
-                        mobileTitle='Active'
-                        compact={isMobile}
-                        value={totals.active}
-                        subtitle={isMobile ? undefined : `${totals.inactive} inactive`}
-                    />
-                </Col>
-
-                {/* Phones show two tiles: Total and Active. */}
-                {!isMobile && <Col xs={12} md={12} xl={6}>
-                    <MetricTile
-                        icon={<StarOutlined />}
-                        tone='warning'
-                        title='Average Rating'
-                        mobileTitle='Avg rating'
-                        compact={isMobile}
-                        value={totals.averageRating.toFixed(1)}
-                        subtitle='Across visible coordinators'
-                        mobileSubtitle='Visible ones'
-                    />
-                </Col>}
-
-                {!isMobile && <Col xs={12} md={12} xl={6}>
-                    <MetricTile
-                        icon={<UserSwitchOutlined />}
-                        tone='info'
-                        title='Assignments'
-                        mobileTitle='Assigned'
-                        compact={isMobile}
-                        value={totals.totalAssignments}
-                        subtitle='Mapped across all assignees'
-                        mobileSubtitle='All assignees'
-                    />
-                </Col>}
-            </Row>
+            {/* KPIs, not counts: status counts sit in the Status filter. Phones show the first two. */}
+            <div data-guide='coordinator-metrics' style={{ marginBottom: 16 }}>
+                <MetricsGrid
+                    gutter={isMobile ? [10, 10] : [16, 16]}
+                    metrics={[
+                        { key: 'rating', icon: <StarOutlined />, tone: 'warning', title: 'Average rating', mobileTitle: 'Avg rating', value: totals.ratedCount ? totals.averageRating.toFixed(1) : '—', subtitle: totals.ratedCount ? `${totals.ratedCount} rated coordinators` : 'No ratings yet', important: true },
+                        { key: 'load', icon: <UserSwitchOutlined />, tone: 'info', title: 'Assignments per active coordinator', mobileTitle: 'Load each', value: totals.loadPerActive ? totals.loadPerActive.toFixed(1) : '0', subtitle: `${totals.totalAssignments} assignments across ${totals.active} active`, important: true },
+                        { key: 'idle', icon: <TeamOutlined />, tone: totals.unassignedActive ? 'danger' : 'neutral', title: 'Active with no assignments', value: totals.unassignedActive, subtitle: 'Capacity not in use' },
+                        { key: 'low', icon: <CheckCircleOutlined />, tone: totals.lowRated ? 'danger' : 'success', title: 'Rated below 3', value: totals.lowRated, subtitle: 'May need support' }
+                    ]}
+                />
+            </div>
 
             {isMobile ? (
                 <>
