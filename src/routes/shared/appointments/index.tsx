@@ -7335,22 +7335,29 @@ const Appointments: React.FC<AppointmentsProps> = ({ calendarMode = false, canSc
                     </header>
                     <div className="mv-detail-body">
                         <p className="ap-readonly-note">Run by {department}. You can see it here but not change it.</p>
-                        <div className="ws-rows" aria-label="SMEs">
+                        <p className="ap-roster-summary">
+                            {(() => {
+                                const attended = members.filter(member => ['attended', 'partially_attended'].includes(getMemberAttendanceOutcome(row, member))).length
+                                const recorded = members.some(member => getMemberAttendanceOutcome(row, member) !== 'unverified')
+                                return recorded
+                                    ? `${attended} of ${members.length} ${members.length === 1 ? 'SME' : 'SMEs'} attended`
+                                    : `${members.length} ${members.length === 1 ? 'SME' : 'SMEs'} invited`
+                            })()}
+                        </p>
+                        <ul className="ap-roster">
                             {members.map(member => {
                                 const label = memberLabel(member)
                                 return (
-                                    <div key={member.id || member.participantId} className="ws-row ap-row is-static">
-                                        <div className="ws-row-main">
-                                            <div className="ws-row-name">{member.participantName || 'SME'}</div>
-                                            {member.interventionTitle && <div className="ws-row-meta">{member.interventionTitle}</div>}
+                                    <li key={member.id || member.participantId} className="ap-roster-item">
+                                        <div className="ap-roster-main">
+                                            <div className="ap-roster-name">{member.participantName || 'SME'}</div>
+                                            {member.interventionTitle && <div className="ap-roster-meta">{member.interventionTitle}</div>}
                                         </div>
-                                        <div className="ws-row-side">
-                                            <StatusPill tone={label.tone}>{label.text}</StatusPill>
-                                        </div>
-                                    </div>
+                                        <StatusPill tone={label.tone}>{label.text}</StatusPill>
+                                    </li>
                                 )
                             })}
-                        </div>
+                        </ul>
                     </div>
                 </MotionCard>
             </div>
@@ -8638,7 +8645,8 @@ const Appointments: React.FC<AppointmentsProps> = ({ calendarMode = false, canSc
                 onRangeChange={setReviewRange}
                 onDateChange={value => setReviewDate(value || dayjs())}
                 // All sessions: the review has its own date range, and the list's filters mustn't narrow the report.
-                groupedDisplayAppointments={allDisplayAppointments}
+                // Calendar mode: the user's own department's sessions, not every department they can see.
+                groupedDisplayAppointments={calendarMode ? allDisplayAppointments.filter(isOwnAppointment) : allDisplayAppointments}
                 derivedStatus={derivedStatus as any}
                 getDisplayRowMembers={getDisplayRowMembers as any}
                 getAttendanceCounts={getAttendanceCounts as any}
