@@ -169,7 +169,9 @@ export const DashboardLoader: React.FC<{
      * use it when the user should still see what they were working on (saves).
      */
     backdrop?: 'solid' | 'translucent'
-}> = ({ label = 'Just a moment', overlay = false, backdrop = 'solid' }) => {
+    /** Inline only: shown under the label, e.g. a Reload button when loading stalls. */
+    action?: React.ReactNode
+}> = ({ label = 'Just a moment', overlay = false, backdrop = 'solid', action }) => {
     const { token } = theme.useToken()
 
     if (overlay) {
@@ -221,6 +223,7 @@ export const DashboardLoader: React.FC<{
                 <p className='dl-label' style={{ color: token.colorTextSecondary }}>
                     {label}
                 </p>
+                {action ? <div style={{ marginTop: 14 }}>{action}</div> : null}
             </div>
         </div>
     )
