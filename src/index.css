@@ -88,7 +88,13 @@ body {
 
     .ant-modal:not(.workspace-more-modal):not(.auth-modal):not(.howto-modal):not(.story-reader-modal) .ant-modal-content {
         max-height: 92vh;
+        /* The visible screen: on iOS vh includes the space under the
+           browser's toolbars, which left a sheet's end out of reach. */
+        max-height: 92dvh;
         overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
+        touch-action: pan-y;
         border-radius: 20px 20px 0 0;
         padding-bottom: max(20px, env(safe-area-inset-bottom));
     }

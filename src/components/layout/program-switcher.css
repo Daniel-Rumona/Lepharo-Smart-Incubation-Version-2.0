@@ -39,18 +39,30 @@
 }
 
 /* --- Sheet ------------------------------------------------------------------ */
-.psw-root .ant-drawer-content-wrapper {
-    max-height: 85vh;
-}
-
 .psw-sheet.ant-drawer-content {
+    /* dvh follows the visible screen: vh on iOS includes the space under
+       the browser's toolbars, which pushed the sheet's end out of reach. */
+    max-height: 85vh;
+    max-height: 85dvh;
     border-radius: 20px 20px 0 0;
     background: var(--app-surface-raised, var(--app-surface));
 }
 
-.psw-sheet .ant-drawer-body {
+.psw-sheet .ant-drawer-wrapper-body {
     display: flex;
     flex-direction: column;
+    min-height: 0;
+    max-height: inherit;
+}
+
+/* The body scrolls (handle and title scroll away with the list). */
+.psw-sheet .ant-drawer-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
     padding: 0 12px calc(12px + env(safe-area-inset-bottom));
 }
 
@@ -98,9 +110,7 @@
 }
 
 .psw-list {
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    max-height: 62vh;
+    padding-bottom: 4px;
 }
 
 .psw-group {

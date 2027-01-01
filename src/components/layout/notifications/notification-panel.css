@@ -362,14 +362,25 @@ html[data-theme="dark"] .notif-panel-filter.is-active {
 }
 
 /* --- Phones: bottom sheet -------------------------------------------------- */
-.notif-sheet-root .ant-drawer-content-wrapper {
-    max-height: 88vh;
-}
 .notif-sheet.ant-drawer-content {
+    max-height: 88vh;
+    max-height: 88dvh;
     border-radius: 20px 20px 0 0;
     background: var(--app-surface-raised, var(--app-surface));
 }
+.notif-sheet .ant-drawer-wrapper-body {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: inherit;
+}
 .notif-sheet .ant-drawer-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
     padding: 0 0 env(safe-area-inset-bottom);
 }
 .notif-sheet-handle {
@@ -388,7 +399,8 @@ html[data-theme="dark"] .notif-panel-filter.is-active {
     padding: 6px 10px 12px;
 }
 .notif-sheet .notif-panel-list {
-    max-height: 60vh;
+    max-height: none;
+    overflow: visible;
 }
 .notif-sheet .notif-panel-row {
     padding-block: 12px;

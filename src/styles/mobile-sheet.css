@@ -19,6 +19,8 @@
   .mobile-sheet .ant-modal-content {
     border-radius: 16px 16px 0 0;
     max-height: 90vh;
+    /* The visible screen, not the one behind the browser's toolbars. */
+    max-height: 90dvh;
     display: flex;
     flex-direction: column;
     padding-bottom: calc(20px + env(safe-area-inset-bottom));
@@ -27,6 +29,9 @@
   .mobile-sheet .ant-modal-body {
     padding-bottom: 8px;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
     flex: 1 1 auto;
     min-height: 0;
   }
