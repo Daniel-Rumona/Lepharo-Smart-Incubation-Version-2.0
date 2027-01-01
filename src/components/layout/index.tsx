@@ -102,6 +102,7 @@ import { DepartmentRoleKey, useDepartmentRoles } from "@/services/departmentRole
 import { usesOversightCalendar } from "@/routes/shared/calendar/oversightCalendar";
 import { safeLocal } from "@/utils/safeStorage";
 import { RouteFallback } from "@/components/layout/RouteFallback";
+import { ProgramSwitcherSheet, type ProgramOption } from "./ProgramSwitcherSheet";
 import { DashboardLoader } from "./DashboardLoader";
 import { WaitingForYouPrompt } from "@/components/incubatee/PendingDevPlanPrompt";
 import { SmeWaitingProvider } from "@/components/incubatee/SmeWaiting";
@@ -3574,6 +3575,15 @@ export const CustomLayout: React.FC = () => {
                 title={resolveProgramLabel(activeProgramId) || "Select programme"}
             >
                 <FundProjectionScreenOutlined className="workspace-program-icon" />
+                {isMobile ? (
+                    <ProgramSwitcherSheet
+                        value={activeProgramId}
+                        options={programOptions as ProgramOption[]}
+                        onChange={handleProgramChange}
+                        loading={loadingPrograms}
+                        currentLabel={resolveProgramLabel(activeProgramId) || "Select programme"}
+                    />
+                ) : (
                 <Select
                     aria-label="Select programme"
                     allowClear={false}
@@ -3589,7 +3599,10 @@ export const CustomLayout: React.FC = () => {
                     options={programOptions}
                     placeholder="Select programme"
                     popupMatchSelectWidth={false}
+                    // Long names wrap inside the screen instead of running off it.
+                    popupClassName="workspace-program-popup"
                 />
+                )}
             </div>
         );
     };

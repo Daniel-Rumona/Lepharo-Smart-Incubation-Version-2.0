@@ -195,6 +195,12 @@ export function useNotificationCenter() {
         return () => unsubscribers.forEach((fn) => fn())
     }, [user?.uid, user?.role, notification])
 
+    /** In "This programme": notifications the switch is hiding (other programmes). */
+    const hiddenByScope = useMemo(
+        () => (scopedProgramId ? Object.values(byId).filter((n) => !inProgramScope(n, scopedProgramId)).length : 0),
+        [byId, scopedProgramId]
+    )
+
     const notifications = useMemo(
         () => Object.values(byId)
             .filter((n) => inProgramScope(n, scopedProgramId))
@@ -242,6 +248,7 @@ export function useNotificationCenter() {
         unreadCount,
         /** Only offered while a single programme is active. */
         canScope: !!activeProgramId,
+        hiddenByScope,
         scope,
         setScope,
         isUnread,
