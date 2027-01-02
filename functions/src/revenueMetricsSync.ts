@@ -1,7 +1,7 @@
 import { scheduledJob } from "./cronHeartbeat";
 import * as logger from "firebase-functions/logger";
 import { admin, db } from "./firebase";
-import { QUANTNOW_BASE_URL, QUANTNOW_SECRETS, loginToQuantNow } from "./quantNowAuth";
+import { QUANTNOW_BASE_URL, loginToQuantNow } from "./quantNowAuth";
 
 // QuantNow has no Firestore persistence of its own - the Finance page reads it
 // live, per SME company, keyed by email (see routes/operations/finance/index.tsx).
@@ -94,7 +94,6 @@ export const revenueMetricsSyncCron = scheduledJob("revenueMetricsSyncCron",
     timeZone: "Africa/Johannesburg",
     timeoutSeconds: 540,
     maxInstances: 1,
-    secrets: QUANTNOW_SECRETS,
   },
   async () => {
     const heartbeatRef = db.collection("systemHeartbeats").doc("revenueMetricsSyncCron");
