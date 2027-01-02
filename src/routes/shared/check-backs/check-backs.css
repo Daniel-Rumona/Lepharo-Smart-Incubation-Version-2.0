@@ -1,0 +1,31 @@
+/* Check-backs page. */
+.cb-page {
+    min-height: 100vh;
+    padding: 24px;
+}
+
+@media (max-width: 767px) {
+    .cb-page {
+        padding: 8px 12px 16px;
+    }
+
+    /* Search, switch and list sit on the page, not in a card. */
+    .ant-card.cb-plain {
+        background: transparent !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+    }
+
+    .ant-card.cb-plain > .ant-card-body {
+        padding: 0 !important;
+    }
+
+    .cb-plain-filter {
+        padding: 0 !important;
+        background: transparent !important;
+        border: 0 !important;
+        box-shadow: none !important;
+        overflow: visible !important;
+    }
+}
