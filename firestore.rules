@@ -6,12 +6,23 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
+    // ==== TRANSITIONAL RULES ====
+    // These rules serve two apps on one database while testers try the new
+    // version: the current app (this repo) and the new version. Everything
+    // marked TRANSITIONAL keeps the current app working and is removed at
+    // switch-over, when every SME login has users/{uid}.participantId:
+    //  - 'admin' is a super-admin (the current app's top role);
+    //  - an SME also owns a participant / application by its email;
+    //  - self-registration may set companyCode;
+    //  - SME role spellings ('Incubatee') are compared case-insensitively.
+
     // Global super-admin escape hatch for collection-wide admin tooling.
     // Prefer the custom claim when present; fall back to the users/{uid} role.
+    // TRANSITIONAL: 'admin' is included, as it is in the current live rules.
     function isSuperAdmin() {
       return request.auth != null && (
-        request.auth.token.role in ['system_admin', 'superadmin'] ||
-        currentUser().role in ['system_admin', 'superadmin']
+        request.auth.token.get('role', '') in ['system_admin', 'superadmin', 'admin'] ||
+        currentUser().get('role', '') in ['system_admin', 'superadmin', 'admin']
       );
     }
 
@@ -51,13 +62,36 @@ service cloud.firestore {
     // ---- SME ownership ----
     // An SME is its login (uid) and the participant record linked to it:
     // users/{uid}.participantId, set only by the server (linkMySmeAccount).
-    // Email is contact data and grants nothing (docs/sme-identity-migration-plan.md).
+    // Email is contact data and grants nothing (docs/sme-identity-migration-plan.md)
+    // -- except, TRANSITIONALLY, for logins not linked yet (see below).
     function ownsParticipant(pid) {
-      return request.auth != null && pid is string && pid != '' &&
-        hasProfile() && currentUser().get('participantId', '') == pid;
+      return request.auth != null && pid is string && pid != '' && (
+        (hasProfile() && currentUser().get('participantId', '') == pid) ||
+        participantDocIsMine(pid)
+      );
     }
-    // Department freezes (functions/src/smeServiceFreeze.ts) copied onto the
-    // SME's login: a frozen department's services, or all of them, are closed.
+    // TRANSITIONAL: the current app finds an SME's records by the email of
+    // their login, and almost no SME login has participantId yet. Firebase
+    // Auth stores emails in lower case and one email has one login.
+    function myEmail() {
+      return request.auth != null ? request.auth.token.get('email', '') : '';
+    }
+    function isMyEmail(value) {
+      return myEmail() != '' && value is string && value.lower() == myEmail().lower();
+    }
+    function isSmeLogin() {
+      return hasProfile() && myRole() in ['incubatee', 'participant', 'applicant'];
+    }
+    function participantDocIsMine(pid) {
+      let path = /databases/$(database)/documents/participants/$(pid);
+      return exists(path) && (
+        get(path).data.get('uid', '') == request.auth.uid ||
+        get(path).data.get('createdByUid', '') == request.auth.uid ||
+        (isSmeLogin() && isMyEmail(get(path).data.get('email', '')))
+      );
+    }
+    // Department freezes (new version's functions/src/smeServiceFreeze.ts) copied
+    // onto the SME's login: a frozen department's services, or all of them, are closed.
     function servicesFrozenFor(departmentId) {
       return hasProfile() && (currentUser().get('servicesFrozenAll', false) == true ||
         currentUser().get('incubationExited', false) == true ||
@@ -65,7 +99,8 @@ service cloud.firestore {
           departmentId in currentUser().get('servicesFrozenDepartmentIds', [])));
     }
     function ownsApplicationData(data) {
-      return ownsParticipant(data.get('participantId', ''));
+      return ownsParticipant(data.get('participantId', '')) ||
+        (isSmeLogin() && (isMyEmail(data.get('email', '')) || isMyEmail(data.get('applicantEmail', ''))));
     }
     function ownsApplication(appId) {
       return appId is string && appId != '' &&
@@ -154,9 +189,16 @@ service cloud.firestore {
     match /users/{userId} {
       function privilegedUserFields() {
         return ['role', 'departmentId', 'department', 'departmentName', 'assignedBranch', 'branchId',
-          'assignedPrograms', 'participantId', 'trainingRole', 'trainingAttendeeId', 'companyCode',
+          'assignedPrograms', 'participantId', 'trainingRole', 'trainingAttendeeId', 'trainingEnrollmentId', 'trainingId', 'companyCode',
           'status', 'permissions', 'acceptance', 'lineManagerId', 'lineManagerSource',
+          'departmentIds', 'departmentGrants', 'departmentSwitchedAt',
           'servicesFrozenDepartmentIds', 'servicesFrozenAll', 'incubationExited'];
+      }
+      // Which departments someone may switch into, and who gave them: written
+      // only by the server (new version's functions/src/departmentAccess.ts),
+      // which checks an HOD gives only departments they hold.
+      function departmentAccessFields() {
+        return ['departmentIds', 'departmentGrants', 'departmentSwitchedAt'];
       }
       // Who reports to whom decides who sees performance records.
       function lineManagerFields() {
@@ -168,28 +210,54 @@ service cloud.firestore {
       allow read, write: if isSuperAdmin();
 
       // Own doc. Self-registration creates it as an SME (registration/index.tsx).
+      // TRANSITIONAL: the current app's registration and welcome wizard set
+      // companyCode (from the ?code= link), and onboarding rewrites the role
+      // as 'Incubatee'. Neither can make the login anything but an SME.
+      function smeSelfFields() {
+        return ['companyCode'];
+      }
+      function staysSme() {
+        return request.resource.data.get('role', '').lower().trim() == 'incubatee' &&
+          (resource == null || resource.data.get('role', '').lower().trim() in ['incubatee', 'participant', 'applicant', '']);
+      }
       allow get: if request.auth != null && request.auth.uid == userId;
       allow create: if request.auth != null && request.auth.uid == userId &&
-        request.resource.data.get('role', '') == 'incubatee' &&
-        !request.resource.data.keys().hasAny(privilegedUserFields().removeAll(['role']));
+        staysSme() &&
+        !request.resource.data.keys().hasAny(privilegedUserFields().removeAll(['role']).removeAll(smeSelfFields()));
       allow update: if request.auth != null && request.auth.uid == userId &&
         !request.resource.data.diff(resource.data).affectedKeys().hasAny(privilegedUserFields());
+      allow update: if request.auth != null && request.auth.uid == userId && staysSme() &&
+        !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(privilegedUserFields().removeAll(['role']).removeAll(smeSelfFields()));
 
       // Staff read the directory and manage other people's docs (user
       // management, HR, application decisions), but not admins' docs.
       allow read: if isStaff();
       allow create: if isStaff() && request.auth.uid != userId && !isAdminRole(request.resource.data) &&
+        !request.resource.data.keys().hasAny(departmentAccessFields()) &&
         (canOverseePerformance() || !request.resource.data.keys().hasAny(lineManagerFields()));
       allow update: if isStaff() && request.auth.uid != userId &&
         !isAdminRole(resource.data) && !isAdminRole(request.resource.data) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(departmentAccessFields()) &&
         (canOverseePerformance() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(lineManagerFields()));
       allow delete: if isStaff() && request.auth.uid != userId && !isAdminRole(resource.data);
+      // TRANSITIONAL: the director manages admin accounts in the current
+      // app's User Management, as the live rules allow -- never their own doc.
+      allow create: if hasProfile() && myRole() == 'director' && request.auth.uid != userId &&
+        !request.resource.data.keys().hasAny(departmentAccessFields());
+      allow update: if hasProfile() && myRole() == 'director' && request.auth.uid != userId &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(departmentAccessFields());
 
       // External logins see staff profiles (facilitators, HODs), their own doc
       // by email or uid query, and funders the task assignee list.
       allow get: if request.auth != null && resource.data.get('role', '').lower().trim() in staffRoles();
       allow read: if resource.data.get('uid', '') == request.auth.uid;
       allow read: if isFunderUser();
+      // TRANSITIONAL: the current app finds the SME's own doc by email, and
+      // looks up one person by email (facilitator, signer) with limit(1).
+      // The limit keeps the directory from being listed wholesale.
+      allow read: if request.auth != null && resource.data.email == request.auth.token.email;
+      allow list: if isSmeLogin() && request.query.limit != null && request.query.limit <= 1;
 
       match /{subcollection}/{rest=**} {
         allow read, write: if request.auth != null && request.auth.uid == userId;
@@ -200,15 +268,15 @@ service cloud.firestore {
     match /branches/{branchId} {
       // Names and operating hours; SME and funder screens show them too.
       allow read: if request.auth != null;
-      allow create: if request.auth != null && 
+      allow create: if request.auth != null &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'director';
-      allow update, delete: if request.auth != null && 
+      allow update, delete: if request.auth != null &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'director';
     }
 
     // Branch assignment audit - read only for directors and admins
     match /branchAssignmentAudit/{auditId} {
-      allow read: if request.auth != null && 
+      allow read: if request.auth != null &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['director', 'system_admin'];
       allow write: if false; // Only system/server can write audit logs
     }
@@ -217,7 +285,7 @@ service cloud.firestore {
     // them: records store only a departmentId and look the name up here.
     match /departments/{departmentId} {
       allow read: if request.auth != null;
-      allow create: if request.auth != null && 
+      allow create: if request.auth != null &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'director';
       allow update, delete: if request.auth != null &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'director';
@@ -302,7 +370,7 @@ service cloud.firestore {
         return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
       }
       function isSme() {
-        return libraryUser().role in ['incubatee', 'participant'];
+        return libraryUser().get('role', '').lower().trim() in ['incubatee', 'participant'];
       }
       function isOperations() {
         return libraryUser().role == 'operations';
@@ -400,7 +468,14 @@ service cloud.firestore {
             currentUser().get('trainingRole', '') != 'employee' && (
             data.get('smeId', '') == request.auth.uid ||
             (currentUser().get('participantId', '') != '' &&
-              data.get('smeId', '') == currentUser().get('participantId', ''))
+              data.get('smeId', '') == currentUser().get('participantId', '')) ||
+            // A training's director keeps their training invitations (smeId is
+            // the enrolment) after it opened up as a programme and participantId
+            // became their programme SME record. Set only by the server.
+            (currentUser().get('trainingEnrollmentId', '') != '' &&
+              data.get('smeId', '') == currentUser().get('trainingEnrollmentId', '')) ||
+            // TRANSITIONAL: an SME login not linked yet, by its participant's email.
+            (isSmeLogin() && participantDocIsMine(data.get('smeId', '')))
           ))
         );
       }
@@ -565,7 +640,7 @@ service cloud.firestore {
           request.resource.data.smeAnswer in ['yes', 'partly', 'no'] &&
           !resource.data.keys().hasAny(['smeAnswer']) &&
           resource.data.smeCheckIn == true &&
-          currentUser().role == 'incubatee' &&
+          isSmeLogin() &&
           ownsParticipant(resource.data.get('participantId', ''))
         )
       );
@@ -778,6 +853,9 @@ service cloud.firestore {
       // An applicant schedules a follow-up on their own inquiry, assigned to themselves.
       allow create: if request.auth != null && request.resource.data.assignedTo == request.auth.uid;
       allow read: if request.auth != null && resource.data.assignedTo == request.auth.uid;
+      // TRANSITIONAL: the current app stamps the new follow-up's own id onto it.
+      allow update: if request.auth != null && resource.data.assignedTo == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['id']);
 
       // A department coordinator a follow-up is escalated to (escalatedToUids) can read it
       // and work it: mark it done, reschedule it or hand it back. Their list query filters
@@ -930,6 +1008,20 @@ service cloud.firestore {
       allow read: if academyAuthor() || (request.auth != null && (resource.data.learnerId == request.auth.uid || resource.data.owner == request.auth.uid));
       allow write: if false;
     }
+    // Funding register follows the existing academy staff access policy.
+    match /trainingFundingOpportunities/{opportunityId} {
+      allow read: if academyAuthor();
+      allow create: if academyAuthor() && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.updatedBy == request.auth.uid && request.resource.data.revision == 1;
+      allow update: if academyAuthor() && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.revision == resource.data.revision + 1;
+      match /history/{historyId} {
+        allow read: if academyAuthor();
+        allow create: if academyAuthor() && request.resource.data.actorId == request.auth.uid;
+      }
+    }
     // Trainings: name/duration/centers/categories set up by Training Academy staff.
     match /trainings/{trainingId} {
       allow read: if request.auth != null;
@@ -1046,6 +1138,13 @@ service cloud.firestore {
         (
           data.keys().hasAny(['audience']) && data.audience == 'role' &&
           data.keys().hasAny(['recipientRoles']) && currentUser().role in data.recipientRoles
+        ) ||
+        // TRANSITIONAL: the current app addresses role notifications with
+        // recipientRoles alone (no audience marker), as the live rules allow.
+        // Only staff, and only docs not addressed to named people.
+        (
+          isStaff() && !data.keys().hasAny(['recipientIds']) &&
+          data.keys().hasAny(['recipientRoles']) && currentUser().role in data.recipientRoles
         );
     }
     match /notifications/{notificationId} {
@@ -1096,7 +1195,9 @@ service cloud.firestore {
         request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         currentUser().role is string &&
-        currentUser().role.lower().trim() in ['projectadmin', 'operations']
+        // TRANSITIONAL: director and the project-admin spellings, who reach
+        // the current app's Programs page today.
+        currentUser().role.lower().trim() in ['projectadmin', 'project admin', 'project_admin', 'operations', 'director']
       );
     }
     match /programs/{programId} {
@@ -1134,7 +1235,8 @@ service cloud.firestore {
         request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         currentUser().role is string &&
-        currentUser().role.lower().trim() in ['projectadmin', 'operations', 'coordinator']
+        // TRANSITIONAL: director too, as in the current app.
+        currentUser().role.lower().trim() in ['projectadmin', 'operations', 'coordinator', 'director']
       );
     }
     match /reports/{reportId} {
@@ -1226,6 +1328,7 @@ service cloud.firestore {
       function isMyParticipant(data) {
         return request.auth != null && (
           ownsParticipant(participantId) ||
+          (isSmeLogin() && isMyEmail(data.get('email', ''))) ||
           data.get('uid', '') == request.auth.uid ||
           (data.get('uid', '') == '' && data.get('createdByUid', '') == request.auth.uid)
         );
@@ -1239,6 +1342,10 @@ service cloud.firestore {
         request.resource.data.get('createdByUid', '') == request.auth.uid &&
         !request.resource.data.keys().hasAny(['uid', 'incubationStatus', 'exitedProgramIds', 'lastExitedAt']) &&
         hasProfile() && myRole() == 'incubatee' && currentUser().get('participantId', '') == '';
+      // TRANSITIONAL: the current app's applicant profile creates the record
+      // with the login's email and no createdByUid.
+      allow create: if isSmeLogin() && isMyEmail(request.resource.data.get('email', '')) &&
+        !request.resource.data.keys().hasAny(['uid', 'incubationStatus', 'exitedProgramIds', 'lastExitedAt']) && currentUser().get('participantId', '') == '';
       allow update: if isMyParticipant(resource.data) &&
         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['uid', 'createdByUid', 'incubationStatus', 'exitedProgramIds', 'lastExitedAt']);
     }
@@ -1259,13 +1366,16 @@ service cloud.firestore {
       allow update: if ownsApplicationData(resource.data) && ownsApplicationData(request.resource.data) &&
         !request.resource.data.diff(resource.data).affectedKeys().hasAny([
           'applicationStatus', 'status', 'decision', 'participantId', 'programId', 'email',
-          'applicantEmail', 'acceptedAt', 'acceptedBy', 'romSignatureURL', 'aiEvaluation',
-          'aiEvaluationStatus', 'incubationStatus', 'incubationStatusChangedAt', 'incubationStatusReason',
+          'applicantEmail', 'acceptedAt', 'acceptedBy', 'romSignatureURL',
+          'incubationStatus', 'incubationStatusChangedAt', 'incubationStatusReason',
           'incubationStatusHistory', 'incubationStatusActivityAt', 'lastParticipationAt', 'inactivityBaselineAt', 'inactivityBaselineSource',
           'exitQualified', 'incubationStatusCheckedAt',
           'departmentEngagement', 'serviceFreeze', 'incubationStatusSource', 'statusBeforeFreezeExit',
           'exitedAt', 'exitType', 'exitGrounds', 'exitReason', 'exitCaseId'
         ]);
+      // aiEvaluation / aiEvaluationStatus: TRANSITIONAL, the current app's
+      // onboarding stores the AI evaluation from the browser. At switch-over
+      // add them back to the list above (the new version sets them server-side).
 
       // agreements, complianceDocuments, ... An SME uploads documents as
       // pending; only staff mark them valid.
@@ -1303,13 +1413,13 @@ service cloud.firestore {
     }
 
     // Department freezes on an SME's services: staff read them; only Cloud
-    // Functions write them (smeServiceFreeze.ts), and lifted ones are kept.
+    // Functions write them (new version's smeServiceFreeze.ts), and lifted ones are kept.
     match /smeServiceFreezes/{freezeId} {
       allow read: if isStaff();
       allow write: if false;
     }
 
-    // Exit cases (LEP QMS 112 F / 160 F), written only by smeExit.ts.
+    // Exit cases (LEP QMS 112 F / 160 F), written only by the new version's smeExit.ts.
     match /smeExits/{caseId} {
       allow read: if isStaff();
       allow write: if false;
@@ -1411,6 +1521,11 @@ service cloud.firestore {
       return isSuperAdmin() || (isStaff() && myDepartmentId() != '' && data.get('department', '') == myDepartmentId());
     }
     match /formTemplates/{templateId} {
+      // TRANSITIONAL: the current app has no department ownership for
+      // surveys (editing a shared template stamps the editor's department;
+      // staff without a department send surveys), so staff keep the access
+      // they have today. Remove at switch-over.
+      allow read, write: if isStaff();
       allow read: if isStaff();
       allow create: if isStaff() &&
         request.resource.data.get('department', '') in [myDepartmentId(), ''];
@@ -1420,6 +1535,11 @@ service cloud.firestore {
       allow delete: if ownsSurveyDept(resource.data);
     }
     match /sentForms/{formId} {
+      // TRANSITIONAL: see formTemplates above.
+      allow read, write: if isStaff();
+      match /responses/{responseId} {
+        allow write: if isStaff();
+      }
       allow read: if isStaff() || isSentFormRecipient(resource.data);
       allow create: if ownsSurveyDept(request.resource.data);
       allow update: if ownsSurveyDept(resource.data) &&
@@ -1440,6 +1560,17 @@ service cloud.firestore {
       allow read: if request.auth != null && resource.data.get('requestedByUid', '') == request.auth.uid;
       allow create: if request.auth != null && request.resource.data.get('requestedByUid', '') == request.auth.uid &&
         !servicesFrozenFor(request.resource.data.get('departmentId', ''));
+      // TRANSITIONAL: the current app records the requester by name, not uid,
+      // and only ever files a new pending request.
+      allow create: if isSmeLogin() && request.resource.data.get('status', '') == 'pending' &&
+        !request.resource.data.keys().hasAny(['requestedByUid']) &&
+        !servicesFrozenFor(request.resource.data.get('departmentId', ''));
+    }
+
+    // TRANSITIONAL: the current app's /leave page (reachable by URL from any
+    // login) creates the visitor's own balance doc when it is missing.
+    match /leaveBalances/{userId} {
+      allow read, create: if request.auth != null && request.auth.uid == userId;
     }
 
     match /userSessions/{sessionId} {
@@ -1455,7 +1586,7 @@ service cloud.firestore {
       allow update: if request.auth != null && resource.data.uid == request.auth.uid &&
         request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['title', 'activeMs', 'totalMs', 'actionCount', 'actions', 'lastSeenAt', 'ended',
-            // Load time, written once per visit by src/utils/usageTracking.ts.
+            // Load time, written once per visit by the new version's src/utils/usageTracking.ts.
             'readyMs', 'appStartMs']);
     }
 
@@ -1470,6 +1601,12 @@ service cloud.firestore {
         request.auth.token.get('email', '').lower() == 'daniel@quantilytix.co.za';
     }
     match /featureGovernance/{featureId} {
+      // TRANSITIONAL: the current app's What's New lists releases by
+      // companyCode for every staff login, and its admin Features page lets
+      // admins log and edit items without accessIds (no live doc has them).
+      // Both work today; remove at switch-over.
+      allow read: if isStaff();
+      allow write: if isSuperAdmin();
       allow read: if isGovernanceOwner() ||
         (request.auth != null && request.auth.uid in resource.data.accessIds) ||
         (request.auth != null && resource.data.status == 'released' &&
@@ -1504,6 +1641,13 @@ service cloud.firestore {
     // staff fallback below.
     match /tasks/{taskId} {
       allow read: if funderSeesProgram(resource.data.programId);
+    }
+
+    // TRANSITIONAL: the current app's funder screens list tasks by company
+    // (not programme), and the app-wide SME jobs provider and the funder SME
+    // page read these for every login, as the live rules allow. Read only.
+    match /{collectionId}/{docId} {
+      allow read: if isFunderUser() && collectionId in ['tasks', 'hseJobContracts', 'interventionsDatabase'];
     }
 
     // SME banking details: admins, and staff in the finance, financial
@@ -1742,18 +1886,33 @@ service cloud.firestore {
       }
     }
 
-    // Programme summaries (functions/src/programmeSummary.ts): counts only, no SME
-    // records beyond the top-ten needs-attention names. Staff read every summary;
-    // funders and government viewers read only the programmes on their users doc
-    // (never "all"). Only the Cloud Function writes.
+    // TRANSITIONAL: whole-collection reads the current app makes from SME
+    // logins (participants live listener, applications landing fallback,
+    // calendar appointments, cohort assignments, survey list fallback, ...).
+    // A list query is refused outright if any document in it is not
+    // readable, so these stay readable to SMEs -- as they are today -- until
+    // switch-over. Read only: SMEs still write only their own records.
+    function legacySmeReadCollections() {
+      return ['participants', 'applications', 'appointments', 'assignedInterventions',
+        'sentForms', 'hseJobContracts', 'tasks', 'trainingEnrollments', 'formTemplates',
+        'resourceRequests'];
+    }
+    match /{collectionId}/{docId} {
+      allow read: if isSmeLogin() && collectionId in legacySmeReadCollections();
+    }
+
+    // Programme summaries (new version's functions/src/programmeSummary.ts): counts
+    // only, no SME records beyond the top-ten needs-attention names. Staff read
+    // every summary; funders and government viewers read only the programmes on
+    // their users doc (never "all"). Only the Cloud Function writes.
     match /programmeSummaries/{programId} {
       allow read: if isStaff() || funderSeesProgram(programId);
       allow write: if false;
     }
 
-    // Compliance document access (functions/src/complianceAccess.ts). Staff see
-    // access requests and flags; only the project admin and operations see who
-    // opened which file. Every write goes through the functions.
+    // Compliance document access (new version's functions/src/complianceAccess.ts).
+    // Staff see access requests and flags; only the project admin and operations
+    // see who opened which file. Every write goes through the functions.
     match /complianceAccessRequests/{requestId} {
       allow read: if isStaff();
       allow write: if false;
@@ -1767,6 +1926,14 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Department grants, removals and switches (new version's functions/src/departmentAccess.ts).
+    // Admins see all of it; people see their own entries. Server-written only.
+    match /departmentAccessLog/{entryId} {
+      allow read: if isSuperAdmin() || (hasProfile() && myRole() in adminRoles()) ||
+        (request.auth != null && resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+
     // Everything else is internal staff only. Super-admins can access every
     // collection, including the explicitly restricted collections above,
     // except that nobody may rewrite the application audit trail.
@@ -1775,7 +1942,7 @@ service cloud.firestore {
       allow write: if isSuperAdmin() && !(collectionId in ['applicationHistory', 'featureGovernance', 'digitalTwins', 'programmeSummaries']) &&
         !(collectionId in phoneLoginCollections());
       allow read, write: if isStaff() && !(collectionId in phoneLoginCollections()) &&
-        !(collectionId in ['receptionContacts', 'formTemplates', 'sentForms', 'users', 'ipmReminderLog', 'proposalReminderLog', 'smeBankingDetails', 'applicationHistory', 'applicationEscalations', 'marketOpportunities', 'opportunityInterests', 'supplyContracts', 'agentProposals', 'auditLogs', 'whatsappAgentProposals', 'whatsappAgentState', 'smeRiskSnapshots', 'interventionImpact', 'dailyBriefs', 'digestItems', 'watches', 'chasers', 'whatsappMovQueryDrafts', 'academyDrafts', 'academyKeys', 'academyVersions', 'academyCatalog', 'academyEnrollments', 'trainings', 'trainingEnrollments', 'trainingAttendees', 'trainingCompanyProgress', 'trainingCertificates', 'certificateTemplates', 'certificateCounters', 'trainingSettings', 'noticeBoard', 'agreementTemplates', 'projectProposals', 'proposalCounters', 'qualityObjectives', 'leaveRequests', 'appointments', 'appointmentSessions', 'notifications', 'notificationActions', 'chatSessions', 'programs', 'outcomeFollowUps', 'outcomeAssessments', 'interventionClosures', 'reports', 'reportBlocks', 'reportTemplates', 'reportActivity', 'pageVisits', 'featureGovernance', 'employeePerformanceCompacts', 'employeePerformanceReviews', 'performanceCycles', 'ipmCompetencies', 'performanceCheckIns', 'performanceEnhancementPlans', 'performanceReviews', 'digitalTwins', 'programmeSummaries', 'complianceAccessRequests', 'complianceFlags', 'complianceAccessLog', 'smeServiceFreezes', 'smeExits']);
+        !(collectionId in ['trainingFundingOpportunities', 'receptionContacts', 'formTemplates', 'sentForms', 'users', 'ipmReminderLog', 'proposalReminderLog', 'smeBankingDetails', 'applicationHistory', 'applicationEscalations', 'marketOpportunities', 'opportunityInterests', 'supplyContracts', 'agentProposals', 'auditLogs', 'whatsappAgentProposals', 'whatsappAgentState', 'smeRiskSnapshots', 'interventionImpact', 'dailyBriefs', 'digestItems', 'watches', 'chasers', 'whatsappMovQueryDrafts', 'academyDrafts', 'academyKeys', 'academyVersions', 'academyCatalog', 'academyEnrollments', 'trainings', 'trainingEnrollments', 'trainingAttendees', 'trainingCompanyProgress', 'trainingCertificates', 'certificateTemplates', 'certificateCounters', 'trainingSettings', 'noticeBoard', 'agreementTemplates', 'projectProposals', 'proposalCounters', 'qualityObjectives', 'leaveRequests', 'appointments', 'appointmentSessions', 'notifications', 'notificationActions', 'chatSessions', 'programs', 'outcomeFollowUps', 'outcomeAssessments', 'interventionClosures', 'reports', 'reportBlocks', 'reportTemplates', 'reportActivity', 'pageVisits', 'featureGovernance', 'employeePerformanceCompacts', 'employeePerformanceReviews', 'performanceCycles', 'ipmCompetencies', 'performanceCheckIns', 'performanceEnhancementPlans', 'performanceReviews', 'digitalTwins', 'programmeSummaries', 'complianceAccessRequests', 'complianceFlags', 'complianceAccessLog', 'departmentAccessLog', 'smeServiceFreezes', 'smeExits']);
     }
   }
 }
