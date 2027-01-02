@@ -258,6 +258,22 @@ export async function loadInterventions(participantId: string | undefined, appli
             movStatus: item.movStatus,
             movApproved: item.movApproved === true || String(item.movStatus || '').toLowerCase() === 'approved',
             departmentConfirmed: item.departmentConfirmed,
-            proofValidated: item.proofValidated
+            proofValidated: item.proofValidated,
+            subInterventionTitle: item.subInterventionTitle || undefined,
+            cycleLabel: cycleLabelOf(item.cycleLabel || item.cycleKey),
+            when: toDate(item.completedAt) || toDate(item.dueDate) || toDate(item.createdAt) || null
         }))
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** "2026-05" → "May 2026", "2026-W12" → "Week 12, 2026"; anything else as written. */
+const cycleLabelOf = (value: unknown): string | undefined => {
+    const raw = String(value ?? '').trim()
+    if (!raw || raw === 'single-cycle') return undefined
+    const week = raw.match(/^(\d{4})-W(\d{1,2})$/i)
+    if (week) return `Week ${Number(week[2])}, ${week[1]}`
+    const month = raw.match(/^(\d{4})-(\d{1,2})$/)
+    if (month) return `${MONTHS[Number(month[2]) - 1] || month[2]} ${month[1]}`
+    return raw
 }
