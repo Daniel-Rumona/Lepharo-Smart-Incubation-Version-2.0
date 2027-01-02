@@ -541,7 +541,7 @@ const Chat: React.FC = () => {
                             onSubmit()
                         }
                     }}
-                    placeholder='Ask a question about your data…'
+                    placeholder='Ask Q-Bot anything…'
                     autoSize={{ minRows: 1, maxRows: 5 }}
                     bordered={false}
                     disabled={state.isTyping || !user}
@@ -560,14 +560,17 @@ const Chat: React.FC = () => {
                     className='chat-send-button'
                 />
             </div>
-            <div className='chat-composer-meta'>
-                <Text type={state.error ? 'danger' : 'secondary'}>
-                    {state.error || 'Enter to send · Shift + Enter for a new line'}
-                </Text>
-                <Text type='secondary'>
-                    {input.length}/{MAX_MESSAGE_LENGTH}
-                </Text>
-            </div>
+            {/* Only when there is something to say: an error, or a message close to the limit. */}
+            {(state.error || input.length > MAX_MESSAGE_LENGTH - 200) && (
+                <div className='chat-composer-meta'>
+                    <Text type={state.error ? 'danger' : 'secondary'}>{state.error || ''}</Text>
+                    {input.length > MAX_MESSAGE_LENGTH - 200 && (
+                        <Text type='secondary'>
+                            {input.length}/{MAX_MESSAGE_LENGTH}
+                        </Text>
+                    )}
+                </div>
+            )}
         </div>
     )
 
@@ -797,6 +800,25 @@ const Chat: React.FC = () => {
           font-size: 15px;
           font-weight: 600;
           text-align: center;
+        }
+        /* Q-Bot: the Q carries the brand, in the accent with a soft glow. */
+        .chat-brand {
+          display: inline-flex;
+          align-items: baseline;
+          gap: 1px;
+          font-size: 17px;
+          font-weight: 700;
+          letter-spacing: -.01em;
+        }
+        .chat-brand-q {
+          font-size: 22px;
+          font-weight: 800;
+          line-height: 1;
+          background: linear-gradient(135deg, var(--app-accent), color-mix(in srgb, var(--app-accent) 55%, #ff9a7a));
+          -webkit-background-clip: text;
+          background-clip: text;
+          color: transparent;
+          filter: drop-shadow(0 2px 6px color-mix(in srgb, var(--app-accent) 30%, transparent));
         }
         .chat-marker-rail {
           position: absolute;
@@ -1121,6 +1143,7 @@ const Chat: React.FC = () => {
           pointer-events: none;
         }
         .chat-leaving .chat-empty-composer .chat-input-wrap { visibility: hidden; }
+        .chat-leaving .chat-composer .chat-input-wrap { visibility: hidden; }
         .chat-report-banner {
           display: flex;
           align-items: center;
@@ -1184,7 +1207,9 @@ const Chat: React.FC = () => {
           .chat-typewriter-line { min-height: 34px; font-size: 23px; }
           .chat-suggestions { grid-template-columns: minmax(0, 1fr); }
           .chat-column { max-width: 90%; }
-          .chat-composer { padding: 14px 12px 0; }
+          .chat-composer { padding: 14px 12px calc(6px + env(safe-area-inset-bottom)); }
+          /* The empty screen scrolls clear of the docked composer. */
+          .chat-messages-empty { padding-bottom: 96px; }
           .chat-input-wrap { border-radius: 16px; }
         }
       `}</style>
@@ -1200,7 +1225,7 @@ const Chat: React.FC = () => {
                         >
                             <ArrowLeftOutlined />
                         </button>
-                        <span className='chat-mobile-header-title'>QxAgent</span>
+                        <span className='chat-mobile-header-title chat-brand' aria-label='Q-Bot'><span className='chat-brand-q' aria-hidden='true'>Q</span><span aria-hidden='true'>-Bot</span></span>
                         <div className='chat-mobile-header-actions'>
                             {showHistory && (
                                 <button
@@ -1331,9 +1356,12 @@ const Chat: React.FC = () => {
                                 ))}
                             </div>
 
-                            <div className='chat-empty-composer' ref={emptyComposerRef}>
-                                {renderComposer()}
-                            </div>
+                            {/* Phones dock the composer at the bottom from the start (below). */}
+                            {!isMobile && (
+                                <div className='chat-empty-composer' ref={emptyComposerRef}>
+                                    {renderComposer()}
+                                </div>
+                            )}
                         </div>
                     ) : (
                         <>
@@ -1423,8 +1451,8 @@ const Chat: React.FC = () => {
                     )}
                 </div>
 
-                {hasConversation && (
-                    <footer className='chat-composer'>
+                {(hasConversation || isMobile) && (
+                    <footer className='chat-composer' ref={!hasConversation ? emptyComposerRef : undefined}>
                         {renderComposer(true)}
                     </footer>
                 )}
