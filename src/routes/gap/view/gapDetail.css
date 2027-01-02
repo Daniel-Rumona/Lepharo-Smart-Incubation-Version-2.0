@@ -39,6 +39,7 @@
 }
 
 .gd-head-actions {
+    position: relative;
     display: flex;
     flex: 0 0 auto;
     align-items: center;
@@ -105,9 +106,58 @@
         flex-basis: calc(100% - 48px);
     }
 
+    /* Download and Confirm share the row in even halves; the header edit
+       takes a full row of its own underneath. */
     .gd-head-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
         width: 100%;
-        justify-content: flex-end;
+    }
+
+    .gd-head-actions > .ant-btn,
+    .gd-head-actions > .gd-download {
+        flex: 1 1 0;
+        min-width: 0;
+        height: 40px;
+    }
+
+    .gd-head-actions > .gd-head-edit.ant-btn {
+        flex: 1 1 100%;
+    }
+
+    .gd-head-actions .gd-download > .ant-btn {
+        height: 40px;
+    }
+
+    .gd-head-actions .gd-download > .ant-btn:first-child {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    /* The section picker and the answers sit on the page, not in cards. */
+    .qtx-motion-card > .ant-card.gd-plain,
+    .ant-card.gd-plain {
+        background: transparent !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+    }
+
+    .ant-card.gd-plain > .ant-card-body {
+        padding: 0 !important;
+    }
+
+    .gd-plain-filter {
+        padding: 0 !important;
+        background: transparent !important;
+        border: 0 !important;
+        box-shadow: none !important;
+        overflow: visible !important;
+    }
+
+    .gd-section-select.ant-select {
+        height: 44px;
     }
 
     .gd-head-meta {
