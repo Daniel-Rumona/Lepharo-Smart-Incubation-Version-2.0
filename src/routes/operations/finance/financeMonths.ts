@@ -19,6 +19,9 @@ export type FinanceClientLike = {
     id: string;
     name: string;
     email?: string;
+    /** The Lepharo SME this company was matched to, and its own email (for its logo). */
+    participantId?: string;
+    participantEmail?: string;
     revenue: number | null;
     monthlyFinance: MonthPoint[];
     documents: unknown[];
