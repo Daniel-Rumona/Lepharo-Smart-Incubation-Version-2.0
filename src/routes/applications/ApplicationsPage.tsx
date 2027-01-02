@@ -176,13 +176,15 @@ const ApplicationsPage: React.FC = () => {
         )
     }
 
-    const detail = selected ? (
+    const renderDetail = (onBack?: () => void) => selected ? (
         <ApplicationDetail
+            onBack={onBack}
             app={selected}
             questionMap={selected.programId ? questionMaps[String(selected.programId)] : undefined}
             onChanged={refreshOne}
         />
     ) : null
+    const detail = renderDetail()
 
     return (
         <div className='ws-page'>
@@ -260,9 +262,10 @@ const ApplicationsPage: React.FC = () => {
                     onClose={() => setDrawerOpen(false)}
                     placement='right'
                     width='100%'
-                    title={selected ? displayName(selected) : 'Application'}
+                    title={null}
+                    closable={false}
                 >
-                    {detail}
+                    {renderDetail(() => setDrawerOpen(false))}
                 </Drawer>
             )}
 
