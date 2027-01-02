@@ -57,6 +57,7 @@ import { MetricsGrid, type DashboardMetric } from '@/components/dashboards/metri
 import { EntityAvatar, SortSelect, type SortOption } from '@/components/workspace'
 import { StatusPill } from '@/routes/operations/movs/movParts'
 import '@/routes/operations/movs/movs.css'
+import './plans.css'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
 import { useFullIdentity } from '@/hooks/useFullIdentity'
 import { DepartmentRoleKey, useDepartmentRoles } from '@/services/departmentRoles'
@@ -1586,14 +1587,14 @@ const DiagnosticPlanConfirmations: React.FC = () => {
                 ]
                 : isROM
                     ? [
-                        { value: 'departments', label: 'Waiting on departments', tone: 'warning' },
-                        { value: 'sme', label: 'Waiting on SME', tone: 'info' },
+                        { value: 'departments', label: 'Waiting on departments', short: 'Departments', tone: 'warning' },
+                        { value: 'sme', label: 'Waiting on SME', short: 'SME', tone: 'info' },
                         { value: 'done', label: 'Finalised', tone: 'success' },
                         { value: 'all', label: 'All', tone: 'neutral' }
                     ]
                     : [
-                        { value: 'build', label: 'Needs your plan', tone: 'warning' },
-                        { value: 'sme', label: 'Waiting on SME', tone: 'info' },
+                        { value: 'build', label: 'Needs your plan', short: 'Your plan', tone: 'warning' },
+                        { value: 'sme', label: 'Waiting on SME', short: 'SME', tone: 'info' },
                         { value: 'done', label: 'Done', tone: 'success' },
                         { value: 'all', label: 'All', tone: 'neutral' }
                     ],
@@ -1810,8 +1811,7 @@ const DiagnosticPlanConfirmations: React.FC = () => {
                 <Button
                     data-guide="dp-build-edit-action"
                     type="primary"
-                    size="small"
-                    shape="round"
+                    size={isMobile ? 'middle' : 'small'}
                     icon={<ArrowRightOutlined />}
                     iconPosition="end"
                     onClick={() => goBuild(r.participantId)}
@@ -1822,7 +1822,7 @@ const DiagnosticPlanConfirmations: React.FC = () => {
         }
         const canRemind = stage === 'sme' && !isROM && !isParentDeptUser && !!r.email && r.emailValid !== false
         return (
-            <Space size={6}>
+            <Space size={6} className="dp-row-buttons">
                 {canRemind && (
                     <Popconfirm
                         title="Remind the SME?"
@@ -1832,9 +1832,8 @@ const DiagnosticPlanConfirmations: React.FC = () => {
                     >
                         <Button
                             data-guide="dp-sme-reminder-action"
-                            size="small"
-                            shape="round"
-                            icon={<MailOutlined />}
+                            size={isMobile ? 'middle' : 'small'}
+                                    icon={<MailOutlined />}
                             loading={sendingSmmeReminderPid === r.participantId}
                         >
                             Remind
@@ -1844,9 +1843,8 @@ const DiagnosticPlanConfirmations: React.FC = () => {
                 {(r.hasAnyPlan || isROM || isParentDeptUser) && (
                     <Button
                         data-guide="dp-view-plan-action"
-                        size="small"
-                        shape="round"
-                        onClick={() => openConfirmedModal(r.participantId)}
+                        size={isMobile ? 'middle' : 'small'}
+                            onClick={() => openConfirmedModal(r.participantId)}
                     >
                         View
                     </Button>
@@ -1856,7 +1854,7 @@ const DiagnosticPlanConfirmations: React.FC = () => {
     }
 
     return (
-        <div className="ws-page">
+        <div className="ws-page dp-page">
             <Helmet>
                 <title>
                     Development Plans | Smart Incubation
@@ -1892,7 +1890,7 @@ const DiagnosticPlanConfirmations: React.FC = () => {
                 />
             </div>
 
-            <DashboardFilterBar>
+            <DashboardFilterBar className="dp-filter-bar">
                 <div className="ws-toolbar" data-guide="dp-confirmation-filters">
                     <Segmented
                         data-guide="dp-confirmation-metrics"
@@ -1905,7 +1903,7 @@ const DiagnosticPlanConfirmations: React.FC = () => {
                             value: segment.value,
                             label: (
                                 <span className="mv-seg">
-                                    {segment.label}
+                                    {isMobile ? (segment as { short?: string }).short || segment.label : segment.label}
                                     {!listLoading && (
                                         <span className={`mv-seg-count qtx-tone-${segment.tone}`}>
                                             {statusCounts[segment.value] || 0}
@@ -1986,7 +1984,7 @@ const DiagnosticPlanConfirmations: React.FC = () => {
                 />
             )}
 
-            <MotionCard loading={listLoading}>
+            <MotionCard loading={listLoading} className="dp-list-card">
                 <div data-guide="dp-confirmation-table">
                     <SortSelect value={planSort} options={PLAN_SORT_OPTIONS} onChange={setPlanSort} label="Sort development plans" />
                     {filteredRows.length === 0 ? (
@@ -2006,10 +2004,13 @@ const DiagnosticPlanConfirmations: React.FC = () => {
                                     const pill = STAGE_PILL[stage]
                                     const holdUps = isParentDeptUser ? (r.childDeptStatuses || []).filter(x => x.status !== 'Finalised') : []
                                     return (
-                                        <div key={r.participantId} role="listitem" className="ws-row is-static">
+                                        <div key={r.participantId} role="listitem" className="ws-row is-static dp-row">
                                             <EntityAvatar name={r.beneficiaryName || 'SME'} size={36} sme={{ participantId: r.participantId }} />
                                             <div className="ws-row-main">
-                                                <div className="ws-row-name">{r.beneficiaryName || 'Unnamed SME'}</div>
+                                                <div className="dp-row-head">
+                                                    <div className="ws-row-name">{r.beneficiaryName || 'Unnamed SME'}</div>
+                                                    {isMobile ? <StatusPill tone={pill.tone}>{pill.label}</StatusPill> : null}
+                                                </div>
                                                 <div className="ws-row-meta">{metaOf(r) || r.email}</div>
                                                 {(holdUps.length > 0 || r.devPlanChangeRequested) && (
                                                     <div className="mv-row-flags">
@@ -2022,10 +2023,14 @@ const DiagnosticPlanConfirmations: React.FC = () => {
                                                     </div>
                                                 )}
                                             </div>
-                                            <div className="ws-row-side is-inline">
-                                                <StatusPill tone={pill.tone}>{pill.label}</StatusPill>
-                                                {actionOf(r)}
-                                            </div>
+                                            {isMobile ? (
+                                                <div className="dp-row-action">{actionOf(r)}</div>
+                                            ) : (
+                                                <div className="ws-row-side is-inline">
+                                                    <StatusPill tone={pill.tone}>{pill.label}</StatusPill>
+                                                    {actionOf(r)}
+                                                </div>
+                                            )}
                                         </div>
                                     )
                                 })}
