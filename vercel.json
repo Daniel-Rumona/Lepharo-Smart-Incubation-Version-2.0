@@ -2,6 +2,7 @@
   "version": 2,
   "buildCommand": "vite build",
   "outputDirectory": "dist",
+  "git": { "deploymentEnabled": { "**": false, "main": true } },
   "headers": [
     {
       "source": "/(sw.js|manifest.webmanifest)",
