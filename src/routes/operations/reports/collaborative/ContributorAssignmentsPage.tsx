@@ -82,7 +82,7 @@ const ContributorAssignmentsPage: React.FC<Props> = ({ user, onBack, onOpenContr
                 title="My report sections"
                 subtitle={
                     isOperations(user) && user.departmentName
-                        ? `Sections ${user.departmentName} writes, and ones you handed to coordinators.`
+                        ? 'Sections your department writes, and ones you handed to coordinators.'
                         : 'Sections you’ve been asked to write.'
                 }
                 onBack={onBack}
