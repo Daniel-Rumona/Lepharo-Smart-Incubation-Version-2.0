@@ -2545,9 +2545,9 @@ export const CustomLayout: React.FC = () => {
                     const ownerIds = await resolveMenuOwnerIds();
 
                     if (ownerIds.length) {
-                        // Interventions-sidebar badges are a "needs attention" indicator for
-                        // queried MOVs only — general open/in-progress assignment counts don't
-                        // belong here, so only queried MOVs are counted below.
+                        // Interventions badges say what needs this user now (MOVs here;
+                        // check-backs and requests below). General open or in-progress
+                        // assignment counts don't belong here.
                         if (role === "coordinator") {
                             const movSnapshots = await Promise.all(
                                 ownerIds.map((id) =>
@@ -2603,6 +2603,51 @@ export const CustomLayout: React.FC = () => {
                                 (data) => movStatus(data) === "review"
                             ).length;
                         }
+                    }
+                }
+
+                // Check-backs due now and not answered: the Check-backs page's own
+                // "Due now" rule, over the same records it lists (the user's own,
+                // plus their department's for operations).
+                if (role === "coordinator" || role === "operations") {
+                    const uid = String((user as any)?.uid || "").trim();
+                    const departmentId = String((user as any)?.departmentId || "").trim();
+                    const followUps = collection(db, "outcomeFollowUps");
+                    const probes = [
+                        uid ? query(followUps, where("assigneeId", "==", uid), limit(200)) : null,
+                        role === "operations" && departmentId
+                            ? query(followUps, where("departmentId", "==", departmentId), limit(200))
+                            : null,
+                    ].filter(Boolean) as any[];
+                    const results = await Promise.allSettled(probes.map((q) => getDocs(q)));
+                    const now = Date.now();
+                    const dueIds = new Set<string>();
+                    results.forEach((result) => {
+                        if (result.status !== "fulfilled") return;
+                        result.value.docs.forEach((d) => {
+                            const data = d.data() as any;
+                            const due = data.dueAt?.toMillis?.() ?? 0;
+                            if (!data.answer && due <= now) dueIds.add(d.id);
+                        });
+                    });
+                    nextCounts["/check-backs"] = dueIds.size;
+                }
+
+                // Intervention requests waiting for this department to accept or
+                // reject: the Requests page's "Pending" (no status counts as pending).
+                if (role === "operations" && (user as any)?.departmentId) {
+                    try {
+                        const requestsSnap = await getDocs(
+                            query(
+                                collection(db, "interventionRequests"),
+                                where("departmentId", "==", String((user as any).departmentId))
+                            )
+                        );
+                        nextCounts["/operations/requests"] = requestsSnap.docs.filter(
+                            (d) => String((d.data() as any).status || "pending") === "pending"
+                        ).length;
+                    } catch (error) {
+                        console.warn("Failed to count intervention requests", error);
                     }
                 }
 
@@ -3649,7 +3694,9 @@ export const CustomLayout: React.FC = () => {
                                     ? attentionCount > 0
                                         ? `${label}, ${attentionCount} need${attentionCount === 1 ? "s" : ""} attention`
                                         : label
-                                    : undefined
+                                    : isGroupDropdown && attentionCount > 0
+                                        ? `${label}, ${attentionCount} need${attentionCount === 1 ? "s" : ""} attention`
+                                        : undefined
                             }
                             aria-haspopup={isGroupDropdown ? "menu" : undefined}
                             className={`${base} ${isActive ? activeClass : ""}`}
@@ -3678,12 +3725,18 @@ export const CustomLayout: React.FC = () => {
                                         }`}
                                 />
                             )}
+                            {/* A group's pages each show their own count in its menu, so
+                                the group itself only shows a dot. */}
                             {!isBottom && attentionCount > 0 && (
-                                <Badge
-                                    count={attentionCount}
-                                    size="small"
-                                    overflowCount={99}
-                                />
+                                isGroupDropdown ? (
+                                    <Badge dot aria-hidden="true" />
+                                ) : (
+                                    <Badge
+                                        count={attentionCount}
+                                        size="small"
+                                        overflowCount={99}
+                                    />
+                                )
                             )}
                         </button>
                     );
