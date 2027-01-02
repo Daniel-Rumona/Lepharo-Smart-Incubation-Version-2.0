@@ -67,6 +67,11 @@
         line-height: 1.35;
     }
 
+    /* "3 depts pending · 2 with SME · 6 signed off" wraps rather than being cut. */
+    .dp-page .dp-row .ws-row-meta {
+        white-space: normal;
+    }
+
     .dp-row-action {
         grid-column: 1 / -1;
     }
