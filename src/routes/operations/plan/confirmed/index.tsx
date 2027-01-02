@@ -99,6 +99,9 @@ const normalize = (s: string) =>
         .trim()
         .toLowerCase()
 
+/** The catalogue's "Developmental Plan" intervention (any department's copy). */
+const isPlanIntervention = (title: string) => /^development(al)? plan$/.test(normalize(title))
+
 const toDateSafe = (v: any) => {
     if (!v) return null
     if (typeof v?.toDate === 'function') return v.toDate()
@@ -1127,27 +1130,33 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
                 finalisedBy: user?.email
             })
 
-            // KPI updates
-            let kpiIndex: Record<string, string[]> = {}
+            // KPIs. Finalising counts the plan itself, not the work in it: only
+            // KPIs linked to the "Developmental Plan" intervention move, read live
+            // from the catalogue at this moment. Each such KPI goes up once per
+            // plan, even when several departments carry their own copy of it.
+            // (Interventions like Bookkeeping count when they're delivered.)
             const intvSnap = await getDocs(query(collection(db, 'interventions')))
-            kpiIndex = intvSnap.docs.reduce((acc: Record<string, string[]>, d) => {
+            const planKpisByDept = new Map<string, Set<string>>()
+            const counted = new Set<string>()
+            intvSnap.docs.forEach(d => {
                 const data = d.data() as any
-                const title = data.interventionTitle || data.title || ''
-                const ids = Array.isArray(data.kpiIds) ? data.kpiIds.map(String) : []
-                if (title && ids.length) acc[normalize(title)] = ids
-                return acc
-            }, {})
+                if (!isPlanIntervention(data.interventionTitle || data.title || '')) return
+                const ids: string[] = Array.isArray(data.kpiIds) ? data.kpiIds.map(String) : []
+                const deptKey = String(data.departmentId || '')
+                for (const id of ids) {
+                    if (!id || counted.has(id)) continue
+                    counted.add(id)
+                    if (!planKpisByDept.has(deptKey)) planKpisByDept.set(deptKey, new Set())
+                    planKpisByDept.get(deptKey)!.add(id)
+                }
+            })
 
             const now = new Date()
             const q = Math.floor(now.getMonth() / 3) + 1
             const quarterKey = `${now.getFullYear()}-Q${q}`
 
-            for (const it of interventions) {
-                const titleKey = normalize(it.title)
-                const ids = kpiIndex[titleKey] || []
-                if (!ids.length) continue
-
-                const deltas = ids.reduce<Record<string, { mode: 'increment'; value: number }>>((m, id) => {
+            for (const [deptKey, ids] of planKpisByDept) {
+                const deltas = Array.from(ids).reduce<Record<string, { mode: 'increment'; value: number }>>((m, id) => {
                     m[id] = { mode: 'increment', value: 1 }
                     return m
                 }, {})
@@ -1156,7 +1165,7 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
                     {
                         participantId,
                         programId: programId || 'unknown',
-                        departmentId: it.departmentId || undefined,
+                        departmentId: deptKey || undefined,
                         quarter: quarterKey
                     },
                     deltas
