@@ -1,28 +1,22 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
-import { defineSecret } from "firebase-functions/params";
 import { db } from "./firebase";
 import { CALLABLE_CORS } from "./config";
 
-// The QuantNow finance-admin login lives in Google Secret Manager, never in
-// .env files, Vercel variables or the browser bundle. Set it once with:
-//   firebase functions:secrets:set QX_FINANCE_EMAIL
-//   firebase functions:secrets:set QX_FINANCE_PASSWORD
-// Browsers call getQuantNowFinanceToken and only ever receive the session token.
+// The QuantNow finance-admin login comes from functions/.env (QX_FINANCE_EMAIL,
+// QX_FINANCE_PASSWORD), which is never committed and never reaches the
+// browser bundle. Browsers call getQuantNowFinanceToken and only ever
+// receive the session token.
 
 export const QUANTNOW_BASE_URL = "https://quantnow-sa1e.onrender.com";
-export const qxFinanceEmail = defineSecret("QX_FINANCE_EMAIL");
-export const qxFinancePassword = defineSecret("QX_FINANCE_PASSWORD");
-/** Add to the `secrets` option of any function that calls loginToQuantNow. */
-export const QUANTNOW_SECRETS = [qxFinanceEmail, qxFinancePassword];
 
 export type QuantNowLogin = { token: string; user: { user_id?: string; email?: string; name?: string } | null };
 
 /** Server-side QuantNow login with the finance-admin account. */
 export async function loginToQuantNow(): Promise<QuantNowLogin> {
-  const email = qxFinanceEmail.value();
-  const password = qxFinancePassword.value();
+  const email = (process.env.QX_FINANCE_EMAIL || "").trim();
+  const password = process.env.QX_FINANCE_PASSWORD || "";
   if (!email || !password) {
-    throw new Error("QuantNow secrets QX_FINANCE_EMAIL / QX_FINANCE_PASSWORD are not set.");
+    throw new Error("QX_FINANCE_EMAIL / QX_FINANCE_PASSWORD are not set in functions/.env.");
   }
 
   const res = await fetch(`${QUANTNOW_BASE_URL}/login`, {
@@ -65,7 +59,6 @@ export const getQuantNowFinanceToken = onCall(
   {
     region: "us-central1",
     cors: CALLABLE_CORS,
-    secrets: QUANTNOW_SECRETS,
     timeoutSeconds: 60, // Render cold starts can take a while
   },
   async (request) => {
