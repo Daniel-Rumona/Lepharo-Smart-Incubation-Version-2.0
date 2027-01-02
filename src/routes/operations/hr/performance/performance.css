@@ -1,0 +1,165 @@
+/* Performance page: the people list and the sections around it. */
+
+.pf-row {
+    gap: 8px;
+    padding: 8px 8px 8px 12px;
+}
+
+/* The person and their next step are one tap target; the menu sits beside it. */
+.pf-row-open {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 2px 0;
+    font: inherit;
+    color: inherit;
+    text-align: start;
+    background: none;
+    border: 0;
+    cursor: pointer;
+}
+
+.pf-row-open:disabled {
+    cursor: default;
+}
+
+.pf-row-open:focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: 2px;
+    border-radius: 8px;
+}
+
+.pf-row-open .ws-row-main,
+.pf-row-open .ws-row-name,
+.pf-row-open .ws-row-meta {
+    display: block;
+}
+
+.pf-you.ant-tag {
+    margin: 0 0 0 6px;
+    vertical-align: 1px;
+}
+
+.pf-step {
+    display: block;
+    margin-top: 3px;
+    font-size: 12.5px;
+    line-height: 1.35;
+    color: var(--app-text);
+}
+
+.pf-step.is-mine {
+    font-weight: 600;
+    color: var(--app-accent);
+}
+
+.pf-step.is-overdue {
+    color: var(--ant-color-error, #d03b3b);
+}
+
+.pf-step.is-done {
+    color: var(--ant-color-success, #0ca30c);
+}
+
+.pf-step.is-none {
+    color: var(--app-text-muted);
+}
+
+.pf-row-side {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 2px;
+}
+
+.pf-score.ant-tag {
+    margin: 0;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.pf-unrated.ant-typography {
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.pf-more.ant-btn {
+    margin-top: 10px;
+}
+
+/* A titled section (My team): a bordered panel on desktop. */
+.pf-section {
+    padding: 16px;
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: 14px;
+}
+
+.pf-section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.pf-section-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--app-text);
+}
+
+.pf-section-note {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--app-accent);
+    white-space: nowrap;
+}
+
+/* --- Phones ------------------------------------------------------------------ */
+@media (max-width: 767px) {
+    /* Sections and rows sit straight on the page, divided by a line. */
+    .pf-section {
+        padding: 0;
+        background: transparent;
+        border: 0;
+        border-radius: 0;
+    }
+
+    .pf-section-head {
+        margin-bottom: 4px;
+    }
+
+    .pf-rows.ws-rows {
+        gap: 0;
+    }
+
+    .pf-rows .pf-row.ws-row {
+        flex-wrap: nowrap;
+        padding: 12px 0;
+        background: transparent;
+        border: 0;
+        border-bottom: 1px solid var(--app-border);
+        border-radius: 0;
+    }
+
+    .pf-rows .pf-row.ws-row:hover {
+        background: transparent;
+    }
+
+    .pf-rows .pf-row.ws-row:last-child {
+        border-bottom: 0;
+    }
+
+    /* The cycle bar: the picker and the icon buttons share one row. */
+    .pf-cycle-bar .pf-cycle-tools {
+        margin-left: auto;
+    }
+
+    .pf-no-cycle.ant-alert {
+        padding: 12px 14px;
+    }
+}
