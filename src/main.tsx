@@ -62,8 +62,12 @@ const isChunkLoadError = (reason: unknown) =>
     /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Expected a JavaScript-or-Wasm module script/i.test(
         String((reason as { message?: string } | null)?.message ?? reason),
     );
-window.addEventListener("vite:preloadError", (event) => {
-    if (reloadForNewBuild()) event.preventDefault();
+// Not preventDefault(): Vite then resolves the failed import with undefined,
+// and React.lazy crashes reading `.default` of it ("Cannot read properties of
+// undefined (reading 'default')") before the reload happens. Let the import
+// fail as it is, and reload onto the new build.
+window.addEventListener("vite:preloadError", () => {
+    reloadForNewBuild();
 });
 window.addEventListener("unhandledrejection", (event) => {
     if (isChunkLoadError(event.reason) && reloadForNewBuild()) event.preventDefault();
