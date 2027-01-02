@@ -973,7 +973,7 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
     /**
      * Whole-plan viewers (ROM, and a department head with sub-departments) see
      * the plan department by department: what each added and where its part
-     * stands. Tapping a department lists its interventions.
+     * stands (pending, with the SME, signed off). Tapping a department lists its interventions.
      */
     const showDeptGroups = isROM || isParentDeptUser
     const [openDeptId, setOpenDeptId] = useState<string | null>(null)
@@ -1299,7 +1299,7 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
                                         {deptGroups.map(g => {
                                             const isOpen = openDeptId === g.deptId
                                             const pill = !g.deptConfirmed
-                                                ? { tone: 'warning', label: 'Still to confirm' }
+                                                ? { tone: 'warning', label: 'Pending' }
                                                 : g.smeConfirmed
                                                     ? { tone: 'success', label: 'Signed off' }
                                                     : { tone: 'info', label: 'Waiting on SME' }
@@ -1316,7 +1316,7 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
                                                             <span className="dp-dept-meta">
                                                                 {g.deptConfirmed
                                                                     ? `${g.interventions.length} intervention${g.interventions.length === 1 ? '' : 's'}`
-                                                                    : 'Nothing confirmed yet'}
+                                                                    : 'Part not built yet'}
                                                             </span>
                                                         </span>
                                                         <StatusPill tone={pill.tone}>{pill.label}</StatusPill>
@@ -1337,7 +1337,7 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
                                                                 ))
                                                             ) : (
                                                                 <div className="dp-dept-meta">
-                                                                    {g.deptConfirmed ? 'No interventions added.' : 'This department hasn’t confirmed its part yet.'}
+                                                                    {g.deptConfirmed ? 'No interventions added.' : 'This department hasn’t built its part yet.'}
                                                                 </div>
                                                             )}
                                                         </div>

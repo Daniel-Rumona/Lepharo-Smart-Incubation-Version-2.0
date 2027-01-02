@@ -1794,15 +1794,15 @@ const DiagnosticPlanConfirmations: React.FC = () => {
             const done = items.filter(x => x.status === 'Finalised').length
             parts.push(items.length ? `${done} of ${items.length} departments done` : 'No departments yet')
         } else if (isROM) {
-            // Where each department's part stands: still to confirm, confirmed and
+            // Where each department's part stands: still being built, built and
             // waiting on the SME's signature, or signed off by the SME.
             const required = r.requiredDeptCount ?? 0
             const confirmed = Math.min(r.submittedDeptCount || 0, required || Infinity)
             const signed = Math.min(r.submittedSmmeCount || 0, confirmed)
             const toConfirm = Math.max(0, required - confirmed)
             const waitingOnSme = Math.max(0, confirmed - signed)
-            if (toConfirm) parts.push(`${toConfirm} to confirm`)
-            if (waitingOnSme) parts.push(`${waitingOnSme} waiting on SME`)
+            if (toConfirm) parts.push(`${toConfirm} dept${toConfirm === 1 ? '' : 's'} pending`)
+            if (waitingOnSme) parts.push(`${waitingOnSme} with SME`)
             if (signed) parts.push(`${signed} signed off`)
             if (!parts.length) parts.push('No departments yet')
         } else if (r.deptStatus === 'Confirmed' && typeof r.deptInterventionsCount === 'number') {
