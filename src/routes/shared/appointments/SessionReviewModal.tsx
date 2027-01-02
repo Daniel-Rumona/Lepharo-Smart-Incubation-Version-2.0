@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react'
-import { Modal, Button, Space, Typography, DatePicker, Row, Col, Card, Empty, Tag, Progress, Input, Pagination, message } from 'antd'
+import { Modal, Button, Space, Typography, DatePicker, Row, Col, Card, Empty, Tag, Progress, Input, Pagination, message, Grid, Segmented } from 'antd'
 import {
     SearchOutlined,
     FullscreenOutlined,
@@ -13,7 +13,9 @@ import {
     TableOutlined,
     PlayCircleOutlined,
     CalendarOutlined,
-    EnvironmentOutlined
+    EnvironmentOutlined,
+    LeftOutlined,
+    RightOutlined
 } from '@ant-design/icons'
 import dayjs, { Dayjs } from 'dayjs'
 import isBetween from 'dayjs/plugin/isBetween'
@@ -99,6 +101,21 @@ const getRangeBounds = (date: Dayjs, range: ReviewRange) => {
     }
 }
 
+type Period = 'week' | 'month' | 'quarter' | 'custom'
+
+/** The period as a phone reads it: "December 2026", "7 – 13 Dec 2026", "Q3 · Oct – Dec 2026". */
+const periodLabel = (period: Period, range: [Dayjs, Dayjs]) => {
+    const [start, end] = range
+    if (period === 'month') return start.format('MMMM YYYY')
+    if (period === 'quarter') {
+        const quarter = Math.floor(((start.month() - FISCAL_START_MONTH + 12) % 12) / 3) + 1
+        return `Q${quarter} · ${start.format('MMM')} – ${end.format('MMM YYYY')}`
+    }
+    if (start.isSame(end, 'month')) return `${start.format('D')} – ${end.format('D MMM YYYY')}`
+    if (start.isSame(end, 'year')) return `${start.format('D MMM')} – ${end.format('D MMM YYYY')}`
+    return `${start.format('D MMM YYYY')} – ${end.format('D MMM YYYY')}`
+}
+
 const SessionReviewModal: React.FC<SessionReviewModalProps> = ({
     open,
     onClose,
@@ -114,6 +131,12 @@ const SessionReviewModal: React.FC<SessionReviewModalProps> = ({
     deliveryMethods
 }) => {
     const [viewMode, setViewMode] = useState<ViewMode>('data')
+    const [sessionSearch, setSessionSearch] = useState('')
+    const [sessionPage, setSessionPage] = useState(1)
+    const screens = Grid.useBreakpoint()
+    // Phones: a period picker in place of the two-month range calendar, and a flatter layout.
+    const isPhone = !screens.md
+    const [period, setPeriod] = useState<Period>(() => (reviewRange === 'day' ? 'custom' : reviewRange))
     const [isFullscreen, setIsFullscreen] = useState(false)
     // The date range is always live and editable — no separate "custom"
     // toggle. It starts wherever the parent's last-used range/date landed,
@@ -143,6 +166,28 @@ const SessionReviewModal: React.FC<SessionReviewModalProps> = ({
     )
 
     const rangeLabel = `${dateRange[0].format('MMM D, YYYY')} — ${dateRange[1].format('MMM D, YYYY')}`
+
+    const applyRange = (next: [Dayjs, Dayjs], nextPeriod: Period) => {
+        setDateRange(next)
+        setPeriod(nextPeriod)
+        setSessionPage(1)
+        onDateChange(next[0])
+    }
+    const pickPeriod = (next: Exclude<Period, 'custom'>) => {
+        const bounds = getRangeBounds(dayjs(), next)
+        applyRange([bounds.start, bounds.end], next)
+    }
+    /** The previous or next week, month or quarter (or a custom range of the same length). */
+    const stepPeriod = (direction: 1 | -1) => {
+        if (period === 'custom') {
+            const days = dateRange[1].startOf('day').diff(dateRange[0].startOf('day'), 'day') + 1
+            applyRange([dateRange[0].add(direction * days, 'day'), dateRange[1].add(direction * days, 'day')], 'custom')
+            return
+        }
+        const anchor = dateRange[0].add(direction * (period === 'quarter' ? 3 : 1), period === 'quarter' ? 'month' : period)
+        const bounds = getRangeBounds(anchor, period)
+        applyRange([bounds.start, bounds.end], period)
+    }
 
     const inRange = useMemo(() => {
         return groupedDisplayAppointments.filter(row => {
@@ -268,8 +313,6 @@ const SessionReviewModal: React.FC<SessionReviewModalProps> = ({
     // Skips zero-count topics — a 0-height bar is just clutter.
     const chartedTopics = reviewData.coveredItems.filter(item => item.count > 0).slice(0, 8)
 
-    const [sessionSearch, setSessionSearch] = useState('')
-    const [sessionPage, setSessionPage] = useState(1)
     const matchingRows = reviewData.rows.filter(row =>
         [row.sessionTitle, row.sessionCoverage?.title, row.interventionTitle, row.branchName, row.branchId]
             .some(value => String(value || '').toLowerCase().includes(sessionSearch.trim().toLowerCase()))
@@ -279,7 +322,7 @@ const SessionReviewModal: React.FC<SessionReviewModalProps> = ({
 
     return (
         <Modal
-            wrapClassName={isFullscreen ? 'session-review-fullscreen' : 'mobile-sheet'}
+            wrapClassName={isFullscreen && !isPhone ? 'session-review-fullscreen' : 'mobile-sheet'}
             className='guide-session-review-modal'
             centered={!isFullscreen}
             title={<span className='session-review-title'><CalendarOutlined /> Session review</span>}
@@ -289,7 +332,7 @@ const SessionReviewModal: React.FC<SessionReviewModalProps> = ({
             width={isFullscreen ? '100%' : 1120}
             styles={{
                 body: {
-                    maxHeight: isFullscreen ? undefined : '78vh',
+                    maxHeight: isFullscreen || isPhone ? undefined : '78vh',
                     overflowY: 'auto',
                     overflowX: 'hidden',
                     paddingRight: 4
@@ -298,7 +341,48 @@ const SessionReviewModal: React.FC<SessionReviewModalProps> = ({
             footer={null}
             destroyOnClose
         >
-            <div className='session-review-layout'>
+            <div className={`session-review-layout${isPhone ? ' is-phone' : ''}`}>
+                {isPhone ? (
+                    <div className='sr-phone-top' data-guide='session-review-controls'>
+                        <Segmented
+                            block
+                            value={period === 'custom' ? '' : period}
+                            onChange={value => pickPeriod(value as Exclude<Period, 'custom'>)}
+                            options={[
+                                { label: 'Week', value: 'week' },
+                                { label: 'Month', value: 'month' },
+                                { label: 'Quarter', value: 'quarter' }
+                            ]}
+                            aria-label='Period'
+                        />
+                        <div className='sr-phone-period'>
+                            <Button icon={<LeftOutlined />} aria-label='Previous period' onClick={() => stepPeriod(-1)} />
+                            <div className='sr-phone-period-text'>
+                                <strong>{periodLabel(period, dateRange)}</strong>
+                                <span>{reviewData.sessions} ended {reviewData.sessions === 1 ? 'session' : 'sessions'}</span>
+                            </div>
+                            <Button icon={<RightOutlined />} aria-label='Next period' onClick={() => stepPeriod(1)} />
+                        </div>
+                        <Segmented
+                            block
+                            value={viewMode}
+                            onChange={value => setViewMode(value as ViewMode)}
+                            options={[
+                                { label: 'Overview', value: 'data', icon: <TableOutlined /> },
+                                { label: 'Play review', value: 'story', icon: <PlayCircleOutlined /> }
+                            ]}
+                            aria-label='View'
+                        />
+                        <div className='sr-phone-exports'>
+                            <Button icon={<FileWordOutlined />} loading={exporting === 'docx'} disabled={exporting !== null && exporting !== 'docx'} onClick={() => handleExport('docx')}>
+                                Word
+                            </Button>
+                            <Button icon={<FilePdfOutlined />} loading={exporting === 'pdf'} disabled={exporting !== null && exporting !== 'pdf'} onClick={() => handleExport('pdf')}>
+                                PDF
+                            </Button>
+                        </div>
+                    </div>
+                ) : (<>
                 <header className='session-review-heading'>
                     <div>
                         <span className='session-review-eyebrow'>DELIVERY & PARTICIPATION</span>
@@ -318,9 +402,7 @@ const SessionReviewModal: React.FC<SessionReviewModalProps> = ({
                                 value={dateRange}
                                 onChange={value => {
                                     if (value && value[0] && value[1]) {
-                                        setDateRange([value[0], value[1]])
-                                        setSessionPage(1)
-                                        onDateChange(value[0])
+                                        applyRange([value[0], value[1]], 'custom')
                                     }
                                 }}
                                 presets={rangePresets}
@@ -380,6 +462,7 @@ const SessionReviewModal: React.FC<SessionReviewModalProps> = ({
                         </Space>
                     </Space>
                 </div>
+                </>)}
 
                 {viewMode === 'story' ? (
                     <SessionReviewStory
@@ -484,7 +567,37 @@ const SessionReviewModal: React.FC<SessionReviewModalProps> = ({
                                     <Input prefix={<SearchOutlined />} placeholder='Search sessions or branches' aria-label='Search sessions or branches' allowClear value={sessionSearch}
                                         onChange={event => { setSessionSearch(event.target.value); setSessionPage(1) }} />
                                 </div>
-                                {matchingRows.length ? (
+                                {matchingRows.length && isPhone ? (
+                                    <ul className='sr-phone-sessions'>
+                                        {visibleRows.map((row: ReviewAppt) => {
+                                            const latest = row.sessionCoverage?.latest
+                                            const points: string[] = latest?.coveredPoints || []
+                                            const meta = deliveryMethods.find(m => m.value === row.deliveryMethod)
+                                            const title = row.sessionTitle || row.sessionCoverage?.title || row.interventionTitle || 'Untitled session'
+                                            const status = derivedStatus(row)
+                                            const summary = latest?.held === false
+                                                ? 'Not held: ' + (latest.reasonNotHeld || 'no reason recorded.')
+                                                : latest?.notes || points.join('; ') || (status === 'awaiting_coverage' ? 'Coverage not recorded yet.' : '')
+                                            return (
+                                                <li key={row.id} className='sr-phone-session'>
+                                                    <div className='sr-phone-session-head'>
+                                                        <strong>{title}</strong>
+                                                        {status === 'awaiting_coverage' ? <Tag color='gold'>Needs coverage</Tag> : latest?.held === false ? <Tag color='red'>Not held</Tag> : null}
+                                                    </div>
+                                                    <div className='sr-phone-session-meta'>
+                                                        {[dayjs(row.date).format('ddd D MMM'), meta?.label || row.deliveryMethod, row.branchName].filter(Boolean).join(' · ')}
+                                                    </div>
+                                                    <div className='sr-phone-session-meta'>
+                                                        {getAttendanceCounts(row).checkedIn} of {getDisplayRowMembers(row).length} attended
+                                                    </div>
+                                                    {summary ? <p className='sr-phone-session-notes'>{summary}</p> : null}
+                                                    {/* Photos only when there are some: "none saved" on every session is noise on a phone. */}
+                                                    {getCoverageReviewPhotos([row]).length ? <CoveragePhotoGallery row={row} /> : null}
+                                                </li>
+                                            )
+                                        })}
+                                    </ul>
+                                ) : matchingRows.length ? (
                                     <div className='session-review-session-grid'>
                                         {visibleRows.map((row: ReviewAppt) => {
                                             const latest = row.sessionCoverage?.latest
