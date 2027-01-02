@@ -14,11 +14,11 @@ import { clientsClaim } from "workbox-core";
 import { ExpirationPlugin } from "workbox-expiration";
 import {
     cleanupOutdatedCaches,
-    createHandlerBoundToURL,
+    matchPrecache,
     precacheAndRoute,
 } from "workbox-precaching";
 import { NavigationRoute, registerRoute } from "workbox-routing";
-import { CacheFirst, StaleWhileRevalidate } from "workbox-strategies";
+import { CacheFirst, NetworkFirst, StaleWhileRevalidate } from "workbox-strategies";
 
 import { initializeApp } from "firebase/app";
 import { getMessaging, onBackgroundMessage } from "firebase/messaging/sw";
@@ -45,10 +45,36 @@ clientsClaim();
 // The app is a SPA and vercel.json already rewrites every path to index.html.
 // Mirror that here so deep links resolve offline too. /api is proxied to a
 // backend and must never be answered with the shell.
+//
+// Network first, the saved shell only as the fallback. Serving the saved
+// shell first meant a browser kept opening the build this worker installed
+// until the update prompt was accepted; after a deploy that shell asks for
+// chunks the host no longer has (404), and the app failed to load. Online, the
+// page now always starts on the current build; offline, or when the network
+// takes longer than a few seconds, it still opens from the saved shell.
+const shellFromNetwork = new NetworkFirst({
+    cacheName: "app-shell",
+    networkTimeoutSeconds: 4,
+    plugins: [new CacheableResponsePlugin({ statuses: [200] })],
+});
 registerRoute(
-    new NavigationRoute(createHandlerBoundToURL("index.html"), {
-        denylist: [/^\/api\//],
-    }),
+    new NavigationRoute(
+        async (options) => {
+            try {
+                const response = await shellFromNetwork.handle({
+                    ...options,
+                    // Every path is the same SPA shell (vercel.json rewrites them), so
+                    // fetch and cache it under one URL rather than one per route.
+                    request: new Request("/index.html", { credentials: "same-origin" }),
+                });
+                if (response) return response;
+            } catch {
+                // Offline and nothing in app-shell yet: use the precached copy.
+            }
+            return (await matchPrecache("index.html")) ?? Response.error();
+        },
+        { denylist: [/^\/api\//] },
+    ),
 );
 
 // ───────────────────────────────────────────────────────────
