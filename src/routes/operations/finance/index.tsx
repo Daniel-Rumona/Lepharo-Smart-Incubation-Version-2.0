@@ -28,6 +28,7 @@ import {
 } from "antd";
 import {
     DownloadOutlined,
+    ArrowLeftOutlined,
     ExportOutlined,
     ArrowDownOutlined,
     ArrowUpOutlined,
@@ -58,6 +59,8 @@ import { compactMoney, seriesPeriodStats, sortMonths, type PeriodStats } from ".
 import { loadSyntheticFinanceAccounts } from "@/services/syntheticFinance";
 import { useDataColor } from "@/lib/chartColors";
 import "./finance.css";
+import useIsMobile from "@/hooks/useIsMobile";
+import { EntityAvatar } from "@/components/workspace";
 import { useFullIdentity } from "@/hooks/useFullIdentity";
 import { loginToQuantNow } from "@/lib/quantNowAuth";
 import {
@@ -856,6 +859,7 @@ const TrendsPanel = ({
     participant: Participant | null;
 }) => {
     const { token } = theme.useToken();
+    const isMobile = useIsMobile();
     // Neutral data colour: the accent unless it would read as a judgement (crimson).
     const dataColour = useDataColor();
     const [trendView, setTrendView] = useState<"revenue" | "profitLoss">("revenue");
@@ -1033,7 +1037,10 @@ const TrendsPanel = ({
                 enabled: false,
             },
             xAxis: {
-                categories: filteredRows.map((item) => item.label),
+                // Phones: "Jan" rather than "Jan 2026", so the months don't pile up.
+                categories: filteredRows.map((item) =>
+                    isMobile ? String(item.label).split(" ")[0] : item.label,
+                ),
                 tickLength: 0,
                 labels: {
                     style: {
@@ -1089,8 +1096,9 @@ const TrendsPanel = ({
                         enabled: isRevenue,
                         radius: 4,
                     },
+                    // A figure on every point crowds a phone; there the tooltip gives it.
                     dataLabels: {
-                        enabled: true,
+                        enabled: !isMobile,
                         crop: false,
                         overflow: "allow",
                         padding: 3,
@@ -1136,7 +1144,7 @@ const TrendsPanel = ({
                 },
             ],
         };
-    }, [filteredRows, trendView, token, dataColour]);
+    }, [filteredRows, trendView, token, dataColour, isMobile]);
 
     return (
         <div>
@@ -1208,8 +1216,9 @@ const TrendsPanel = ({
                                     gutter={[12, 12]}
                                     align="stretch"
                                 >
-                                    <Col xs={24} sm={12}>
+                                    <Col xs={12}>
                                         <MetricTile
+                                            compact={isMobile}
                                             icon={<DollarOutlined />}
                                             tone='info'
                                             title={
@@ -1223,8 +1232,9 @@ const TrendsPanel = ({
                                         />
                                     </Col>
 
-                                    <Col xs={24} sm={12}>
+                                    <Col xs={12}>
                                         <MetricTile
+                                            compact={isMobile}
                                             icon={<DollarOutlined />}
                                             tone='info'
                                             title={
@@ -1238,8 +1248,9 @@ const TrendsPanel = ({
                                         />
                                     </Col>
 
-                                    <Col xs={24} sm={12}>
+                                    <Col xs={12}>
                                         <MetricTile
+                                            compact={isMobile}
                                             icon={
                                                 getChangeIcon(
                                                     filteredSummary.momChangePercentage,
@@ -1260,8 +1271,9 @@ const TrendsPanel = ({
                                         />
                                     </Col>
 
-                                    <Col xs={24} sm={12}>
+                                    <Col xs={12}>
                                         <MetricTile
+                                            compact={isMobile}
                                             icon={<BarChartOutlined />}
                                             tone='info'
                                             title={
@@ -1281,8 +1293,9 @@ const TrendsPanel = ({
                                     gutter={[12, 12]}
                                     align="stretch"
                                 >
-                                    <Col xs={24} sm={12}>
+                                    <Col xs={12}>
                                         <MetricTile
+                                            compact={isMobile}
                                             icon={<DollarOutlined />}
                                             tone={
                                                 totalProfitLoss >= 0
@@ -1306,8 +1319,9 @@ const TrendsPanel = ({
                                         />
                                     </Col>
 
-                                    <Col xs={24} sm={12}>
+                                    <Col xs={12}>
                                         <MetricTile
+                                            compact={isMobile}
                                             icon={<ArrowUpOutlined />}
                                             tone='success'
                                             title="Profitable Months"
@@ -1315,8 +1329,9 @@ const TrendsPanel = ({
                                         />
                                     </Col>
 
-                                    <Col xs={24} sm={12}>
+                                    <Col xs={12}>
                                         <MetricTile
+                                            compact={isMobile}
                                             icon={<ArrowDownOutlined />}
                                             tone='danger'
                                             title="Loss Months"
@@ -1324,8 +1339,9 @@ const TrendsPanel = ({
                                         />
                                     </Col>
 
-                                    <Col xs={24} sm={12}>
+                                    <Col xs={12}>
                                         <MetricTile
+                                            compact={isMobile}
                                             icon={<BarChartOutlined />}
                                             tone={
                                                 Number(
@@ -1382,6 +1398,7 @@ const TrendsPanel = ({
 };
 
 export const ParticipantsFinancialView: React.FC = () => {
+    const isMobile = useIsMobile();
     const { user } = useFullIdentity() as any;
     const activeProgram = useActiveProgramId() as unknown as
         | string
@@ -2519,6 +2536,12 @@ export const ParticipantsFinancialView: React.FC = () => {
                 }
                 : null;
 
+    const viewOptions = [
+        { value: "supported", label: `Supported (${scopedActiveClients.length})` },
+        { value: "unassigned", label: `Not in any programme (${scopedUnsupportedAccounts.length})` },
+        { value: "unmatched", label: `No participant link (${scopedUnmatchedAccounts.length})` },
+    ];
+
     const statusTag = (client: Participant) =>
         client.programmeMatchStatus === "unassigned" ? (
             <Tag color="red" bordered={false}>Not in any programme</Tag>
@@ -2527,7 +2550,7 @@ export const ParticipantsFinancialView: React.FC = () => {
         ) : null;
 
     return (
-        <div style={{ padding: 24, minHeight: "100vh" }}>
+        <div className="fin-page">
             {!connected && authError && (
                 <Alert
                     type="warning"
@@ -2548,9 +2571,12 @@ export const ParticipantsFinancialView: React.FC = () => {
 
             <MotionCard
                 style={{ borderRadius: 18 }}
+                className={isMobile ? "fin-plain" : undefined}
+                filterBarProps={isMobile ? { className: "fin-plain-filter" } : undefined}
                 filterBar={
                     <div
                         data-guide="finance-filters"
+                        className="fin-toolbar"
                         style={{
                             display: "flex",
                             flexWrap: "wrap",
@@ -2565,39 +2591,43 @@ export const ParticipantsFinancialView: React.FC = () => {
                             placeholder="Search SME or email"
                             value={search}
                             onChange={(event) => setSearch(event.target.value)}
-                            style={{ flex: "1 1 200px", maxWidth: 300 }}
+                            className="fin-search"
+                            style={{ flex: "1 1 200px", maxWidth: isMobile ? undefined : 300 }}
                         />
 
                         {canSeeFinanceExceptions && (
                             <div
                                 data-guide="finance-link-exceptions"
+                                className="fin-view"
                                 style={{ maxWidth: "100%", overflowX: "auto" }}
                             >
-                                <Segmented
-                                    value={effectiveView}
-                                    onChange={(value) => setListView(value as ListView)}
-                                    options={[
-                                        {
-                                            value: "supported",
-                                            label: `Supported (${scopedActiveClients.length})`,
-                                        },
-                                        {
-                                            value: "unassigned",
-                                            label: `Not in any programme (${scopedUnsupportedAccounts.length})`,
-                                        },
-                                        {
-                                            value: "unmatched",
-                                            label: `No participant link (${scopedUnmatchedAccounts.length})`,
-                                        },
-                                    ]}
-                                />
+                                {/* Three long options don't fit a phone: a picker there. */}
+                                {isMobile ? (
+                                    <Select
+                                        value={effectiveView}
+                                        onChange={(value) => setListView(value as ListView)}
+                                        style={{ width: "100%" }}
+                                        aria-label="Which accounts"
+                                        options={viewOptions}
+                                    />
+                                ) : (
+                                    <Segmented
+                                        value={effectiveView}
+                                        onChange={(value) => setListView(value as ListView)}
+                                        options={viewOptions}
+                                    />
+                                )}
                             </div>
                         )}
 
-                        <div style={{ flex: "1 1 0", minWidth: 0 }} />
+                        {!isMobile && <div style={{ flex: "1 1 0", minWidth: 0 }} />}
 
                         {isOperations && members.length > 0 && (
-                            <div data-guide="finance-user-scope" style={{ flex: "0 1 260px", minWidth: 180 }}>
+                            <div
+                                data-guide="finance-user-scope"
+                                className="fin-member"
+                                style={{ flex: isMobile ? "1 1 100%" : "0 1 260px", minWidth: 180 }}
+                            >
                                 <Select
                                     showSearch
                                     optionFilterProp="label"
@@ -2622,6 +2652,7 @@ export const ParticipantsFinancialView: React.FC = () => {
 
                         <Button
                             type="primary"
+                            className="fin-new"
                             icon={<PlusOutlined />}
                             onClick={() => setCreateOpen(true)}
                             disabled={!connected}
@@ -2665,6 +2696,53 @@ export const ParticipantsFinancialView: React.FC = () => {
                                         : "No accounts in this list."
                         }
                     />
+                ) : isMobile ? (
+                    <div data-guide="finance-table" className="ws-rows fin-rows" role="list" aria-label="SMEs">
+                        {filteredClients.map((record) => {
+                            const stats = periodStatsById.get(record.id);
+                            const change = changeOf(record);
+                            const latest = stats?.latest;
+                            return (
+                                <button
+                                    key={record.id}
+                                    type="button"
+                                    role="listitem"
+                                    className="ws-row"
+                                    onClick={() => openClient(record)}
+                                >
+                                    <EntityAvatar name={record.name} size={36} sme={{ email: record.email }} />
+                                    <div className="ws-row-main">
+                                        <div className="ws-row-name">{record.name}</div>
+                                        <div className="ws-row-meta">
+                                            {record.loadingStats
+                                                ? "Loading figures…"
+                                                : latest
+                                                    ? `${latest.label}: ${compactMoney(latest.revenue)}`
+                                                    : record.email || "No figures yet"}
+                                        </div>
+                                    </div>
+                                    <div className="fin-row-side">
+                                        {record.loadingStats ? (
+                                            <Skeleton.Input active size="small" style={{ width: 56, height: 18, minWidth: 0 }} />
+                                        ) : (
+                                            <>
+                                                <span className="fin-row-amount">
+                                                    {stats?.periodRevenue == null ? "—" : compactMoney(stats.periodRevenue)}
+                                                </span>
+                                                {change !== null ? (
+                                                    <span className={`fin-row-change ${change > 0 ? "is-up" : change < 0 ? "is-down" : ""}`}>
+                                                        {getChangeIcon(change)} {Math.abs(change)}%
+                                                    </span>
+                                                ) : record.isDemo ? (
+                                                    <Tag bordered={false} color="purple" style={{ marginInlineEnd: 0 }}>Demo</Tag>
+                                                ) : null}
+                                            </>
+                                        )}
+                                    </div>
+                                </button>
+                            );
+                        })}
+                    </div>
                 ) : (
                     <div data-guide="finance-table" style={{ marginTop: 16 }}>
                         <Table
@@ -2686,12 +2764,14 @@ export const ParticipantsFinancialView: React.FC = () => {
 
             <Drawer
                 rootClassName="guide-finance-trends-modal"
+                className={isMobile ? "fin-drawer" : undefined}
                 open={drawerOpen}
                 onClose={() => setDrawerOpen(false)}
                 width={screens.md ? 760 : "100%"}
                 destroyOnClose
+                closable={!isMobile}
                 title={
-                    drawerParticipant ? (
+                    isMobile ? null : drawerParticipant ? (
                         <div style={{ minWidth: 0 }}>
                             <Space size={8} wrap>
                                 <Text strong style={{ fontSize: 16 }}>{drawerParticipant.name}</Text>
@@ -2706,7 +2786,7 @@ export const ParticipantsFinancialView: React.FC = () => {
                     )
                 }
                 extra={
-                    drawerParticipant && canOpenClient(drawerParticipant) ? (
+                    !isMobile && drawerParticipant && canOpenClient(drawerParticipant) ? (
                         <Button
                             data-guide="finance-client-actions"
                             icon={<ExportOutlined />}
@@ -2719,6 +2799,49 @@ export const ParticipantsFinancialView: React.FC = () => {
                     ) : null
                 }
             >
+                {/* Phones: a back bar, then the SME beside its avatar and Open in Qx across the row. */}
+                {isMobile && (
+                    <>
+                        <div className="ws-sheet-bar">
+                            <button
+                                type="button"
+                                className="ws-sheet-back"
+                                onClick={() => setDrawerOpen(false)}
+                                aria-label="Back to SMEs"
+                            >
+                                <ArrowLeftOutlined />
+                            </button>
+                            <span className="ws-sheet-bar-title">SME finance</span>
+                        </div>
+                        {drawerParticipant && (
+                            <div className="fin-drawer-head">
+                                <EntityAvatar
+                                    name={drawerParticipant.name}
+                                    size={52}
+                                    sme={{ email: drawerParticipant.email }}
+                                />
+                                <div className="fin-drawer-identity">
+                                    <div className="fin-drawer-name">{drawerParticipant.name}</div>
+                                    <div className="fin-drawer-sub">{drawerParticipant.email || "No email"}</div>
+                                    {statusTag(drawerParticipant)}
+                                </div>
+                                {canOpenClient(drawerParticipant) && (
+                                    <Button
+                                        className="fin-drawer-qx"
+                                        icon={<ExportOutlined />}
+                                        onClick={(event) =>
+                                            handleOpenCompanyInQx(drawerParticipant.id, drawerParticipant.name, event)
+                                        }
+                                    >
+                                        Open in Qx
+                                    </Button>
+                                )}
+                            </div>
+                        )}
+                    </>
+                )}
+
+                <div className={isMobile ? "fin-drawer-body" : undefined}>
                 {drawerParticipant?.isDemo && (
                     <Alert
                         type="info"
@@ -2761,6 +2884,7 @@ export const ParticipantsFinancialView: React.FC = () => {
                         },
                     ]}
                 />
+                </div>
             </Drawer>
 
             <CreateClientModal
