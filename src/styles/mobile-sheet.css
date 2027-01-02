@@ -126,3 +126,19 @@
     margin: 0 auto 2px;
   }
 }
+
+/* While a sheet is open the page behind it must not pull-to-refresh or
+   bounce; utils/sheetSwipe.ts turns a downward swipe into closing the sheet. */
+@media (max-width: 767px) {
+  html:has(.ant-drawer-bottom.ant-drawer-open),
+  html:has(.ant-modal-wrap:not([style*="display: none"])),
+  html:has(.ant-drawer-bottom.ant-drawer-open) body,
+  html:has(.ant-modal-wrap:not([style*="display: none"])) body {
+    overscroll-behavior-y: none;
+  }
+
+  .ant-drawer-bottom .ant-drawer-content-wrapper,
+  .mobile-sheet .ant-modal {
+    will-change: transform;
+  }
+}

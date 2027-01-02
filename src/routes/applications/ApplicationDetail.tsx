@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { Alert, Button, Empty, Segmented, Skeleton, Tag, Timeline } from 'antd'
 import {
+    ArrowLeftOutlined,
     ClockCircleOutlined,
     DownloadOutlined,
     HistoryOutlined,
@@ -143,6 +144,8 @@ type Props = {
     app: Application
     questionMap?: ProgramQuestionMap
     onChanged: (id: string) => Promise<unknown>
+    /** Phones: the detail fills a drawer with a back bar; tabs drop their icons. */
+    onBack?: () => void
 }
 
 const fileNameOf = (d: { fileName?: string; url: string }) => {
@@ -351,7 +354,7 @@ const DocumentsTab: React.FC<{ app: Application }> = ({ app }) => {
     )
 }
 
-export const ApplicationDetail: React.FC<Props> = ({ app, questionMap, onChanged }) => {
+export const ApplicationDetail: React.FC<Props> = ({ app, questionMap, onChanged, onBack }) => {
     const [tab, setTab] = useState<DetailTab>('applicant')
     const [expanded, setExpanded] = useState(false)
 
@@ -377,8 +380,16 @@ export const ApplicationDetail: React.FC<Props> = ({ app, questionMap, onChanged
             }
 
     return (
-        <div className='ws-detail'>
+        <div className={onBack ? 'ws-detail ws-phone-detail' : 'ws-detail'}>
             <MotionCard>
+                {onBack && (
+                    <div className='ws-sheet-bar'>
+                        <button type='button' className='ws-sheet-back' onClick={onBack} aria-label='Back to applications'>
+                            <ArrowLeftOutlined />
+                        </button>
+                        <span className='ws-sheet-bar-title'>Application</span>
+                    </div>
+                )}
                 <motion.header key={`head-${app.id}`} className='ws-detail-head' {...enter()}>
                     <ApplicantAvatar app={app} size={52} />
                     <div className='ws-detail-identity'>
@@ -443,18 +454,19 @@ export const ApplicationDetail: React.FC<Props> = ({ app, questionMap, onChanged
                         value={tab}
                         onChange={v => setTab(v as DetailTab)}
                         options={[
-                            { value: 'applicant', label: 'Applicant', icon: <UserOutlined /> },
+                            // Phones: words only, so each label shows in full.
+                            { value: 'applicant', label: 'Applicant', icon: onBack ? undefined : <UserOutlined /> },
                             {
                                 value: 'answers',
                                 label: `Answers${answers ? ` (${answers})` : ''}`,
-                                icon: <IdcardOutlined />
+                                icon: onBack ? undefined : <IdcardOutlined />
                             },
                             {
                                 value: 'documents',
                                 label: `Documents${documents ? ` (${documents})` : ''}`,
-                                icon: <FileTextOutlined />
+                                icon: onBack ? undefined : <FileTextOutlined />
                             },
-                            { value: 'history', label: 'History', icon: <HistoryOutlined /> }
+                            { value: 'history', label: 'History', icon: onBack ? undefined : <HistoryOutlined /> }
                         ]}
                     />
                     <div className='ws-detail-pane'>

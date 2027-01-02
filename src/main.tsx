@@ -8,6 +8,7 @@ import { ThemeProvider } from "./contexts/ThemeContext";
 import { ViewAsSafetyBoundary } from "./components/view-as/ViewAsSafetyBoundary";
 import { startFirestoreCacheReconciliation } from "./lib/firestoreCacheBoot";
 import { startMobileDrawerFooters } from "./utils/mobileDrawerFooters";
+import { startSheetSwipe } from "./utils/sheetSwipe";
 
 // A tab left open across a deploy still runs the old build, whose route chunks
 // no longer exist on the server. Reload once to pick up the new build instead
@@ -99,6 +100,7 @@ try {
     // IdentityContext waits on it instead, immediately before that first read.
     startFirestoreCacheReconciliation();
     startMobileDrawerFooters();
+    startSheetSwipe();
     render();
 
 } catch (error) {
