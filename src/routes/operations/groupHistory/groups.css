@@ -277,3 +277,8 @@ html[data-theme="dark"] {
     align-items: center;
     gap: 6px;
 }
+
+/* Keeps rows aligned where some can be ticked and others can't. */
+.gpx-tick-empty {
+    width: 16px;
+}
