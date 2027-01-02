@@ -430,7 +430,7 @@ const GAPAnalysisTable: React.FC = () => {
                                                 title={canOpen ? undefined : 'No GAP Analysis has been uploaded for this SME yet.'}
                                                 onClick={() => canOpen && openGap(r)}
                                             >
-                                                <EntityAvatar name={name} size={36} />
+                                                <EntityAvatar name={name} size={36} sme={{ participantId: r?.participantId, email: r?.company?.email }} />
                                                 <div className='ws-row-main'>
                                                     <div className='ws-row-name'>{name}</div>
                                                     <div className='ws-row-meta'>{meta || r?.company?.email || '—'}</div>

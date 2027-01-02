@@ -79,7 +79,11 @@ export const MovList: React.FC<Props> = ({ rows, loading, selectedId, onSelect, 
                                         className={`ws-row${mov.id === selectedId ? ' is-selected' : ''}`}
                                         onClick={() => onSelect(mov)}
                                     >
-                                        <EntityAvatar name={mov.smmeCompanyName || mov.smmeName || 'SME'} size={36} />
+                                        <EntityAvatar
+                                            name={mov.smmeCompanyName || mov.smmeName || 'SME'}
+                                            size={36}
+                                            sme={{ participantId: mov.participantId || (mov as any).beneficiaryId || (mov as any).smmeId }}
+                                        />
                                         <div className='ws-row-main'>
                                             <div className='ws-row-name'>{mov.smmeCompanyName || mov.smmeName || 'SME'}</div>
                                             <div className='ws-row-meta'>{[mov.interventionTitle, mov.facilitatorName].filter(Boolean).join(' · ') || '—'}</div>

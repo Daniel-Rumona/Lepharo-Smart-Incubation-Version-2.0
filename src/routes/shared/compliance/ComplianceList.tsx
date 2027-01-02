@@ -86,7 +86,7 @@ export const ComplianceList: React.FC<Props> = ({
                                         className={`ws-row${selected ? ' is-selected' : ''}`}
                                         onClick={() => onSelect(view)}
                                     >
-                                        <EntityAvatar name={view.name} size={36} />
+                                        <EntityAvatar name={view.name} size={36} sme={{ participantId: view.participantId, email: view.email }} />
                                         <div className='ws-row-main'>
                                             <div className='ws-row-name'>{view.name}</div>
                                             <div className='ws-row-meta'>{meta || view.email || '—'}</div>

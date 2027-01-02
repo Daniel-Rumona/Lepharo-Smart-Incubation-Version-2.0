@@ -332,7 +332,7 @@ const InterventionsRequests: React.FC = () => {
                 className={`ws-row rqx-row${!isMobile && request.id === selectedId ? ' is-selected' : ''}`}
                 onClick={() => select(request)}
               >
-                <EntityAvatar name={request.smeName} size={38} />
+                <EntityAvatar name={request.smeName} size={38} sme={{ participantId: request.participantId }} />
                 <span className='ws-row-main'>
                   <span className='ws-row-name'>{request.interventionTitle}</span>
                   <span className='ws-row-meta'>{request.smeName}</span>
@@ -369,7 +369,7 @@ const InterventionsRequests: React.FC = () => {
             </div>
           )}
           <motion.header key={`head-${request.id}`} className='ws-detail-head' {...rise(0)}>
-            <EntityAvatar name={request.smeName} size={52} />
+            <EntityAvatar name={request.smeName} size={52} sme={{ participantId: request.participantId }} />
             <div className='ws-detail-identity'>
               <h2 className='ws-detail-name'>{request.interventionTitle}</h2>
               <div className='ws-detail-sub'>{request.smeName} · requested {formatDate(request.createdAt)}</div>

@@ -571,7 +571,7 @@ export default function EnrollSme() {
             <div className="ws-detail">
                 <MotionCard>
                     <header className="ws-detail-head">
-                        <EntityAvatar name={companyOf(selected)} size={52} />
+                        <EntityAvatar name={companyOf(selected)} size={52} sme={{ uid: selected.userId, email: selected.email }} />
                         <div className="ws-detail-identity">
                             <h2 className="ws-detail-name">{companyOf(selected)}</h2>
                             <div className="ws-detail-sub">{sub}</div>
@@ -711,7 +711,7 @@ export default function EnrollSme() {
                                                 className={`ws-row${e.id === selectedId ? " is-selected" : ""}`}
                                                 onClick={() => select(e)}
                                             >
-                                                <EntityAvatar name={companyOf(e)} size={36} />
+                                                <EntityAvatar name={companyOf(e)} size={36} sme={{ uid: e.userId, email: e.email }} />
                                                 <div className="ws-row-main">
                                                     <div className="ws-row-name">{companyOf(e)}</div>
                                                     <div className="ws-row-meta">{line || "—"}</div>

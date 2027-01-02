@@ -2007,7 +2007,7 @@ const DiagnosticPlanConfirmations: React.FC = () => {
                                     const holdUps = isParentDeptUser ? (r.childDeptStatuses || []).filter(x => x.status !== 'Finalised') : []
                                     return (
                                         <div key={r.participantId} role="listitem" className="ws-row is-static">
-                                            <EntityAvatar name={r.beneficiaryName || 'SME'} size={36} />
+                                            <EntityAvatar name={r.beneficiaryName || 'SME'} size={36} sme={{ participantId: r.participantId }} />
                                             <div className="ws-row-main">
                                                 <div className="ws-row-name">{r.beneficiaryName || 'Unnamed SME'}</div>
                                                 <div className="ws-row-meta">{metaOf(r) || r.email}</div>

@@ -1,5 +1,6 @@
 import React from 'react'
 import { Avatar } from 'antd'
+import { useSmePhoto, type SmePhotoRef } from '@/lib/smePhoto'
 
 /** Up to two initials, skipping company suffixes like "(Pty) Ltd". */
 export const initialsOf = (name: string) => {
@@ -15,9 +16,20 @@ export const initialsOf = (name: string) => {
  * A person or business: their photo or logo when one is stored, otherwise
  * initials on the accent tint. Inside a selected list row (.ws-row.is-selected)
  * it fills with the accent.
+ *
+ * Pass `sme` (its participantId, email or login uid) and, when no `photo` is
+ * given, the SME's own photo is looked up with every other avatar on screen
+ * (lib/smePhoto), so every page shows the same picture.
  */
-export const EntityAvatar: React.FC<{ name: string; photo?: string; size?: number }> = ({ name, photo, size = 36 }) => {
-    const src = photo && photo.trim() ? photo : undefined
+export const EntityAvatar: React.FC<{ name: string; photo?: string; size?: number; sme?: SmePhotoRef | null }> = ({
+    name,
+    photo,
+    size = 36,
+    sme
+}) => {
+    const given = photo && photo.trim() ? photo : undefined
+    const found = useSmePhoto(given ? null : sme)
+    const src = given || found
     return (
         <Avatar
             className='ws-avatar'

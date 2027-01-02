@@ -181,7 +181,7 @@ export const IncidentDetail: React.FC<Props> = ({ view, period, section, onSecti
         <div className='ws-detail' data-guide='incident-detail'>
             <MotionCard>
                 <motion.header key={`head-${view.sme.id}`} className='ws-detail-head' {...enter()}>
-                    <EntityAvatar name={view.sme.smmeName} size={52} />
+                    <EntityAvatar name={view.sme.smmeName} size={52} sme={{ participantId: view.sme.participantId }} />
                     <div className='ws-detail-identity'>
                         <h2 className='ws-detail-name'>{view.sme.smmeName}</h2>
                         <div className='ws-detail-sub'>{view.riskSector}</div>
