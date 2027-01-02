@@ -14,7 +14,8 @@ import {
     PercentageOutlined,
     RiseOutlined
 } from '@ant-design/icons'
-import { collection, getDocs, query, where } from 'firebase/firestore'
+import { collection, documentId, getDocs, query, where } from 'firebase/firestore'
+import { photoOf } from '@/lib/smePhoto'
 import { Helmet } from 'react-helmet'
 import { db } from '@/firebase'
 import { useFullIdentity } from '@/hooks/useFullIdentity'
@@ -147,6 +148,9 @@ const VerifiedInterventions: React.FC = () => {
     const scopeDepartmentId = seesAll ? '' : ownDepartmentId
 
     const [rows, setRows] = useState<SmeRow[]>([])
+    // Each SME's email and stored logo, from its participant record, so the
+    // shared avatar lookup (lib/smePhoto) can find logins with no participantId.
+    const [smeRefs, setSmeRefs] = useState<Record<string, { email?: string; photo?: string }>>({})
     const [loading, setLoading] = useState(true)
     const [search, setSearch] = useState('')
     const [department, setDepartment] = useState('all')
@@ -156,6 +160,43 @@ const VerifiedInterventions: React.FC = () => {
     const [sort, setSort] = useState<DbSort>('name')
     const [page, setPage] = useState(1)
     const isPhone = !Grid.useBreakpoint().md
+
+    // After the list is on screen: one read per 30 SMEs. A failed read only
+    // means initials for those SMEs.
+    useEffect(() => {
+        const ids = rows.map(r => r.participantId).filter(id => id && !(id in smeRefs))
+        if (!ids.length) return
+        let cancelled = false
+        void (async () => {
+            const next: Record<string, { email?: string; photo?: string }> = {}
+            ids.forEach(id => { next[id] = {} })
+            await Promise.all(chunk(ids, 30).map(async group => {
+                try {
+                    const snap = await getDocs(query(collection(db, 'participants'), where(documentId(), 'in', group)))
+                    snap.docs.forEach(d => {
+                        const data = d.data() as any
+                        next[d.id] = {
+                            email: lower(data.email || data.participantEmail || data.contactEmail || data.contactInfo?.email) || undefined,
+                            photo: photoOf(data)
+                        }
+                    })
+                } catch (error) {
+                    console.warn('Could not load SME details for avatars', error)
+                }
+            }))
+            if (!cancelled) setSmeRefs(prev => ({ ...prev, ...next }))
+        })()
+        return () => { cancelled = true }
+    }, [rows]) // eslint-disable-line react-hooks/exhaustive-deps
+
+    const avatarOf = (r: SmeRow, size: number) => (
+        <EntityAvatar
+            name={r.name}
+            size={size}
+            photo={smeRefs[r.participantId]?.photo}
+            sme={{ participantId: r.participantId, email: smeRefs[r.participantId]?.email || null }}
+        />
+    )
 
     useEffect(() => {
         if (!user || rolesLoading) return
@@ -457,7 +498,7 @@ const VerifiedInterventions: React.FC = () => {
                     </div>
                 )}
                 <header className='ws-detail-head'>
-                    <EntityAvatar name={r.name} size={52} sme={{ participantId: r.participantId }} />
+                    {avatarOf(r, 52)}
                     <div className='ws-detail-identity'>
                         <h2 className='ws-detail-name'>{r.name}</h2>
                         {r.contact && r.contact !== r.name && <div className='ws-detail-sub'>{r.contact}</div>}
@@ -515,7 +556,7 @@ const VerifiedInterventions: React.FC = () => {
                                     className={`ws-row vfx-row${!isPhone && r.participantId === selectedId ? ' is-selected' : ''}`}
                                     onClick={() => setSelectedId(r.participantId)}
                                 >
-                                    <EntityAvatar name={r.name} size={38} sme={{ participantId: r.participantId }} />
+                                    {avatarOf(r, 38)}
                                     <span className='ws-row-main'>
                                         <span className='ws-row-name'>{r.name}</span>
                                         <span className='vfx-counts'>
@@ -539,6 +580,31 @@ const VerifiedInterventions: React.FC = () => {
         </>
     )
 
+    const toolbar = (
+        <div className='ws-toolbar'>
+            <Input
+                className='ws-toolbar-search'
+                allowClear
+                prefix={<SearchOutlined />}
+                placeholder={isPhone ? 'Search' : 'Search SME or intervention'}
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                aria-label='Search SMEs or interventions'
+            />
+            {seesAll && (
+                <Select
+                    className='vfx-department'
+                    value={department}
+                    onChange={setDepartment}
+                    showSearch
+                    optionFilterProp='label'
+                    aria-label='Department'
+                    options={[{ value: 'all', label: 'All departments' }, ...departmentOptions]}
+                />
+            )}
+        </div>
+    )
+
     return (
         <div className='ws-page'>
             <Helmet>
@@ -550,30 +616,8 @@ const VerifiedInterventions: React.FC = () => {
                 <MetricsGrid gutter={[12, 12]} metrics={metrics} />
             </div>
 
-            <DashboardFilterBar>
-                <div className='ws-toolbar'>
-                    <Input
-                        className='ws-toolbar-search'
-                        allowClear
-                        prefix={<SearchOutlined />}
-                        placeholder='Search SME or intervention'
-                        value={search}
-                        onChange={e => setSearch(e.target.value)}
-                        aria-label='Search SMEs or interventions'
-                    />
-                    {seesAll && (
-                        <Select
-                            className='vfx-department'
-                            value={department}
-                            onChange={setDepartment}
-                            showSearch
-                            optionFilterProp='label'
-                            aria-label='Department'
-                            options={[{ value: 'all', label: 'All departments' }, ...departmentOptions]}
-                        />
-                    )}
-                </div>
-            </DashboardFilterBar>
+            {/* On a phone the search sits on the page, not in a card. */}
+            {isPhone ? <div className='vfx-phone-toolbar'>{toolbar}</div> : <DashboardFilterBar>{toolbar}</DashboardFilterBar>}
 
             <div className='vfx-chips' role='group' aria-label='Filter by coverage'>
                 {([['all', 'All'], ['outstanding', 'Still need support'], ['served', 'Fully served']] as Array<[Coverage, string]>).map(([key, label]) => (

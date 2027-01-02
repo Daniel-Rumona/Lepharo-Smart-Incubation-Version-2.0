@@ -139,3 +139,8 @@ html[data-theme="dark"] .vfx-counts .is-not-started b { color: #fbbf24; }
 .ws-phone-detail .vfx-body {
     padding: 16px;
 }
+
+/* Phones: the search (and department picker) sit on the page, not in a card. */
+.vfx-phone-toolbar {
+    margin-bottom: 12px;
+}
