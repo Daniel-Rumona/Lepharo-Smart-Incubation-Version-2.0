@@ -1,10 +1,10 @@
-import React from 'react'
-import { Avatar, Button, Dropdown, Empty, Space, Table, Tag, Tooltip, Typography, theme } from 'antd'
+import React, { useEffect, useState } from 'react'
+import { Button, Dropdown, Empty, Tag, Tooltip, Typography } from 'antd'
 import { CommentOutlined, FileTextOutlined, MoreOutlined, WarningOutlined } from '@ant-design/icons'
-import { MobileCardList } from '@/components/shared/MobileCardList'
-import { useIsMobile } from '@/hooks/useIsMobile'
+import { EntityAvatar } from '@/components/workspace'
 import { ratingColor, ratingLabel } from './ipm'
-import { initialsOf, roleLine, type Person } from './people'
+import { roleLine, type Person } from './people'
+import './performance.css'
 
 const { Text } = Typography
 
@@ -15,7 +15,11 @@ type Handlers = {
     onOpenPlan: (person: Person) => void
 }
 
-/** Staff (for HR) or a manager's team: who they are, their rating, and the one next step. */
+/**
+ * Staff (for HR) or a manager's team: who they are, their rating and the one
+ * next step. The same rows on phones and desktop; tapping the words opens the
+ * next step (or the compact), and the menu holds the rest.
+ */
 export const PeopleList: React.FC<
     Handlers & {
         people: Person[]
@@ -24,133 +28,110 @@ export const PeopleList: React.FC<
         emptyText: string
         pageSize?: number
     }
-> = ({ people, showLineManager, nameOf, emptyText, pageSize = 10, onStep, onOpenCompact, onOpenCheckIns, onOpenPlan }) => {
-    const isMobile = useIsMobile()
-    const { token } = theme.useToken()
+> = ({ people, showLineManager, nameOf, emptyText, pageSize = 20, onStep, onOpenCompact, onOpenCheckIns, onOpenPlan }) => {
+    const [shown, setShown] = useState(pageSize)
+    useEffect(() => setShown(pageSize), [people, pageSize])
 
-    const rating = (person: Person) =>
-        person.score !== null ? (
-            <Tooltip title={ratingLabel(person.score)}>
-                <Tag color={ratingColor(person.score)} style={{ borderRadius: 999, margin: 0 }}>
-                    {person.score.toFixed(2)}
-                </Tag>
-            </Tooltip>
-        ) : (
-            <Text type='secondary'>Not rated</Text>
-        )
+    if (!people.length) {
+        return <Empty className='ws-list-empty' image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyText} />
+    }
 
-    const step = (person: Person) => {
+    const canOpen = (person: Person) => person.isSelf || person.canManage
+    const open = (person: Person) => {
+        if (person.step) return onStep(person)
+        if (canOpen(person) && (person.compact || !person.isSelf)) onOpenCompact(person)
+    }
+
+    const stepLine = (person: Person) => {
         if (!person.step) {
-            return person.compact ? <Text type='success'>Up to date</Text> : <Text type='secondary'>—</Text>
+            return person.compact ? (
+                <span className='pf-step is-done'>Up to date</span>
+            ) : (
+                <span className='pf-step is-none'>No compact yet</span>
+            )
         }
         const { text, mine, overdue } = person.step
         return (
-            <Space size={6} wrap>
-                <Button
-                    type='link'
-                    size='small'
-                    onClick={() => onStep(person)}
-                    style={{ padding: 0, height: 'auto', whiteSpace: 'normal', textAlign: 'left', fontWeight: mine ? 600 : 400, color: mine ? undefined : token.colorText }}
-                >
-                    {text}
-                </Button>
-                {overdue ? (
-                    <Tag color='red' style={{ borderRadius: 999, margin: 0 }}>
-                        Overdue
-                    </Tag>
-                ) : null}
-            </Space>
+            <span className={`pf-step${mine ? ' is-mine' : ''}${overdue ? ' is-overdue' : ''}`}>
+                {mine ? 'Your step: ' : ''}
+                {text}
+                {overdue ? ' · overdue' : ''}
+            </span>
         )
     }
 
-    const lineManager = (person: Person) =>
-        person.lineManagerId ? nameOf(person.lineManagerId) || <Text type='secondary'>Unknown</Text> : <Text type='secondary'>Not set</Text>
-
-    const actions = (person: Person, compactLabel: string) => {
-        if (!person.isSelf && !person.canManage) return null
+    const menu = (person: Person) => {
         const selfWithoutCompact = person.isSelf && !person.compact
-        return (
-            <Space size={6}>
-                <Tooltip title={selfWithoutCompact ? 'Your line manager has not started your compact yet.' : ''}>
-                    <Button shape='round' icon={<FileTextOutlined />} disabled={selfWithoutCompact} onClick={() => onOpenCompact(person)}>
-                        {compactLabel}
-                    </Button>
-                </Tooltip>
-                <Dropdown
-                    trigger={['click']}
-                    menu={{
-                        items: [
-                            { key: 'checkins', icon: <CommentOutlined />, label: 'Check-ins', onClick: () => onOpenCheckIns(person) },
-                            ...(person.canManage || person.plans.length
-                                ? [{ key: 'plan', icon: <WarningOutlined />, label: 'Enhancement plan', onClick: () => onOpenPlan(person) }]
-                                : [])
-                        ]
-                    }}
-                >
-                    <Button shape='circle' icon={<MoreOutlined />} aria-label='More actions' />
-                </Dropdown>
-            </Space>
-        )
-    }
-
-    if (isMobile) {
-        return (
-            <MobileCardList
-                data={people}
-                getKey={person => person.id}
-                emptyText={emptyText}
-                pageSize={pageSize}
-                renderCard={(person: Person) => ({
-                    title: (
-                        <Space size={6}>
-                            {person.name || '—'}
-                            {person.isSelf ? <Tag color='purple' style={{ borderRadius: 999, margin: 0 }}>You</Tag> : null}
-                        </Space>
-                    ),
-                    subtitle: [roleLine(person), person.department].filter(Boolean).join(' · ') || undefined,
-                    badge: rating(person),
-                    fields: [
-                        { label: 'Next step', value: step(person) },
-                        ...(showLineManager ? [{ label: 'Line manager', value: lineManager(person) }] : [])
-                    ],
-                    actions: [<React.Fragment key='actions'>{actions(person, 'Compact')}</React.Fragment>]
-                })}
-            />
-        )
+        return [
+            {
+                key: 'compact',
+                icon: <FileTextOutlined />,
+                label: selfWithoutCompact ? 'Compact (not started yet)' : 'Compact',
+                disabled: selfWithoutCompact,
+                onClick: () => onOpenCompact(person)
+            },
+            { key: 'checkins', icon: <CommentOutlined />, label: 'Check-ins', onClick: () => onOpenCheckIns(person) },
+            ...(person.canManage || person.plans.length
+                ? [{ key: 'plan', icon: <WarningOutlined />, label: 'Enhancement plan', onClick: () => onOpenPlan(person) }]
+                : [])
+        ]
     }
 
     return (
-        <Table
-            rowKey='id'
-            dataSource={people}
-            pagination={people.length > pageSize ? { pageSize, showSizeChanger: false } : false}
-            locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyText} /> }}
-            columns={[
-                {
-                    title: 'Employee',
-                    key: 'employee',
-                    render: (_: unknown, person: Person) => (
-                        <Space size={12}>
-                            <Avatar style={{ background: token.colorPrimaryBg, color: token.colorPrimary }}>{initialsOf(person.name || person.email)}</Avatar>
-                            <Space direction='vertical' size={0}>
-                                <Space size={6}>
-                                    <Text strong>{person.name || '—'}</Text>
-                                    {person.isSelf ? <Tag color='purple' style={{ borderRadius: 999, margin: 0 }}>You</Tag> : null}
-                                </Space>
-                                <Text type='secondary' style={{ fontSize: 12 }}>
-                                    {[roleLine(person), person.department].filter(Boolean).join(' · ')}
-                                </Text>
-                            </Space>
-                        </Space>
+        <div className='pf-people'>
+            <div className='ws-rows pf-rows'>
+                {people.slice(0, shown).map(person => {
+                    const meta = [
+                        roleLine(person),
+                        person.department,
+                        showLineManager
+                            ? person.lineManagerId
+                                ? `Reports to ${nameOf(person.lineManagerId) || 'unknown'}`
+                                : 'No line manager'
+                            : null
+                    ]
+                        .filter(Boolean)
+                        .join(' · ')
+                    return (
+                        <div key={person.id} className='ws-row is-static pf-row'>
+                            <button type='button' className='pf-row-open' onClick={() => open(person)} disabled={!canOpen(person)}>
+                                <EntityAvatar name={person.name || person.email || '?'} photo={person.photoUrl} size={40} />
+                                <span className='ws-row-main'>
+                                    <span className='ws-row-name'>
+                                        {person.name || person.email || '—'}
+                                        {person.isSelf ? <Tag color='purple' className='pf-you'>You</Tag> : null}
+                                    </span>
+                                    {meta ? <span className='ws-row-meta'>{meta}</span> : null}
+                                    {stepLine(person)}
+                                </span>
+                            </button>
+                            <div className='pf-row-side'>
+                                {person.score !== null ? (
+                                    <Tooltip title={ratingLabel(person.score)}>
+                                        <Tag color={ratingColor(person.score)} className='pf-score'>
+                                            {person.score.toFixed(2)}
+                                        </Tag>
+                                    </Tooltip>
+                                ) : (
+                                    <Text type='secondary' className='pf-unrated'>
+                                        Not rated
+                                    </Text>
+                                )}
+                                {canOpen(person) ? (
+                                    <Dropdown trigger={['click']} menu={{ items: menu(person) }} placement='bottomRight'>
+                                        <Button type='text' icon={<MoreOutlined />} aria-label={`More for ${person.name || 'this person'}`} />
+                                    </Dropdown>
+                                ) : null}
+                            </div>
+                        </div>
                     )
-                },
-                ...(showLineManager
-                    ? [{ title: 'Line manager', key: 'lineManager', width: 180, render: (_: unknown, person: Person) => lineManager(person) }]
-                    : []),
-                { title: 'Rating', key: 'rating', width: 100, render: (_: unknown, person: Person) => rating(person) },
-                { title: 'Next step', key: 'step', render: (_: unknown, person: Person) => step(person) },
-                { title: '', key: 'actions', width: 170, align: 'right' as const, render: (_: unknown, person: Person) => actions(person, 'Compact') }
-            ]}
-        />
+                })}
+            </div>
+            {people.length > shown ? (
+                <Button block className='pf-more' onClick={() => setShown(n => n + pageSize)}>
+                    {`Show more (${people.length - shown})`}
+                </Button>
+            ) : null}
+        </div>
     )
 }

@@ -156,7 +156,8 @@ const EmployeePerformancePage: React.FC = () => {
                         departmentId: data.departmentId || null,
                         branchId: data.assignedBranch || data.branchId || null,
                         status: data.status || 'Active',
-                        lineManagerId: data.lineManagerId || null
+                        lineManagerId: data.lineManagerId || null,
+                        photoUrl: data.photoURL || data.photoUrl || undefined
                     } as StaffMember
                 })
                 .filter(member => isStaffRole(member.role))
@@ -475,7 +476,7 @@ const EmployeePerformancePage: React.FC = () => {
 
     // The cycle picker and where the year stands, above every view.
     const cycleBar = (
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 16 }}>
+        <div className='pf-cycle-bar' style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 16 }}>
             {cycles.length > 1 || canSeeAll ? (
                 <Select
                     placeholder='Cycle'
@@ -492,12 +493,12 @@ const EmployeePerformancePage: React.FC = () => {
                 </div>
             ) : null}
             {canSeeAll ? (
-                <Space style={{ marginLeft: isMobile ? 0 : 'auto' }}>
+                <Space className='pf-cycle-tools' style={{ marginLeft: 'auto' }}>
                     <Tooltip title='Export CSV'>
-                        <Button shape='circle' icon={<CloudDownloadOutlined />} onClick={exportCsv} aria-label='Export CSV' />
+                        <Button icon={<CloudDownloadOutlined />} onClick={exportCsv} aria-label='Export CSV' />
                     </Tooltip>
                     <Tooltip title='Refresh'>
-                        <Button shape='circle' icon={<ReloadOutlined />} onClick={loadData} aria-label='Refresh' />
+                        <Button icon={<ReloadOutlined />} onClick={loadData} aria-label='Refresh' />
                     </Tooltip>
                     <Dropdown
                         trigger={['click']}
@@ -509,7 +510,7 @@ const EmployeePerformancePage: React.FC = () => {
                             onClick: ({ key }) => (key === 'cycles' ? setCyclesOpen(true) : setCompetenciesOpen(true))
                         }}
                     >
-                        <Button shape='circle' icon={<SettingOutlined />} aria-label='Cycles and competencies' />
+                        <Button icon={<SettingOutlined />} aria-label='Cycles and competencies' />
                     </Dropdown>
                 </Space>
             ) : null}
@@ -520,6 +521,7 @@ const EmployeePerformancePage: React.FC = () => {
         <Alert
             type='warning'
             showIcon
+            className='pf-no-cycle'
             style={{ marginBottom: 16 }}
             message={`No performance cycle is open for ${cycleForDate(new Date()).label}`}
             description={
@@ -685,23 +687,15 @@ const EmployeePerformancePage: React.FC = () => {
                 />
             ) : null}
             {team.length ? (
-                <Card
-                    style={{ borderRadius: 16 }}
-                    title={
-                        <Space>
-                            <TeamOutlined />
-                            {`My team · ${team.length}`}
-                        </Space>
-                    }
-                    extra={
-                        waitingOnMe - (me?.step?.mine ? 1 : 0) > 0 ? (
-                            <Text type='secondary'>{`${waitingOnMe - (me?.step?.mine ? 1 : 0)} waiting on you`}</Text>
-                        ) : null
-                    }
-                    styles={{ body: { padding: isMobile ? 12 : 16 } }}
-                >
+                <section className='pf-section' aria-label='My team'>
+                    <div className='pf-section-head'>
+                        <h2 className='pf-section-title'>{`My team · ${team.length}`}</h2>
+                        {waitingOnMe - (me?.step?.mine ? 1 : 0) > 0 ? (
+                            <span className='pf-section-note'>{`${waitingOnMe - (me?.step?.mine ? 1 : 0)} waiting on you`}</span>
+                        ) : null}
+                    </div>
                     <PeopleList people={team} showLineManager={false} nameOf={nameOfUid} emptyText='Nobody reports to you yet.' {...handlers} />
-                </Card>
+                </section>
             ) : null}
             {!loading && !me && !team.length ? <Empty description='You are not part of the performance process yet.' /> : null}
         </Space>

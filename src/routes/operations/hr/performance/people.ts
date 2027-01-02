@@ -26,6 +26,7 @@ export type StaffMember = {
     branchId?: string | null
     status?: string
     lineManagerId?: string | null
+    photoUrl?: string
 }
 
 export type LegacyCompact = {
