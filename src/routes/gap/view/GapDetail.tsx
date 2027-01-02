@@ -637,7 +637,7 @@ const GapDetail: React.FC<GapDetailProps> = ({
 
     const downloadButton = (
         <Button icon={<DownloadOutlined />} aria-label='Download GAP' loading={downloading} onClick={handleDownload}>
-            <span className='gd-hide-sm'>Download</span>
+            Download
         </Button>
     )
 
@@ -672,12 +672,14 @@ const GapDetail: React.FC<GapDetailProps> = ({
                         </div>
                     </div>
                     <div className='gd-head-actions'>
-                        {/* Download; ROM also gets a menu to edit the QMS document header. */}
-                        {isROM && !isManualGap ? (
-                            <Space.Compact>
+                        {/* Download; ROM can also edit the QMS document header first: a menu on
+                            wide screens, its own full-width button on phones (it is the only option). */}
+                        {isROM && !isManualGap && !isMobile ? (
+                            <Space.Compact className='gd-download'>
                                 {downloadButton}
                                 <Dropdown
                                     trigger={['click']}
+                                    placement='bottomRight'
                                     menu={{
                                         items: [{ key: 'header', icon: <FileTextOutlined />, label: 'Edit document header and download' }],
                                         onClick: () => setExportFormOpen(true)
@@ -707,6 +709,12 @@ const GapDetail: React.FC<GapDetailProps> = ({
                                 Build plan
                             </Button>
                         ) : null}
+
+                        {isROM && !isManualGap && isMobile && (
+                            <Button className='gd-head-edit' icon={<FileTextOutlined />} onClick={() => setExportFormOpen(true)}>
+                                Edit document header, then download
+                            </Button>
+                        )}
                     </div>
                 </div>
             </MotionCard>
@@ -729,15 +737,17 @@ const GapDetail: React.FC<GapDetailProps> = ({
                             <Col xs={24} md={8} lg={7} xl={6}>
                                 <Card
                                     size='small'
-                                    title='Sections'
-                                    styles={{ body: { padding: 8 } }}
+                                    title={isMobile ? undefined : 'Sections'}
+                                    className={isMobile ? 'gd-plain' : undefined}
+                                    styles={{ body: { padding: isMobile ? 0 : 8 } }}
                                 >
                                     {isMobile && (
                                         <Select
                                             aria-label='Select GAP section'
+                                            className='gd-section-select'
                                             value={activeSection}
                                             onChange={value => setActiveSection(value as SectionKey)}
-                                            style={{ width: '100%', marginBottom: 8 }}
+                                            style={{ width: '100%' }}
                                             options={allStats.map(s => ({
                                                 value: s.key,
                                                 label: `${s.title} · ${s.no > 0 ? `${s.no} gap${s.no > 1 ? 's' : ''}` : s.blank > 0 ? `${s.blank} blank` : 'Clear'}`
@@ -835,10 +845,12 @@ const GapDetail: React.FC<GapDetailProps> = ({
                         >
                             <MotionCard
                                 size='small'
-                                styles={{ body: { padding: isMobile ? 12 : 16 } }}
-                                title={SECTION_ADAPTERS[activeSection].title}
+                                className={isMobile ? 'gd-plain' : undefined}
+                                filterBarProps={isMobile ? { className: 'gd-plain-filter' } : undefined}
+                                styles={{ body: { padding: isMobile ? 0 : 16 } }}
+                                title={isMobile && showRail ? undefined : SECTION_ADAPTERS[activeSection].title}
                                 extra={
-                                    activeStats ? (
+                                    activeStats && !(isMobile && showRail) ? (
                                         <Text type='secondary' style={{ fontSize: 12 }}>
                                             {activeStats.yesPct == null
                                                 ? 'Not answered'
@@ -851,13 +863,14 @@ const GapDetail: React.FC<GapDetailProps> = ({
                                         <Col xs={24} sm={14}>
                                             <Input.Search
                                                 allowClear
-                                                placeholder='Search questions, answers, comments'
+                                                placeholder={isMobile ? 'Search questions' : 'Search questions, answers, comments'}
                                                 value={search}
                                                 onChange={e => setSearch(e.target.value)}
                                             />
                                         </Col>
-                                        <Col xs={24} sm={10} style={{ textAlign: isMobile ? 'left' : 'right' }}>
+                                        <Col xs={24} sm={10} className='gd-filter-side' style={{ textAlign: isMobile ? 'left' : 'right' }}>
                                             <Segmented
+                                                block={isMobile}
                                                 value={gapsOnly ? 'gaps' : 'all'}
                                                 onChange={value => setGapsOnly(value === 'gaps')}
                                                 aria-label='Which questions to show'
@@ -870,6 +883,14 @@ const GapDetail: React.FC<GapDetailProps> = ({
                                                 ]}
                                             />
                                         </Col>
+                                        {/* Phones: the card title is gone (the section picker names it), so the score sits here. */}
+                                        {isMobile && showRail && activeStats && (
+                                            <Col xs={24}>
+                                                <Text type='secondary' style={{ fontSize: 12 }}>
+                                                    {activeStats.yesPct == null ? 'Not answered yet' : `${activeStats.yesPct}% of this section in place`}
+                                                </Text>
+                                            </Col>
+                                        )}
                                     </Row>
                                 }
                             >
