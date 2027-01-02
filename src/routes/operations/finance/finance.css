@@ -234,3 +234,26 @@
         height: 40px;
     }
 }
+
+/* "+n more" under Needs attention on phones: a link to the sorted list. */
+.finance-more-link {
+    display: block;
+    margin-top: 8px;
+    padding: 0;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--app-accent);
+    background: none;
+    border: 0;
+    cursor: pointer;
+}
+
+.fin-list {
+    margin-top: 12px;
+    scroll-margin-top: 80px;
+}
+
+.fin-list .fin-rows {
+    margin-top: 0;
+}
