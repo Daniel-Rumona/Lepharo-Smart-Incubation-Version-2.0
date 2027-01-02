@@ -19,6 +19,8 @@
   .mobile-sheet .ant-modal-content {
     border-radius: 16px 16px 0 0;
     max-height: 90vh;
+    /* The visible screen, not the one behind the browser's toolbars. */
+    max-height: 90dvh;
     display: flex;
     flex-direction: column;
     padding-bottom: calc(20px + env(safe-area-inset-bottom));
@@ -27,6 +29,9 @@
   .mobile-sheet .ant-modal-body {
     padding-bottom: 8px;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
     flex: 1 1 auto;
     min-height: 0;
   }
@@ -83,4 +88,41 @@
 /* These modals close with the X, so the footer Cancel/Close button is dropped on every screen size. */
 .mobile-sheet .ant-modal-footer .ant-btn-default:has(+ .ant-btn-primary) {
   display: none;
+}
+
+/* Sheet header on phones, for every modal shown as a bottom sheet: the grab
+   handle, then the title on the left with the close button on the same line,
+   and a hairline before the content. The close button used to sit in the top
+   corner, above the title and level with the handle. */
+@media (max-width: 767px) {
+  .ant-modal-root .ant-modal:not(.workspace-more-modal):not(.auth-modal):not(.howto-modal):not(.story-reader-modal) .ant-modal-content {
+    padding-top: 8px;
+  }
+
+  .ant-modal-root .ant-modal:not(.workspace-more-modal):not(.auth-modal):not(.howto-modal):not(.story-reader-modal) .ant-modal-header {
+    margin: 0 -24px 12px;
+    padding: 10px 64px 14px 24px;
+    border-bottom: 1px solid var(--app-border);
+    background: transparent;
+  }
+
+  .ant-modal-root .ant-modal:not(.workspace-more-modal):not(.auth-modal):not(.howto-modal):not(.story-reader-modal) .ant-modal-title {
+    padding-inline: 0;
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 32px;
+    text-align: left;
+  }
+
+  .ant-modal-root .ant-modal:not(.workspace-more-modal):not(.auth-modal):not(.howto-modal):not(.story-reader-modal) .ant-modal-close {
+    top: 22px;
+    inset-inline-end: 16px;
+    width: 32px;
+    height: 32px;
+  }
+
+  /* The handle sits above the header, centred, with a little air. */
+  .mobile-sheet .ant-modal-content::before {
+    margin: 0 auto 2px;
+  }
 }

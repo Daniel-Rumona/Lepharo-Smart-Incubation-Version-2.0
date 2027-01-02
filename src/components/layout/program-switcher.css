@@ -1,0 +1,186 @@
+/* Programme switcher on phones (psw-): a trigger in the top bar and a bottom
+   sheet listing every programme. Colours come from the --app-* tokens. */
+
+.psw-trigger {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    height: 32px;
+    padding: 0 4px;
+    font: inherit;
+    font-weight: 600;
+    color: var(--app-text);
+    background: none;
+    border: 0;
+    cursor: pointer;
+}
+
+.psw-trigger:focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: 2px;
+    border-radius: 8px;
+}
+
+.psw-trigger-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-align: left;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.psw-trigger-caret {
+    flex: 0 0 auto;
+    font-size: 11px;
+    color: var(--app-text-muted);
+}
+
+/* --- Sheet ------------------------------------------------------------------ */
+.psw-sheet.ant-drawer-content {
+    /* dvh follows the visible screen: vh on iOS includes the space under
+       the browser's toolbars, which pushed the sheet's end out of reach. */
+    max-height: 85vh;
+    max-height: 85dvh;
+    border-radius: 20px 20px 0 0;
+    background: var(--app-surface-raised, var(--app-surface));
+}
+
+.psw-sheet .ant-drawer-wrapper-body {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: inherit;
+}
+
+/* The body scrolls (handle and title scroll away with the list). */
+.psw-sheet .ant-drawer-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    padding: 0 12px calc(12px + env(safe-area-inset-bottom));
+}
+
+.psw-handle {
+    width: 40px;
+    height: 4px;
+    margin: 10px auto 6px;
+    border-radius: 999px;
+    background: var(--app-border-strong);
+}
+
+.psw-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 6px 12px;
+}
+
+.psw-head-icon {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    font-size: 17px;
+    color: var(--app-accent);
+    background: var(--app-accent-soft, var(--app-accent-wash));
+    border-radius: 50%;
+}
+
+.psw-head strong {
+    display: block;
+    font-size: 16px;
+    color: var(--app-text);
+}
+
+.psw-head small {
+    font-size: 12px;
+    color: var(--app-text-muted);
+}
+
+.psw-search.ant-input-affix-wrapper {
+    height: 42px;
+    margin: 0 2px 10px;
+    border-radius: 12px;
+}
+
+.psw-list {
+    padding-bottom: 4px;
+}
+
+.psw-group {
+    margin: 12px 8px 4px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--app-text-muted);
+}
+
+.psw-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 52px;
+    padding: 10px 12px;
+    font: inherit;
+    font-size: 15px;
+    text-align: left;
+    color: var(--app-text);
+    background: none;
+    border: 0;
+    border-radius: 12px;
+    cursor: pointer;
+}
+
+.psw-row + .psw-row {
+    margin-top: 2px;
+}
+
+.psw-row:active,
+.psw-row:focus-visible {
+    background: var(--app-surface-sunken);
+    outline: none;
+}
+
+.psw-row.is-selected {
+    font-weight: 600;
+    color: var(--app-accent);
+    background: var(--app-accent-wash);
+}
+
+.psw-row-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.psw-row-check {
+    flex: 0 0 auto;
+    font-size: 15px;
+}
+
+.psw-empty {
+    padding: 24px 8px;
+    text-align: center;
+    color: var(--app-text-muted);
+}
+
+/* In the top bar: fill the programme slot like the Select it replaces. */
+.workspace-program-control .psw-trigger {
+    width: 100%;
+    height: 100%;
+    padding: 0;
+}
+
+.workspace-program-control .psw-trigger-label {
+    font-size: 12px;
+    font-weight: 600;
+}

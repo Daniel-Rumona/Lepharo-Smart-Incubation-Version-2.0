@@ -1,4 +1,4 @@
-import { Badge, Button, Dropdown, Tooltip } from "antd";
+import { Badge, Button, Drawer, Dropdown, Tooltip } from "antd";
 import {
   AlertOutlined,
   AuditOutlined,
@@ -13,6 +13,7 @@ import {
   NotificationOutlined,
   RightOutlined,
   SolutionOutlined,
+  SwapOutlined,
 } from "@ant-design/icons";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
@@ -112,7 +113,7 @@ function NotificationRow({
  */
 export const NotificationBell = () => {
   const { permission, registering, requestPermission } = usePushNotifications();
-  const { notifications, unreadCount, isUnread, markAsRead, markAllAsRead, applyAction, resolveMessage, canScope, scope, setScope } =
+  const { notifications, unreadCount, isUnread, markAsRead, markAllAsRead, applyAction, resolveMessage, canScope, scope, setScope, hiddenByScope } =
     useNotificationCenter();
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
@@ -122,6 +123,12 @@ export const NotificationBell = () => {
   const isMobile = width < 768;
 
   const visible = filter === "unread" ? notifications.filter(isUnread) : notifications;
+  // Today, then everything older, so the newest work reads first.
+  const startOfToday = dayjs().startOf("day");
+  const groups = [
+    { label: "Today", items: visible.filter((n) => n.createdAt?.toDate && !dayjs(n.createdAt.toDate()).isBefore(startOfToday)) },
+    { label: "Earlier", items: visible.filter((n) => !(n.createdAt?.toDate && !dayjs(n.createdAt.toDate()).isBefore(startOfToday))) },
+  ].filter((group) => group.items.length);
 
   const handleOpenNotif = (notif: NotificationRecord) => {
     markAsRead(notif.id);
@@ -153,43 +160,37 @@ export const NotificationBell = () => {
         )}
       </div>
 
-      {canScope && (
-        <div className="notif-panel-filters notif-panel-scope" role="radiogroup" aria-label="Programme">
-          {([
-            ["programme", "This programme"],
-            ["all", "All programmes"],
-          ] as const).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="radio"
-              aria-checked={scope === key}
-              className={scope === key ? "notif-panel-filter is-active" : "notif-panel-filter"}
-              onClick={() => setScope(key)}
-            >
-              {label}
-            </button>
-          ))}
+      {/* One row: All / Unread on the left, the programme scope as a compact toggle on the right. */}
+      <div className="notif-panel-toolbar">
+        <div className="notif-panel-chips" role="radiogroup" aria-label="Show">
+          {FILTERS.map((option) => {
+            const active = filter === option.key;
+            return (
+              <button
+                key={option.key}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                className={active ? "notif-panel-chip is-active" : "notif-panel-chip"}
+                onClick={() => setFilter(option.key)}
+              >
+                {option.label}
+                {option.key === "unread" && unreadCount > 0 && <span className="notif-panel-filter-count">{unreadCount}</span>}
+              </button>
+            );
+          })}
         </div>
-      )}
-
-      <div className="notif-panel-filters" role="radiogroup" aria-label="Show">
-        {FILTERS.map((option) => {
-          const active = filter === option.key;
-          return (
-            <button
-              key={option.key}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              className={active ? "notif-panel-filter is-active" : "notif-panel-filter"}
-              onClick={() => setFilter(option.key)}
-            >
-              {option.label}
-              {option.key === "unread" && unreadCount > 0 && <span className="notif-panel-filter-count">{unreadCount}</span>}
-            </button>
-          );
-        })}
+        {canScope && (
+          <button
+            type="button"
+            className="notif-panel-scope-toggle"
+            aria-label={scope === "programme" ? "Showing this programme. Show all programmes" : "Showing all programmes. Show this programme"}
+            onClick={() => setScope(scope === "programme" ? "all" : "programme")}
+          >
+            <SwapOutlined />
+            {scope === "programme" ? "This programme" : "All programmes"}
+          </button>
+        )}
       </div>
 
       <div className="notif-panel-list">
@@ -198,19 +199,41 @@ export const NotificationBell = () => {
             <span className="notif-panel-icon">
               <InboxOutlined />
             </span>
-            <strong>{filter === "unread" ? "No unread notifications" : "No notifications yet"}</strong>
-            <small>Updates about your work will show up here.</small>
+            {filter === "unread" ? (
+              <>
+                <strong>You're all caught up</strong>
+                <small>Nothing unread{scope === "programme" && canScope ? " in this programme" : ""}.</small>
+              </>
+            ) : scope === "programme" && canScope && hiddenByScope > 0 ? (
+              <>
+                <strong>Nothing for this programme</strong>
+                <small>{hiddenByScope} notification{hiddenByScope === 1 ? "" : "s"} in other programmes.</small>
+                <Button size="small" className="notif-panel-empty-action" icon={<SwapOutlined />} onClick={() => setScope("all")}>
+                  Show all programmes
+                </Button>
+              </>
+            ) : (
+              <>
+                <strong>No notifications yet</strong>
+                <small>Updates about your work will show up here.</small>
+              </>
+            )}
           </div>
         ) : (
-          visible.map((notif) => (
-            <NotificationRow
-              key={notif.id}
-              notif={notif}
-              isUnread={isUnread(notif)}
-              description={resolveMessage(notif)}
-              onOpen={handleOpenNotif}
-              onAction={applyAction}
-            />
+          groups.map((group) => (
+            <section key={group.label} className="notif-panel-group" aria-label={group.label}>
+              <h4 className="notif-panel-group-title">{group.label}</h4>
+              {group.items.map((notif) => (
+                <NotificationRow
+                  key={notif.id}
+                  notif={notif}
+                  isUnread={isUnread(notif)}
+                  description={resolveMessage(notif)}
+                  onOpen={handleOpenNotif}
+                  onAction={applyAction}
+                />
+              ))}
+            </section>
           ))
         )}
       </div>
@@ -254,6 +277,28 @@ export const NotificationBell = () => {
     </Badge>
   );
 
+  // Phones: a bottom sheet the width of the screen instead of a dropdown.
+  if (isMobile) {
+    return (
+      <>
+        <span onClick={() => setOpen(true)}>{trigger}</span>
+        <Drawer
+          open={open}
+          onClose={() => setOpen(false)}
+          placement="bottom"
+          height="auto"
+          title={null}
+          closable={false}
+          rootClassName="notif-sheet-root"
+          className="notif-sheet"
+        >
+          <div className="notif-sheet-handle" aria-hidden="true" />
+          {panel}
+        </Drawer>
+      </>
+    );
+  }
+
   return (
     <Dropdown
       trigger={["click"]}
@@ -262,7 +307,7 @@ export const NotificationBell = () => {
       onOpenChange={setOpen}
       dropdownRender={() => panel}
     >
-      {isMobile || open ? trigger : <Tooltip title="Notifications">{trigger}</Tooltip>}
+      {open ? trigger : <Tooltip title="Notifications">{trigger}</Tooltip>}
     </Dropdown>
   );
 };

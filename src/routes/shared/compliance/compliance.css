@@ -331,12 +331,31 @@
         gap: 10px;
     }
 
+    /* The card's buttons share the full row under the text, evenly. */
     .ws-phone-detail .cmp-doc-actions {
-        padding-left: 46px;
-        gap: 4px 8px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding-left: 0;
+        margin-top: 2px;
     }
 
-    .ws-phone-detail .cmp-doc-actions .ant-btn {
+    .ws-phone-detail .cmp-doc-actions > .ant-btn {
+        flex: 1 1 0;
+        min-width: 0;
+        height: 36px;
         padding-inline: 8px;
+        border-radius: 10px;
+    }
+
+    /* Quiet buttons get an outline when they stretch, so they read as buttons. */
+    .ws-phone-detail .cmp-doc-actions > .ant-btn-text {
+        border: 1px solid var(--app-border);
+    }
+
+    /* The overflow menu and tags keep their own width. */
+    .ws-phone-detail .cmp-doc-actions > .ant-btn-icon-only,
+    .ws-phone-detail .cmp-doc-actions > .ant-tag {
+        flex: 0 0 auto;
     }
 }

@@ -116,6 +116,8 @@ type Props = {
     headerActions?: React.ReactNode
     /** The review buttons for one requirement (view, upload, verify, sign…). */
     renderActions: (entry: RequirementEntry) => React.ReactNode
+    /** Extra state beside a document's status tag, e.g. a witness still needed. */
+    renderTags?: (entry: RequirementEntry) => React.ReactNode
     /** Department-specific tags, such as the MOA state for ROM. */
     extraTags?: React.ReactNode
     /** Phones: the detail fills a drawer and gets a back bar instead of a title. */
@@ -126,7 +128,7 @@ type Props = {
  * One SME's documents, grouped by who acts next: what the SME still owes,
  * what staff have to review, what expires soon and what is in order.
  */
-export const ComplianceDetail: React.FC<Props> = ({ view, entries, headerActions, renderActions, extraTags, onBack }) => {
+export const ComplianceDetail: React.FC<Props> = ({ view, entries, headerActions, renderActions, renderTags, extraTags, onBack }) => {
     const reduceMotion = useReducedMotion()
     const headline = viewHeadline(view)
     const percent = view.required ? Math.round((view.covered / view.required) * 100) : 0
@@ -228,6 +230,7 @@ export const ComplianceDetail: React.FC<Props> = ({ view, entries, headerActions
                                                                     <Tag color={entry.color} bordered={false}>
                                                                         {entry.label}
                                                                     </Tag>
+                                                                    {renderTags?.(entry)}
                                                                     {entry.requirement?.requiredAtApplication === true && (
                                                                         <Tooltip title={REQUIRED_AT_APPLICATION_HINT}>
                                                                             <Tag className='cmp-doc-required' bordered={false}>

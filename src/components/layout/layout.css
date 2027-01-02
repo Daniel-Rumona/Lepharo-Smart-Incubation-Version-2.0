@@ -944,3 +944,14 @@ Shared by the staff workspace and the applicant portal. */
 .workspace-more-grid-stacked {
     grid-template-columns: minmax(0, 1fr);
 }
+
+/* Programme dropdown (tablets and up): never wider than the screen; long
+   programme names wrap instead of being cut off. */
+.workspace-program-popup {
+    max-width: calc(100vw - 24px);
+}
+
+.workspace-program-popup .ant-select-item-option-content {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}

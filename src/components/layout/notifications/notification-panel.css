@@ -299,3 +299,109 @@ html[data-theme="dark"] .notif-panel-filter.is-active {
 .notif-panel-scope + .notif-panel-filters {
     margin-top: 6px;
 }
+
+/* --- One filter row: All / Unread chips and the programme toggle ----------- */
+.notif-panel-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 8px 6px 4px;
+}
+.notif-panel-chips {
+    display: flex;
+    gap: 6px;
+}
+.notif-panel-chip,
+.notif-panel-scope-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 12px;
+    border: 1px solid var(--app-border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--app-text);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.notif-panel-chip.is-active {
+    color: var(--app-accent);
+    background: var(--app-accent-soft);
+    border-color: transparent;
+}
+.notif-panel-scope-toggle {
+    color: var(--app-text-muted);
+    border-style: dashed;
+}
+.notif-panel-chip:focus-visible,
+.notif-panel-scope-toggle:focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: 2px;
+}
+
+/* --- Today / Earlier ------------------------------------------------------ */
+.notif-panel-group + .notif-panel-group {
+    margin-top: 6px;
+}
+.notif-panel-group-title {
+    margin: 6px 12px 2px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--app-text-muted);
+}
+.notif-panel-empty-action.ant-btn {
+    margin-top: 10px;
+    border-radius: 999px;
+}
+
+/* --- Phones: bottom sheet -------------------------------------------------- */
+.notif-sheet.ant-drawer-content {
+    max-height: 88vh;
+    max-height: 88dvh;
+    border-radius: 20px 20px 0 0;
+    background: var(--app-surface-raised, var(--app-surface));
+}
+.notif-sheet .ant-drawer-wrapper-body {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: inherit;
+}
+.notif-sheet .ant-drawer-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    padding: 0 0 env(safe-area-inset-bottom);
+}
+.notif-sheet-handle {
+    width: 40px;
+    height: 4px;
+    margin: 10px auto 2px;
+    border-radius: 999px;
+    background: var(--app-border-strong);
+}
+.notif-sheet .notif-panel {
+    width: 100%;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+    padding: 6px 10px 12px;
+}
+.notif-sheet .notif-panel-list {
+    max-height: none;
+    overflow: visible;
+}
+.notif-sheet .notif-panel-row {
+    padding-block: 12px;
+}
