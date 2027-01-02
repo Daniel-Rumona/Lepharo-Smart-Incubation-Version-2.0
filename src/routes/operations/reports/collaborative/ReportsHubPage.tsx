@@ -260,7 +260,7 @@ const ReportsHubPage: React.FC<Props> = ({ user, onCreate, onManageTemplates, on
                     ]}
                 />
             </div>
-            <DashboardFilterBar>
+            <DashboardFilterBar className="cr-filter-bar">
                 <div className="ws-toolbar">
                     <Segmented
                         className="ws-toolbar-status mv-status-strip"
@@ -270,7 +270,7 @@ const ReportsHubPage: React.FC<Props> = ({ user, onCreate, onManageTemplates, on
                         aria-label="Filter reports by status"
                         options={[
                             { value: 'writing', label: 'Writing', tone: 'info' },
-                            { value: 'review', label: 'Waiting for review', tone: 'warning' },
+                            { value: 'review', label: isMobile ? 'Review' : 'Waiting for review', tone: 'warning' },
                             { value: 'done', label: 'Done', tone: 'success' },
                             { value: 'all', label: 'All', tone: 'neutral' }
                         ].map(o => ({
@@ -316,7 +316,7 @@ const ReportsHubPage: React.FC<Props> = ({ user, onCreate, onManageTemplates, on
             </DashboardFilterBar>
 
             <div className="ws-layout">
-                <MotionCard loading={!loaded}>
+                <MotionCard loading={!loaded} className="cr-list-card">
                     <SortSelect value={sort} options={REPORT_SORT_OPTIONS} onChange={setSort} label="Sort reports" />
                     {rows.length === 0 ? (
                         <Empty

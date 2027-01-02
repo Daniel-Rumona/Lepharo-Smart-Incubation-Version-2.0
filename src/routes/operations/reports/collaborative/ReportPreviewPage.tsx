@@ -1,17 +1,50 @@
-import React, { useEffect, useMemo, useState } from 'react'
-import { Button, Empty, Result, Space, Table, Typography } from 'antd'
-import { ArrowLeftOutlined } from '@ant-design/icons'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Button, Empty, Result, Table, Typography } from 'antd'
 import { db } from '@/firebase'
 import { listenReport, listenReportBlocks } from './services/reportsService'
 import { getReportTemplate } from './services/reportTemplatesService'
 import { canUserViewFullReport } from './reportPermissions'
+import { PageHeader } from './shared'
 import type { ExtractedDocumentNode, ReportBlock, ReportDocument, ReportTemplate, ReportUserContext } from './types'
 
 const { Title, Text, Paragraph } = Typography
 
 type Props = { user: ReportUserContext; reportId: string; onBack: () => void }
 
+const PAPER_WIDTH = 794 // A4 at 96 dpi, the width .report-paper is laid out at
+
+/**
+ * Shrinks the A4 page to the space it has (a phone, a narrow window), so the
+ * whole page shows as it will print instead of being cut off at the right.
+ */
+const useFitToWidth = () => {
+    const wrapRef = useRef<HTMLDivElement>(null)
+    const paperRef = useRef<HTMLDivElement>(null)
+    const [fit, setFit] = useState({ scale: 1, height: 0 })
+
+    useLayoutEffect(() => {
+        const wrap = wrapRef.current
+        const paper = paperRef.current
+        if (!wrap || !paper) return
+        const measure = () => {
+            const styles = getComputedStyle(wrap)
+            const room = wrap.clientWidth - parseFloat(styles.paddingLeft) - parseFloat(styles.paddingRight)
+            const scale = Math.min(1, room / PAPER_WIDTH)
+            const height = Math.round(paper.offsetHeight * scale)
+            setFit(prev => (Math.abs(prev.scale - scale) < 0.001 && prev.height === height ? prev : { scale, height }))
+        }
+        measure()
+        const observer = new ResizeObserver(measure)
+        observer.observe(wrap)
+        observer.observe(paper)
+        return () => observer.disconnect()
+    })
+
+    return { wrapRef, paperRef, fit }
+}
+
 const ReportPreviewPage: React.FC<Props> = ({ user, reportId, onBack }) => {
+    const { wrapRef, paperRef, fit } = useFitToWidth()
     const [report, setReport] = useState<ReportDocument | null>(null)
     const [blocks, setBlocks] = useState<ReportBlock[]>([])
     const [template, setTemplate] = useState<ReportTemplate | null>(null)
@@ -50,10 +83,14 @@ const ReportPreviewPage: React.FC<Props> = ({ user, reportId, onBack }) => {
 
     return (
         <div className="report-shell">
-            <Space direction="vertical" size={14} style={{ width: '100%' }}>
-                <Space><Button icon={<ArrowLeftOutlined />} onClick={onBack}>Back to Workspace</Button><Text type="secondary">Document Preview · approximates the generated Word layout</Text></Space>
-                <div className="preview-wrap">
-                    <div className="report-paper">
+            <PageHeader title="Preview" subtitle="Close to how the Word document will look." onBack={onBack} />
+            <div className="preview-wrap" ref={wrapRef}>
+                <div className="preview-fit" style={fit.scale < 1 ? { height: fit.height } : undefined}>
+                    <div
+                        className="report-paper"
+                        ref={paperRef}
+                        style={fit.scale < 1 ? { transform: `scale(${fit.scale})`, transformOrigin: 'top left', margin: 0 } : undefined}
+                    >
                         {template?.documentStructure?.nodes.length ? template.documentStructure.nodes.map(node => <DocumentNode key={node.id} node={node} block={mappedBlocks.get(node.id)} />) : <>
                         <Title level={2} style={{ textAlign: 'center' }}>{report.title}</Title>
                         <Text strong style={{ display: 'block', textAlign: 'center', marginBottom: 32 }}>{report.periodLabel}</Text>
@@ -81,7 +118,7 @@ const ReportPreviewPage: React.FC<Props> = ({ user, reportId, onBack }) => {
                         ))}</>}
                     </div>
                 </div>
-            </Space>
+            </div>
         </div>
     )
 }
