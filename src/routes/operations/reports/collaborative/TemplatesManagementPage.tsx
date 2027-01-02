@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Button, Card, Col, Dropdown, Empty, Input, Row, Segmented, Space, Tag, Typography, message } from 'antd'
+import { Button, Dropdown, Empty, Input, Segmented, Space, message } from 'antd'
 import { CopyOutlined, FileTextOutlined, MoreOutlined, PlusOutlined, SearchOutlined, SettingOutlined } from '@ant-design/icons'
 import { db } from '@/firebase'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
@@ -8,7 +8,8 @@ import type { ReportTemplate, ReportUserContext } from './types'
 import { PageHeader, formatTimestamp } from './shared'
 
 import { MetricsGrid } from '@/components/dashboards/metrics/MetricsGrid'
-const { Text, Title } = Typography
+import { MotionCard } from '@/components/dashboards/metrics/Header'
+import { StatusPill } from '@/routes/operations/movs/movParts'
 
 type Props = {
     user: ReportUserContext
@@ -104,45 +105,57 @@ const TemplatesManagementPage: React.FC<Props> = ({ user, onBack, onUploadTempla
                     />
                 </div>
 
-                {rows.length ? <Space direction="vertical" size={11} style={{ width: '100%' }}>
-                    {rows.map(item => {
-                        const blockCount = item.sections.reduce((sum, section) => sum + section.blocks.length, 0)
-                        const ownershipCount = item.sections.reduce((sum, section) => sum + section.blocks.filter(block => block.editorDepartmentIds.length || block.editorUserIds.length).length, 0)
-                        return (
-                            <Card key={item.id} className="report-soft-card report-card-row" styles={{ body: { padding: 18 } }}>
-                                <Row gutter={[14, 14]} align="middle">
-                                    <Col xs={24} lg={10}>
-                                        <Space align="start" size={12}>
-                                            <div className="report-metric-icon" style={{ background: '#eef5ff', color: '#175b9c' }}><FileTextOutlined /></div>
-                                            <div>
-                                                <Space size={7} wrap><Title level={5} style={{ margin: 0 }}>{item.name}</Title><Tag color={item.status === 'active' ? 'green' : undefined}>{item.status === 'active' ? 'Active' : 'Archived'}</Tag></Space>
-                                                <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 3 }}>{item.programNames?.length ? item.programNames.join(', ') : 'Any programme'} · {item.frequency}</Text>
-                                                {item.sourceFile?.name ? <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 3 }}>Source: {item.sourceFile.name}</Text> : null}
+                <MotionCard className="cr-list-card">
+                    {rows.length ? (
+                        <div className="ws-rows" role="list" aria-label="Report templates">
+                            {rows.map(item => {
+                                const blockCount = item.sections.reduce((sum, section) => sum + section.blocks.length, 0)
+                                const ownershipCount = item.sections.reduce((sum, section) => sum + section.blocks.filter(block => block.editorDepartmentIds.length || block.editorUserIds.length).length, 0)
+                                const meta = [
+                                    item.programNames?.length ? item.programNames.join(', ') : 'Any programme',
+                                    item.frequency,
+                                    `${item.sections.length} section${item.sections.length === 1 ? '' : 's'}`,
+                                    blockCount ? `${ownershipCount} of ${blockCount} parts with a writer` : null
+                                ].filter(Boolean).join(' · ')
+                                return (
+                                    <div key={item.id} role="listitem" className="ws-row is-static cr-template-row">
+                                        <button type="button" className="cr-template-open" onClick={() => onConfigureTemplate(item.id)}>
+                                            <span className="cr-row-icon" aria-hidden="true">
+                                                <FileTextOutlined />
+                                            </span>
+                                            <div className="ws-row-main">
+                                                <div className="ws-row-name">{item.name}</div>
+                                                <div className="ws-row-meta">{meta}</div>
+                                                <div className="ws-row-meta">
+                                                    {item.sourceFile?.name ? `${item.sourceFile.name} · ` : ''}Updated {formatTimestamp(item.updatedAt)}
+                                                </div>
                                             </div>
-                                        </Space>
-                                    </Col>
-                                    <Col xs={8} lg={3}><Text type="secondary" style={{ display: 'block', fontSize: 11 }}>SECTIONS</Text><Text strong>{item.sections.length}</Text></Col>
-                                    <Col xs={8} lg={3}><Text type="secondary" style={{ display: 'block', fontSize: 11 }}>BLOCKS</Text><Text strong>{blockCount}</Text></Col>
-                                    <Col xs={8} lg={3}><Text type="secondary" style={{ display: 'block', fontSize: 11 }}>ASSIGNED</Text><Text strong>{ownershipCount}/{blockCount}</Text></Col>
-                                    <Col xs={24} lg={3}><Text type="secondary" style={{ fontSize: 11 }}>{formatTimestamp(item.updatedAt)}</Text></Col>
-                                    <Col xs={24} lg={2} style={{ textAlign: 'right' }}>
-                                        <Space>
-                                            <Button onClick={() => onConfigureTemplate(item.id)}>Configure</Button>
-                                            <Dropdown menu={{
-                                                items: [
-                                                    ...(item.status === 'active' ? [{ key: 'create', label: 'Create report from template', onClick: () => onCreateFromTemplate(item.id) }] : []),
-                                                    { key: 'duplicate', label: 'Duplicate template', onClick: () => doDuplicate(item.id) },
-                                                    { type: 'divider' as const },
-                                                    { key: 'archive', label: item.status === 'active' ? 'Archive' : 'Activate', onClick: () => doArchiveToggle(item) }
-                                                ]
-                                            }}><Button icon={<MoreOutlined />} /></Dropdown>
-                                        </Space>
-                                    </Col>
-                                </Row>
-                            </Card>
-                        )
-                    })}
-                </Space> : <Card className="report-soft-card"><Empty description="No templates in this view" /></Card>}
+                                        </button>
+                                        <div className="cr-template-side">
+                                            <StatusPill tone={item.status === 'active' ? 'success' : 'neutral'}>{item.status === 'active' ? 'Active' : 'Archived'}</StatusPill>
+                                            <Dropdown
+                                                trigger={['click']}
+                                                menu={{
+                                                    items: [
+                                                        { key: 'configure', label: 'Configure', onClick: () => onConfigureTemplate(item.id) },
+                                                        ...(item.status === 'active' ? [{ key: 'create', label: 'Create report from template', onClick: () => onCreateFromTemplate(item.id) }] : []),
+                                                        { key: 'duplicate', label: 'Duplicate template', onClick: () => doDuplicate(item.id) },
+                                                        { type: 'divider' as const },
+                                                        { key: 'archive', label: item.status === 'active' ? 'Archive' : 'Activate', onClick: () => doArchiveToggle(item) }
+                                                    ]
+                                                }}
+                                            >
+                                                <Button type="text" icon={<MoreOutlined />} aria-label={`More for ${item.name}`} />
+                                            </Dropdown>
+                                        </div>
+                                    </div>
+                                )
+                            })}
+                        </div>
+                    ) : (
+                        <Empty className="ws-list-empty" description="No templates in this view" />
+                    )}
+                </MotionCard>
             </Space>
         </div>
     )

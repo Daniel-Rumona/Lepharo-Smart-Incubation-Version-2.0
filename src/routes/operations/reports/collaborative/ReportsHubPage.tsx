@@ -260,7 +260,7 @@ const ReportsHubPage: React.FC<Props> = ({ user, onCreate, onManageTemplates, on
                     ]}
                 />
             </div>
-            <DashboardFilterBar>
+            <DashboardFilterBar className="cr-filter-bar">
                 <div className="ws-toolbar">
                     <Segmented
                         className="ws-toolbar-status mv-status-strip"
@@ -316,7 +316,7 @@ const ReportsHubPage: React.FC<Props> = ({ user, onCreate, onManageTemplates, on
             </DashboardFilterBar>
 
             <div className="ws-layout">
-                <MotionCard loading={!loaded}>
+                <MotionCard loading={!loaded} className="cr-list-card">
                     <SortSelect value={sort} options={REPORT_SORT_OPTIONS} onChange={setSort} label="Sort reports" />
                     {rows.length === 0 ? (
                         <Empty
