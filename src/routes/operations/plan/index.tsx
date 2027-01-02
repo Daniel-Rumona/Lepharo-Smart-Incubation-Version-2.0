@@ -1881,7 +1881,7 @@ const DiagnosticPlanConfirmations: React.FC = () => {
                         const finalised = rows.filter(r => r.isFinalisedOverall).length
                         const changes = rows.filter(r => r.devPlanChangeRequested).length
                         return [
-                            { key: 'depts', title: 'Department plans in', mobileTitle: 'Depts in', value: pct(deptIn, deptNeeded), subtitle: `${deptIn} of ${deptNeeded} department plans`, icon: <TeamOutlined />, tone: 'info', important: true, loading: listLoading },
+                            { key: 'depts', title: 'Departments confirmed', mobileTitle: 'Depts confirmed', value: pct(deptIn, deptNeeded), subtitle: `${deptIn} of ${deptNeeded} department plans`, icon: <TeamOutlined />, tone: 'info', important: true, loading: listLoading },
                             { key: 'final', title: 'Plans finalised', mobileTitle: 'Finalised', value: pct(finalised, rows.length), subtitle: `${finalised} of ${rows.length} SMEs`, icon: <CheckCircleOutlined />, tone: 'success', important: true, loading: listLoading },
                             { key: 'sme', title: 'SME sign-off', value: pct(smeIn, smeNeeded), subtitle: 'Department plans the SME confirmed', icon: <FileTextOutlined />, tone: 'accent', loading: listLoading },
                             { key: 'changes', title: 'Change requests open', value: changes, subtitle: 'Plans reopened for edits', icon: <ClockCircleOutlined />, tone: changes ? 'warning' : 'neutral', loading: listLoading }
