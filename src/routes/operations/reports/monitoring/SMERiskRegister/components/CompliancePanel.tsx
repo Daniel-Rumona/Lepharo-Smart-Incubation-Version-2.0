@@ -29,8 +29,8 @@ export default function CompliancePanel({ row }: Props) {
 
     const total = Number(row.docsTotal || 0)
     const completed = Number(row.docsCompleted || 0)
-    const missing = Number(row.docsMissing || 0)
-    const expired = Number(row.docsExpired || 0)
+    const awaiting = Number(row.docsPending || 0)
+    const missingOrExpired = Number(row.docsMissing || 0) + Number(row.docsExpired || 0)
     const queriedOrRejected = Number(row.docsQueried || 0) + Number(row.docsRejected || 0)
     const percent = total > 0 ? Math.round((completed / total) * 100) : 0
 
@@ -38,11 +38,13 @@ export default function CompliancePanel({ row }: Props) {
         (a, b) => STATUS_META[a.status].order - STATUS_META[b.status].order || a.title.localeCompare(b.title)
     )
 
+    // The four cards add up to the total: every document is in exactly one.
+    // Complete means a reviewer verified it and it has not expired.
     const cards = [
         { label: 'Complete', value: completed, icon: <CheckCircleOutlined />, color: token.colorSuccess },
-        { label: 'Missing', value: missing, icon: <FileTextOutlined />, color: token.colorError },
-        { label: 'Expired', value: expired, icon: <ClockCircleOutlined />, color: token.colorWarning },
-        { label: 'Queried or rejected', value: queriedOrRejected, icon: <CloseCircleOutlined />, color: token.colorInfo }
+        { label: 'Awaiting review', value: awaiting, icon: <ClockCircleOutlined />, color: token.colorInfo },
+        { label: 'Missing or expired', value: missingOrExpired, icon: <FileTextOutlined />, color: token.colorError },
+        { label: 'Queried or rejected', value: queriedOrRejected, icon: <CloseCircleOutlined />, color: token.colorWarning }
     ]
 
     return (
@@ -86,10 +88,13 @@ export default function CompliancePanel({ row }: Props) {
                     </Text>
                 </div>
                 <Progress percent={percent} status={completed < total ? 'active' : 'success'} />
+                <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 4 }}>
+                    Complete means uploaded, verified by a reviewer and not expired.
+                </Text>
             </div>
 
             {documents.length ? (
-                <div style={{ display: 'grid', gap: 8 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
                     {documents.map(document => (
                         <div
                             key={document.key}
@@ -103,7 +108,7 @@ export default function CompliancePanel({ row }: Props) {
                                 borderRadius: 10
                             }}
                         >
-                            <div style={{ minWidth: 0 }}>
+                            <div style={{ minWidth: 0, flex: 1 }}>
                                 <Text strong ellipsis={{ tooltip: document.title }} style={{ display: 'block' }}>
                                     {document.title}
                                 </Text>
