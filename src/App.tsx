@@ -30,6 +30,9 @@ import { DevtoolsProvider } from "@refinedev/devtools";
 // Ant Design
 // ───────────────────────────────────────────────────────────
 import { ConfigProvider, App as AntdApp } from "antd";
+import { FriendlyMessages, installStaticFriendlyMessages } from "@/components/shared/FriendlyMessages";
+
+installStaticFriendlyMessages();
 import "@refinedev/antd/dist/reset.css";
 import "@/styles/modal-footer.css";
 import "@/styles/buttons.css";
@@ -376,6 +379,8 @@ const App = () => {
                         {/* Theme colours as CSS variables for plain stylesheets. */}
                         <AntdTokenVariables />
                         <AntdApp>
+                            {/* Error and warning toasts in plain language (lib/friendlyError). */}
+                            <FriendlyMessages>
                             <LoginPromptProvider>
                                 <AuthSessionTracker />
                                 <UsageTracker />
@@ -1003,6 +1008,7 @@ const App = () => {
                                     </Refine>
                                 </DevtoolsProvider>
                             </LoginPromptProvider>
+                            </FriendlyMessages>
                         </AntdApp>
                     </ConfigProvider>
                 </BrowserRouter>

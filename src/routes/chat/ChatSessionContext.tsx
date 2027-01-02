@@ -1,3 +1,4 @@
+import { toFriendlyText } from '@/lib/friendlyError'
 import React, {
     createContext,
     useCallback,
@@ -431,9 +432,8 @@ export const ChatSessionProvider: React.FC<React.PropsWithChildren> = ({ childre
             })
             .catch(error => {
                 if (error instanceof DOMException && error.name === 'AbortError') return
-                const text = error instanceof Error
-                    ? error.message
-                    : 'The assistant is unavailable right now.'
+                // Plain language only: no code errors or HTTP codes in the chat.
+                const text = toFriendlyText(error instanceof Error ? error.message : 'The assistant is unavailable right now.')
                 dispatch({ type: 'SET_ERROR', payload: text })
                 // The chat page shows the error in the conversation with a retry;
                 // a pop-up is only for someone who has moved to another page.
