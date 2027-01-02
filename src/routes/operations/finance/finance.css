@@ -154,3 +154,83 @@
         padding: 0;
     }
 }
+
+/* --- SME drawer: documents ------------------------------------------------- */
+.fin-docs {
+    display: grid;
+    gap: 10px;
+}
+
+.fin-docs-search.ant-input-affix-wrapper {
+    height: 40px;
+    border-radius: 12px;
+}
+
+.fin-docs-count {
+    font-size: 12px;
+    color: var(--app-text-muted);
+}
+
+.fin-docs-list {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.fin-doc {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+}
+
+/* File type as a tinted tile, coloured by kind. */
+.fin-doc-icon {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    font-size: 18px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--app-text) 6%, transparent);
+}
+
+.fin-doc-icon.is-pdf { background: color-mix(in srgb, #ff4d4f 12%, transparent); }
+.fin-doc-icon.is-excel { background: color-mix(in srgb, #52c41a 14%, transparent); }
+.fin-doc-icon.is-word { background: color-mix(in srgb, #1677ff 12%, transparent); }
+.fin-doc-icon.is-image { background: color-mix(in srgb, #faad14 14%, transparent); }
+
+.fin-doc-text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.fin-doc-name {
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--app-text);
+    overflow-wrap: anywhere;
+}
+
+.fin-doc-meta {
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--app-text-muted);
+}
+
+.fin-doc-download.ant-btn {
+    flex: 0 0 auto;
+}
+
+@media (max-width: 767px) {
+    .fin-doc-download.ant-btn {
+        width: 40px;
+        height: 40px;
+    }
+}

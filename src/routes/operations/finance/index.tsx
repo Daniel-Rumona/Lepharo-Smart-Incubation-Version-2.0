@@ -643,6 +643,8 @@ const DocumentsPanel = ({
     participant: Participant | null;
 }) => {
     const [busyId, setBusyId] = useState<string | null>(null);
+    const [search, setSearch] = useState("");
+    const isMobile = useIsMobile();
 
     const downloadDocument = async (doc: FinanceDocument) => {
         if (!participant?.email) {
@@ -681,52 +683,106 @@ const DocumentsPanel = ({
         }
     };
 
+    const uploadedOf = (doc: FinanceDocument) => {
+        const raw = doc.created_at || doc.createdAt || doc.upload_date;
+        const date = raw ? dayjs(raw) : null;
+        return date && date.isValid() ? date : null;
+    };
+
+    // Newest first, so the latest statements are at the top.
+    const documents = useMemo(
+        () =>
+            [...(participant?.documents || [])].sort(
+                (a, b) => (uploadedOf(b)?.valueOf() || 0) - (uploadedOf(a)?.valueOf() || 0),
+            ),
+        [participant?.documents],
+    );
+    const term = search.trim().toLowerCase();
+    const shown = term
+        ? documents.filter((doc) => getDocumentName(doc).toLowerCase().includes(term))
+        : documents;
+
+    const TYPE_LABEL: Record<string, string> = {
+        pdf: "PDF",
+        excel: "Spreadsheet",
+        word: "Word",
+        image: "Image",
+        file: "File",
+    };
+
+    if (!participant) return <Empty description="No client selected" />;
+    if (!documents.length) {
+        return (
+            <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description="No documents in Qx for this SME yet"
+            />
+        );
+    }
+
     return (
-        <div>
-            {!participant ? (
-                <Empty description="No client selected" />
-            ) : participant.documents.length === 0 ? (
-                <Empty description="No documents found for this client" />
-            ) : (
-                <List
-                    dataSource={participant.documents}
-                    renderItem={(doc) => (
-                        <List.Item
-                            actions={[
-                                <Button
-                                    key="download"
-                                    icon={<DownloadOutlined />}
-                                    loading={busyId === doc.id}
-                                    disabled={participant.isDemo}
-                                    title={participant.isDemo ? "Demo record: there is no file to download" : undefined}
-                                    onClick={() => downloadDocument(doc)}
-                                >
-                                    Download
-                                </Button>,
-                            ]}
-                        >
-                            <List.Item.Meta
-                                avatar={<Avatar icon={getFileIcon(doc)} />}
-                                title={<Text strong>{getDocumentName(doc)}</Text>}
-                                description={
-                                    <Space direction="vertical" size={0}>
-                                        <Text type="secondary">
-                                            Type: {getDocumentType(doc).toUpperCase()}
-                                        </Text>
-                                        {(doc.created_at || doc.createdAt || doc.upload_date) && (
-                                            <Text type="secondary">
-                                                Uploaded:{" "}
-                                                {dayjs(
-                                                    doc.created_at || doc.createdAt || doc.upload_date,
-                                                ).format("DD MMM YYYY")}
-                                            </Text>
-                                        )}
-                                    </Space>
-                                }
-                            />
-                        </List.Item>
-                    )}
+        <div className="fin-docs">
+            {/* Search only once there are enough files to need it. */}
+            {documents.length > 5 && (
+                <Input
+                    allowClear
+                    prefix={<SearchOutlined />}
+                    placeholder="Search documents"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    className="fin-docs-search"
                 />
+            )}
+
+            <div className="fin-docs-count">
+                {term
+                    ? `${shown.length} of ${documents.length} documents`
+                    : `${documents.length} document${documents.length === 1 ? "" : "s"} · newest first`}
+            </div>
+
+            {shown.length === 0 ? (
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No documents match your search" />
+            ) : (
+                <ul className="fin-docs-list">
+                    {shown.map((doc) => {
+                        const type = getDocumentType(doc);
+                        const uploaded = uploadedOf(doc);
+                        return (
+                            <li key={doc.id} className="fin-doc">
+                                <span className={`fin-doc-icon is-${type}`} aria-hidden="true">
+                                    {getFileIcon(doc)}
+                                </span>
+                                <div className="fin-doc-text">
+                                    <div className="fin-doc-name">{getDocumentName(doc)}</div>
+                                    <div className="fin-doc-meta">
+                                        {[TYPE_LABEL[type] || "File", uploaded && uploaded.format("D MMM YYYY")]
+                                            .filter(Boolean)
+                                            .join(" · ")}
+                                    </div>
+                                </div>
+                                <Tooltip
+                                    title={
+                                        participant.isDemo
+                                            ? "Demo record: there is no file to download"
+                                            : "Download"
+                                    }
+                                >
+                                    <Button
+                                        className="fin-doc-download"
+                                        shape={isMobile ? "circle" : "round"}
+                                        icon={<DownloadOutlined />}
+                                        loading={busyId === doc.id}
+                                        disabled={participant.isDemo}
+                                        aria-label={`Download ${getDocumentName(doc)}`}
+                                        onClick={() => downloadDocument(doc)}
+                                    >
+                                        {isMobile ? null : "Download"}
+                                    </Button>
+                                </Tooltip>
+                            </li>
+                        );
+                    })}
+                </ul>
             )}
         </div>
     );
