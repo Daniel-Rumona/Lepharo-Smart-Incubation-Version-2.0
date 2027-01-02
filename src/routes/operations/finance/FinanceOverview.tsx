@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
-import { Avatar, Col, Empty, Grid, Row, Segmented, Skeleton, Tooltip, Typography, theme } from "antd";
+import { Col, Empty, Grid, Row, Segmented, Skeleton, Tooltip, Typography, theme } from "antd";
+import { EntityAvatar } from "@/components/workspace";
 import {
     DollarOutlined,
     FileTextOutlined,
@@ -403,9 +404,7 @@ function FinanceOverview<T extends FinanceClientLike>({
                                             className="finance-attention-row"
                                             onClick={() => onOpenClient(client)}
                                         >
-                                            <Avatar size={28} style={{ flex: "0 0 auto" }}>
-                                                {client.name.charAt(0).toUpperCase()}
-                                            </Avatar>
+                                            <EntityAvatar name={client.name} size={28} sme={{ email: client.email }} />
                                             <span style={{ minWidth: 0, flex: 1, textAlign: "left", lineHeight: 1.3 }}>
                                                 <Text strong ellipsis style={{ display: "block", fontSize: 13 }}>
                                                     {client.name}
