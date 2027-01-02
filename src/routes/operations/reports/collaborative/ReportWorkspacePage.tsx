@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Alert, App, Button, Dropdown, Empty, Input, Modal, Progress, Radio, Segmented, Select, Space, Upload } from 'antd'
+import { Alert, App, Button, Drawer, Dropdown, Empty, Input, Modal, Progress, Radio, Segmented, Select, Space, Upload } from 'antd'
 import type { UploadProps } from 'antd'
 import {
     DownOutlined,
@@ -13,6 +13,7 @@ import {
     UnlockOutlined
 } from '@ant-design/icons'
 import { db, storage } from '@/firebase'
+import { useIsMobile } from '@/hooks/useIsMobile'
 import { MotionCard } from '@/components/dashboards/metrics/Header'
 import { StatusPill } from '@/routes/operations/movs/movParts'
 import {
@@ -83,6 +84,9 @@ const ReportWorkspacePage: React.FC<Props> = ({ user, reportId, forceContributor
     const [report, setReport] = useState<ReportDocument | null>(null)
     const [blocks, setBlocks] = useState<ReportBlock[]>([])
     const [activeId, setActiveId] = useState(initialBlockId || '')
+    const isMobile = useIsMobile()
+    // Phones: the sections are a list on the page and a tapped one opens in a bottom sheet.
+    const [sheetOpen, setSheetOpen] = useState(!!initialBlockId)
     const [draftContent, setDraftContent] = useState<any>('')
     /** The section's updatedAt when its text was loaded into the editor. */
     const [draftBase, setDraftBase] = useState<any>(null)
@@ -224,6 +228,26 @@ const ReportWorkspacePage: React.FC<Props> = ({ user, reportId, forceContributor
             cancelText: 'Stay',
             centered: true,
             onOk: () => setActiveId(id)
+        })
+    }
+
+    const openSection = (id: string) => {
+        if (id !== activeId) setActiveId(id)
+        setSheetOpen(true)
+    }
+
+    const closeSheet = () => {
+        if (!dirty) return setSheetOpen(false)
+        modal.confirm({
+            title: 'Close this section without saving?',
+            content: 'Your changes to this section haven’t been saved.',
+            okText: 'Close without saving',
+            cancelText: 'Stay',
+            centered: true,
+            onOk: () => {
+                reloadSection()
+                setSheetOpen(false)
+            }
         })
     }
 
@@ -481,6 +505,159 @@ const ReportWorkspacePage: React.FC<Props> = ({ user, reportId, forceContributor
         </Button>
     ) : null
 
+    const toolsRow = !active ? null : (
+        <Space wrap className="cr-tools-row">
+            {active.evidencePolicy !== 'none' ? (
+                <Upload {...uploadProps}>
+                    <Button icon={<PaperClipOutlined />} disabled={!editable}>
+                        {active.evidencePolicy === 'required' ? 'Attach evidence (needed)' : 'Attach evidence'}
+                    </Button>
+                </Upload>
+            ) : null}
+            {active.attachments?.length ? <span className="cr-muted">{active.attachments.length} file{active.attachments.length === 1 ? '' : 's'} attached</span> : null}
+            {canDelegate ? (
+                <Button icon={<TeamOutlined />} onClick={() => { setDelegateIds(active.delegatedUserIds || []); setDelegateOpen(true) }}>
+                    Hand to a coordinator
+                </Button>
+            ) : null}
+            {editable && active.contentType !== 'static' ? (
+                <Dropdown
+                    trigger={['click']}
+                    disabled={aiWriting}
+                    menu={{ items: AI_ACTIONS.map(a => ({ key: a.key, label: a.label })), onClick: ({ key }) => void assistWriting(key as ReportWritingAction) }}
+                >
+                    <Button loading={aiWriting}>
+                        AI help <DownOutlined />
+                    </Button>
+                </Dropdown>
+            ) : null}
+        </Space>
+    )
+
+    const actionsRow = !active || (!editable && !primaryAction) ? null : (
+        <Space wrap className="cr-actions-row">
+            {editable ? (
+                <Button onClick={() => void save()} loading={saving} disabled={!dirty}>
+                    Save
+                </Button>
+            ) : null}
+            {primaryAction}
+        </Space>
+    )
+
+    const sectionsNav = (
+        <div className="cr-sections-nav">
+            {grouped.map(([title, sectionBlocks]) => (
+                <div key={title} className="cr-nav-group">
+                    <div className="cr-nav-group-title">{title}</div>
+                    {sectionBlocks.map(block => {
+                        const s = sectionStatus(block)
+                        return (
+                            <button
+                                key={block.id}
+                                type="button"
+                                className={`cr-nav-item${!isMobile && activeId === block.id ? ' is-active' : ''}`}
+                                aria-current={activeId === block.id}
+                                onClick={() => (isMobile ? openSection(block.id) : switchTo(block.id))}
+                            >
+                                <span className="cr-nav-name">{block.title}</span>
+                                <StatusPill tone={s.tone}>{s.label}</StatusPill>
+                            </button>
+                        )
+                    })}
+                </div>
+            ))}
+        </div>
+    )
+
+    const editorPanel = (
+        <>
+            {active && st ? (
+                <div className="cr-editor">
+                    <div className="cr-editor-head">
+                        <div className="cr-editor-title">
+                            <h2>{active.title}</h2>
+                            <StatusPill tone={st.tone}>{st.label}</StatusPill>
+                            {dirty ? <StatusPill tone="warning">Unsaved</StatusPill> : null}
+                        </div>
+                        <div className="cr-muted">
+                            {CONTENT_TYPE_LABEL[active.contentType]} · Written by{' '}
+                            {active.delegatedUserNames?.length
+                                ? active.delegatedUserNames.join(', ')
+                                : active.editorDepartmentNames?.length
+                                    ? active.editorDepartmentNames.join(', ')
+                                    : 'the report owner'}
+                            {active.carriedFromPeriodLabel ? ` · Copied from ${active.carriedFromPeriodLabel}` : ''}
+                        </div>
+                        {active.changeRequest?.reason ? <Alert type="warning" showIcon message={`Changes asked: ${active.changeRequest.reason}`} /> : null}
+                        {changedBy ? (
+                            <Alert
+                                type="warning"
+                                showIcon
+                                message={`${changedBy} changed this section while you were editing.`}
+                                description="Reloading shows their version and drops your unsaved changes. Copy anything you want to keep first."
+                                action={
+                                    <Button size="small" onClick={reloadSection}>
+                                        Reload section
+                                    </Button>
+                                }
+                            />
+                        ) : null}
+                    </div>
+
+                    {active.contentType === 'narrative' ? (
+                        <NarrativeBlockEditor value={typeof draftContent === 'string' ? draftContent : ''} onChange={editDraft} readOnly={!editable} />
+                    ) : active.contentType === 'table' || active.contentType === 'kpi' ? (
+                        <StructuredTableEditor
+                            columns={active.schema?.columns || []}
+                            value={draftContent}
+                            onChange={editDraft}
+                            readOnly={!editable}
+                            kpiMode={active.contentType === 'kpi'}
+                        />
+                    ) : (
+                        <div className="cr-static-text">{String(draftContent || '')}</div>
+                    )}
+
+                    <div className="cr-editor-foot">
+                        {toolsRow}
+                        {isMobile ? null : actionsRow}
+                    </div>
+                </div>
+            ) : (
+                <Empty description="Choose a section." />
+            )}
+        </>
+    )
+
+    const lowerPanel = !active ? null : (
+        <>
+            <Segmented
+                value={lowerTab}
+                onChange={v => setLowerTab(String(v))}
+                options={fullView ? ['Comments', 'History', 'Activity'] : ['Comments', 'History']}
+            />
+            <div className="cr-lower">
+                {lowerTab === 'Comments' ? <BlockCommentsPanel blockId={active.id} user={user} /> : null}
+                {lowerTab === 'History' ? <BlockHistoryPanel blockId={active.id} /> : null}
+                {lowerTab === 'Activity' ? (
+                    activity.length ? (
+                        <div className="cr-activity">
+                            {activity.slice(0, 20).map(item => (
+                                <div key={item.id} className="cr-activity-item">
+                                    <strong>{item.createdByName}</strong> {item.detail || item.action}
+                                    <div className="cr-muted">{formatTimestamp(item.createdAt)}</div>
+                                </div>
+                            ))}
+                        </div>
+                    ) : (
+                        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Nothing yet" />
+                    )
+                ) : null}
+            </div>
+        </>
+    )
+
     return (
         <div className="cr-workspace">
             <PageHeader
@@ -514,156 +691,48 @@ const ReportWorkspacePage: React.FC<Props> = ({ user, reportId, forceContributor
             {report.lock?.locked ? <Alert type="error" showIcon message="This report is locked" description={report.lock.reason || 'Nobody can edit it until the report owner unlocks it.'} /> : null}
             {projectAdminReadOnly ? <Alert type="warning" showIcon message="You can view this report, but not edit it. The report owner can change that." /> : null}
 
-            <div className="cr-workspace-grid">
-                <MotionCard className="cr-sections-card">
-                    <div className="cr-sections-head">
-                        <span className="ws-section-title">{fullView ? 'Sections' : 'Your sections'}</span>
-                        <Progress percent={report.progressPercent} size="small" showInfo={false} />
+            {isMobile ? (
+                <>
+                    <div className="cr-sections-flat">
+                        <div className="cr-sections-head">
+                            <span className="ws-section-title">{fullView ? 'Sections' : 'Your sections'}</span>
+                            <Progress percent={report.progressPercent} size="small" showInfo={false} />
+                        </div>
+                        {sectionsNav}
                     </div>
-                    <div className="cr-sections-nav">
-                        {grouped.map(([title, sectionBlocks]) => (
-                            <div key={title} className="cr-nav-group">
-                                <div className="cr-nav-group-title">{title}</div>
-                                {sectionBlocks.map(block => {
-                                    const s = sectionStatus(block)
-                                    return (
-                                        <button
-                                            key={block.id}
-                                            type="button"
-                                            className={`cr-nav-item${activeId === block.id ? ' is-active' : ''}`}
-                                            aria-current={activeId === block.id}
-                                            onClick={() => switchTo(block.id)}
-                                        >
-                                            <span className="cr-nav-name">{block.title}</span>
-                                            <StatusPill tone={s.tone}>{s.label}</StatusPill>
-                                        </button>
-                                    )
-                                })}
-                            </div>
-                        ))}
-                    </div>
-                </MotionCard>
-
-                <div className="cr-editor-col">
-                    <MotionCard>
-                        {active && st ? (
-                            <div className="cr-editor">
-                                <div className="cr-editor-head">
-                                    <div className="cr-editor-title">
-                                        <h2>{active.title}</h2>
-                                        <StatusPill tone={st.tone}>{st.label}</StatusPill>
-                                        {dirty ? <StatusPill tone="warning">Unsaved</StatusPill> : null}
-                                    </div>
-                                    <div className="cr-muted">
-                                        {CONTENT_TYPE_LABEL[active.contentType]} · Written by{' '}
-                                        {active.delegatedUserNames?.length
-                                            ? active.delegatedUserNames.join(', ')
-                                            : active.editorDepartmentNames?.length
-                                                ? active.editorDepartmentNames.join(', ')
-                                                : 'the report owner'}
-                                        {active.carriedFromPeriodLabel ? ` · Copied from ${active.carriedFromPeriodLabel}` : ''}
-                                    </div>
-                                    {active.changeRequest?.reason ? <Alert type="warning" showIcon message={`Changes asked: ${active.changeRequest.reason}`} /> : null}
-                                    {changedBy ? (
-                                        <Alert
-                                            type="warning"
-                                            showIcon
-                                            message={`${changedBy} changed this section while you were editing.`}
-                                            description="Reloading shows their version and drops your unsaved changes. Copy anything you want to keep first."
-                                            action={
-                                                <Button size="small" onClick={reloadSection}>
-                                                    Reload section
-                                                </Button>
-                                            }
-                                        />
-                                    ) : null}
-                                </div>
-
-                                {active.contentType === 'narrative' ? (
-                                    <NarrativeBlockEditor value={typeof draftContent === 'string' ? draftContent : ''} onChange={editDraft} readOnly={!editable} />
-                                ) : active.contentType === 'table' || active.contentType === 'kpi' ? (
-                                    <StructuredTableEditor
-                                        columns={active.schema?.columns || []}
-                                        value={draftContent}
-                                        onChange={editDraft}
-                                        readOnly={!editable}
-                                        kpiMode={active.contentType === 'kpi'}
-                                    />
-                                ) : (
-                                    <div className="cr-static-text">{String(draftContent || '')}</div>
-                                )}
-
-                                <div className="cr-editor-foot">
-                                    <Space wrap>
-                                        {active.evidencePolicy !== 'none' ? (
-                                            <Upload {...uploadProps}>
-                                                <Button icon={<PaperClipOutlined />} disabled={!editable}>
-                                                    {active.evidencePolicy === 'required' ? 'Attach evidence (needed)' : 'Attach evidence'}
-                                                </Button>
-                                            </Upload>
-                                        ) : null}
-                                        {active.attachments?.length ? <span className="cr-muted">{active.attachments.length} file{active.attachments.length === 1 ? '' : 's'} attached</span> : null}
-                                        {canDelegate ? (
-                                            <Button icon={<TeamOutlined />} onClick={() => { setDelegateIds(active.delegatedUserIds || []); setDelegateOpen(true) }}>
-                                                Hand to a coordinator
-                                            </Button>
-                                        ) : null}
-                                        {editable && active.contentType !== 'static' ? (
-                                            <Dropdown
-                                                trigger={['click']}
-                                                disabled={aiWriting}
-                                                menu={{ items: AI_ACTIONS.map(a => ({ key: a.key, label: a.label })), onClick: ({ key }) => void assistWriting(key as ReportWritingAction) }}
-                                            >
-                                                <Button loading={aiWriting}>
-                                                    AI help <DownOutlined />
-                                                </Button>
-                                            </Dropdown>
-                                        ) : null}
-                                    </Space>
-                                    <Space wrap>
-                                        {editable ? (
-                                            <Button onClick={() => void save()} loading={saving} disabled={!dirty}>
-                                                Save
-                                            </Button>
-                                        ) : null}
-                                        {primaryAction}
-                                    </Space>
-                                </div>
-                            </div>
-                        ) : (
-                            <Empty description="Choose a section." />
-                        )}
+                    <Drawer
+                        open={sheetOpen && !!active}
+                        onClose={closeSheet}
+                        placement="bottom"
+                        height="92dvh"
+                        rootClassName="modal-style-drawer responsive-sheet-drawer cr-section-sheet"
+                        title={active?.title}
+                        footer={actionsRow}
+                        styles={{
+                            body: { padding: '4px 16px 24px' },
+                            footer: { padding: '12px 16px calc(12px + env(safe-area-inset-bottom))' }
+                        }}
+                    >
+                        {editorPanel}
+                        {lowerPanel ? <div className="cr-sheet-lower">{lowerPanel}</div> : null}
+                    </Drawer>
+                </>
+            ) : (
+                <div className="cr-workspace-grid">
+                    <MotionCard className="cr-sections-card">
+                        <div className="cr-sections-head">
+                            <span className="ws-section-title">{fullView ? 'Sections' : 'Your sections'}</span>
+                            <Progress percent={report.progressPercent} size="small" showInfo={false} />
+                        </div>
+                        {sectionsNav}
                     </MotionCard>
 
-                    {active ? (
-                        <MotionCard>
-                            <Segmented
-                                value={lowerTab}
-                                onChange={v => setLowerTab(String(v))}
-                                options={fullView ? ['Comments', 'History', 'Activity'] : ['Comments', 'History']}
-                            />
-                            <div className="cr-lower">
-                                {lowerTab === 'Comments' ? <BlockCommentsPanel blockId={active.id} user={user} /> : null}
-                                {lowerTab === 'History' ? <BlockHistoryPanel blockId={active.id} /> : null}
-                                {lowerTab === 'Activity' ? (
-                                    activity.length ? (
-                                        <div className="cr-activity">
-                                            {activity.slice(0, 20).map(item => (
-                                                <div key={item.id} className="cr-activity-item">
-                                                    <strong>{item.createdByName}</strong> {item.detail || item.action}
-                                                    <div className="cr-muted">{formatTimestamp(item.createdAt)}</div>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    ) : (
-                                        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Nothing yet" />
-                                    )
-                                ) : null}
-                            </div>
-                        </MotionCard>
-                    ) : null}
+                    <div className="cr-editor-col">
+                        <MotionCard>{editorPanel}</MotionCard>
+                        {lowerPanel ? <MotionCard>{lowerPanel}</MotionCard> : null}
+                    </div>
                 </div>
-            </div>
+            )}
 
             <Modal
                 open={!!aiSuggestion}

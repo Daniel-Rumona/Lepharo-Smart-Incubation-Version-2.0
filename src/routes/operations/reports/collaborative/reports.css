@@ -361,3 +361,163 @@
         flex: 1 1 0;
     }
 }
+
+/* --- Template rows ------------------------------------------------------------ */
+.cr-template-row.ws-row {
+    flex-wrap: nowrap;
+    align-items: center;
+}
+
+.cr-template-open {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: flex-start;
+    gap: 12px;
+    min-width: 0;
+    padding: 0;
+    color: inherit;
+    text-align: start;
+    background: none;
+    border: 0;
+    cursor: pointer;
+}
+
+.cr-template-open:focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: 2px;
+    border-radius: 8px;
+}
+
+.cr-template-side {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 4px;
+}
+
+/* Report titles are long ("… – December 2026"): two lines, not cut short. */
+.report-phase-two .ws-row-name {
+    display: -webkit-box;
+    white-space: normal;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    line-height: 1.35;
+}
+
+/* --- Phones: lists and filters straight on the page -------------------------- */
+@media (max-width: 767px) {
+    .cr-filter-bar {
+        padding: 0 !important;
+        background: transparent !important;
+        border: 0 !important;
+        box-shadow: none !important;
+    }
+
+    .cr-list-card > .ant-card,
+    .cr-list-card .ant-card {
+        background: transparent;
+        border: 0;
+        box-shadow: none;
+    }
+
+    .cr-list-card .ant-card-body {
+        padding: 0 !important;
+    }
+
+    .report-phase-two .cr-list-card .ws-rows {
+        gap: 0;
+    }
+
+    .report-phase-two .cr-list-card .ws-row {
+        padding: 12px 0;
+        background: transparent;
+        border: 0;
+        border-bottom: 1px solid var(--app-border);
+        border-radius: 0;
+        box-shadow: none;
+    }
+
+    .report-phase-two .cr-list-card .ws-row:hover {
+        background: transparent;
+    }
+
+    .report-phase-two .cr-list-card .ws-row:last-child {
+        border-bottom: 0;
+    }
+
+    .report-phase-two .ws-row-meta {
+        white-space: normal;
+    }
+
+    /* Report workspace: the sections are a plain list; one opens in a sheet. */
+    .cr-sections-flat .cr-sections-head {
+        margin-bottom: 4px;
+    }
+
+    .cr-sections-flat .cr-sections-nav {
+        max-height: none;
+        overflow: visible;
+        gap: 16px;
+    }
+
+    .cr-sections-flat .cr-nav-group-title {
+        padding: 0 0 4px;
+    }
+
+    .cr-sections-flat .cr-nav-item {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 0;
+        background: transparent;
+        border: 0;
+        border-bottom: 1px solid var(--app-border);
+        border-radius: 0;
+    }
+
+    .cr-sections-flat .cr-nav-item:last-child {
+        border-bottom: 0;
+    }
+
+    .cr-sections-flat .cr-nav-item .mv-pill {
+        flex: 0 0 auto;
+    }
+
+    /* The sheet's title already names the section. */
+    .cr-section-sheet .cr-editor-title h2 {
+        display: none;
+    }
+
+    .cr-section-sheet .ant-drawer-title {
+        min-width: 0;
+        text-align: start;
+    }
+
+    .cr-section-sheet .cr-tools-row,
+    .cr-section-sheet .cr-actions-row {
+        display: flex;
+        width: 100%;
+    }
+
+    .cr-section-sheet .cr-tools-row > .ant-space-item,
+    .cr-section-sheet .cr-actions-row > .ant-space-item {
+        flex: 1 1 0;
+    }
+
+    .cr-section-sheet .cr-tools-row .ant-btn,
+    .cr-section-sheet .cr-tools-row .ant-upload,
+    .cr-section-sheet .cr-actions-row .ant-btn {
+        width: 100%;
+    }
+
+    .cr-section-sheet .cr-actions-row .ant-btn {
+        height: 44px;
+    }
+
+    .cr-sheet-lower {
+        margin-top: 20px;
+        padding-top: 16px;
+        border-top: 1px solid var(--app-border);
+    }
+}

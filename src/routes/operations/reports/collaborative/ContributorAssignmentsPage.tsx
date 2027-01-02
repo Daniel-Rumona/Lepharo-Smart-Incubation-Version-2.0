@@ -87,7 +87,7 @@ const ContributorAssignmentsPage: React.FC<Props> = ({ user, onBack, onOpenContr
                 }
                 onBack={onBack}
             />
-            <DashboardFilterBar>
+            <DashboardFilterBar className="cr-filter-bar">
                 <div className="ws-toolbar">
                     <Segmented
                         className="ws-toolbar-status mv-status-strip"
@@ -122,7 +122,7 @@ const ContributorAssignmentsPage: React.FC<Props> = ({ user, onBack, onOpenContr
                 </div>
             </DashboardFilterBar>
 
-            <MotionCard loading={!loaded}>
+            <MotionCard loading={!loaded} className="cr-list-card">
                 <SortSelect value={sort} options={SECTION_SORT_OPTIONS} onChange={setSort} label="Sort report sections" />
                 {rows.length === 0 ? (
                     <Empty
@@ -141,7 +141,7 @@ const ContributorAssignmentsPage: React.FC<Props> = ({ user, onBack, onOpenContr
                                     <div className="ws-row-main">
                                         <div className="ws-row-name">{block.title}</div>
                                         <div className="ws-row-meta">
-                                            {[block.reportTitle, block.periodLabel, block.sectionTitle].filter(Boolean).join(' · ')}
+                                            {[block.reportTitle, block.reportTitle?.includes(block.periodLabel) ? null : block.periodLabel, block.sectionTitle].filter(Boolean).join(' · ')}
                                         </div>
                                         {block.changeRequest?.reason ? (
                                             <div className="mv-row-flags">
