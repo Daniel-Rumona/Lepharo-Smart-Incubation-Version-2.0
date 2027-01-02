@@ -26,6 +26,8 @@ export type SmeGroupRow = {
     name: string
     email?: string
     photoUrl?: string
+    /** The SME's login (users/{uid}), for its profile photo. */
+    uid?: string
     stage?: string
     /** The application's programme; requirements and rules are that programme's. */
     programId: string

@@ -10,6 +10,7 @@ import { db } from '@/firebase'
 import { isQuantilytixDomain } from '@/utils/quantilytixAccess'
 import { hasSmeGapSubmission } from '@/utils/agreementStatus'
 import { Application, MonthlyPerfRow, OwnershipSummary, Participant, ProgramDoc, SmeRow, chunkArray, extractNearestHubFromProfile, getOnboardedAt, lookupSmePhotos, photoFrom } from './participantsData'
+import { photoOf } from '@/lib/smePhoto'
 
 type UseSmeRowsArgs = {
     user: any
@@ -245,7 +246,7 @@ export const useSmeRows = ({ user, activeProgramId, isAllPrograms, isQuantilytix
 
                     // Only the photo already on the record here; the rest are
                     // looked up in batches after the list shows (fillPhotos).
-                    const photoUrl = String((participant as any)?.photoURL || (app as any).photoURL || '').trim() || undefined
+                    const photoUrl = photoOf(participant as any, app as any)
 
                     const derivedHub = String(app.hub || '').trim() || extractNearestHubFromProfile(app) || ''
                     const program = app.programId ? programMap.get(app.programId) : undefined
@@ -293,6 +294,7 @@ export const useSmeRows = ({ user, activeProgramId, isAllPrograms, isQuantilytix
                         taxCompliancePin: String(participant?.taxCompliancePin || '').trim() || undefined,
                         companyName,
                         photoUrl,
+                        uid: String((participant as any)?.uid || (app as any)?.uid || '').trim() || undefined,
                         sector: participant?.sector || (app as any).sector,
                         gender: participant?.gender || (app as any).gender,
                         town: participant?.town || (app as any).town || (app as any).city,

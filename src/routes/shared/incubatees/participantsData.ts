@@ -1,5 +1,6 @@
-import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore'
+import { collection, doc, documentId, getDoc, getDocs, query, where } from 'firebase/firestore'
 import { db } from '@/firebase'
+import { photoOf } from '@/lib/smePhoto'
 import { getDownloadURL, getStorage, ref as storageRef } from 'firebase/storage'
 import Highcharts from 'highcharts'
 import * as XLSX from 'xlsx'
@@ -122,19 +123,19 @@ export type MonthlyPerfRow = {
 // read users, so a failed lookup just means "no photo" and the UI falls back
 // to initials.
 export const resolveSmePhoto = async (participant: any, app: any): Promise<string | undefined> => {
-    const direct = participant?.photoURL || app?.photoURL
-    if (direct) return String(direct)
+    const direct = photoOf(participant, app)
+    if (direct) return direct
     try {
         const uid = participant?.uid || app?.uid
         if (uid) {
             const snap = await getDoc(doc(db, 'users', String(uid)))
-            const photo = (snap.data() as any)?.photoURL
+            const photo = photoOf(snap.data() as any)
             if (photo) return photo
         }
         const pid = String(app?.participantId || participant?.id || '').trim()
         if (pid) {
             const snap = await getDocs(query(collection(db, 'users'), where('participantId', '==', pid)))
-            const photo = snap.docs.map(d => (d.data() as any)?.photoURL).find(Boolean)
+            const photo = snap.docs.map(d => photoOf(d.data() as any)).find(Boolean)
             if (photo) return photo
         }
         // email fallback until Phase 4 (docs/sme-identity-migration-plan.md)
@@ -142,7 +143,7 @@ export const resolveSmePhoto = async (participant: any, app: any): Promise<strin
         if (!email) return undefined
         const emails = Array.from(new Set([email, email.toLowerCase()]))
         const snap = await getDocs(query(collection(db, 'users'), where('email', 'in', emails)))
-        return snap.docs.map(d => (d.data() as any)?.photoURL).find(Boolean) || undefined
+        return snap.docs.map(d => photoOf(d.data() as any)).find(Boolean) || undefined
     } catch {
         return undefined
     }
@@ -209,6 +210,8 @@ export type SmeRow = {
     taxCompliancePin?: string
     companyName: string
     photoUrl?: string
+    /** The SME's login (users/{uid}), for its profile photo. */
+    uid?: string
     sector?: string
     gender?: string
     town?: string
@@ -699,35 +702,55 @@ export const editInitialValues = (row: SmeRow) => ({
 })
 
 /**
- * Profile photos for many SMEs at once: users by participantId in batches of
- * 30, then by email for the rest (until Phase 4 of
- * docs/sme-identity-migration-plan.md). Keyed 'p:<participantId>' and
- * 'e:<email>'. One query per 30 SMEs instead of one or two per SME, so call
- * it after the list is on screen. A failed lookup just means no photo.
+ * Profile photos for many SMEs at once, from their logins: users by uid, then
+ * by participantId, in batches of 30, then by email for the rest (until Phase
+ * 4 of docs/sme-identity-migration-plan.md). Keyed 'u:<uid>', 'p:<participantId>'
+ * and 'e:<email>'. Reads every picture field (lib/smePhoto). One query per 30
+ * SMEs, so call it after the list is on screen. A failed lookup means no photo.
  */
 export const lookupSmePhotos = async (
-    items: Array<{ participantId?: string | null; email?: string | null }>
+    items: Array<{ participantId?: string | null; email?: string | null; uid?: string | null }>
 ): Promise<Map<string, string>> => {
     const found = new Map<string, string>()
+    const has = (item: { participantId?: string | null; uid?: string | null }) =>
+        found.has(`u:${item.uid}`) || found.has(`p:${item.participantId}`)
     try {
-        const byParticipant = Array.from(new Set(items.map(item => String(item.participantId || '').trim()).filter(Boolean)))
+        const byUid = Array.from(new Set(items.map(item => String(item.uid || '').trim()).filter(Boolean)))
+        // On its own: a role that may not read users by id still gets the other lookups.
+        try {
+            for (const ids of chunkArray(byUid, 30)) {
+                const snap = await getDocs(query(collection(db, 'users'), where(documentId(), 'in', ids)))
+                snap.docs.forEach(userDoc => {
+                    const photo = photoOf(userDoc.data() as any)
+                    if (photo) found.set(`u:${userDoc.id}`, photo)
+                })
+            }
+        } catch (error) {
+            console.warn('Unable to load SME photos by login.', error)
+        }
+        const byParticipant = Array.from(new Set(items
+            .filter(item => !has(item))
+            .map(item => String(item.participantId || '').trim())
+            .filter(Boolean)))
         for (const ids of chunkArray(byParticipant, 30)) {
             const snap = await getDocs(query(collection(db, 'users'), where('participantId', 'in', ids)))
             snap.docs.forEach(userDoc => {
                 const data = userDoc.data() as any
-                if (data?.photoURL && data.participantId && !found.has(`p:${data.participantId}`)) found.set(`p:${data.participantId}`, data.photoURL)
+                const photo = photoOf(data)
+                if (photo && data.participantId && !found.has(`p:${data.participantId}`)) found.set(`p:${data.participantId}`, photo)
             })
         }
         const byEmail = Array.from(new Set(items
-            .filter(item => !found.has(`p:${item.participantId}`))
+            .filter(item => !has(item))
             .map(item => String(item.email || '').trim().toLowerCase())
             .filter(email => email.includes('@'))))
         for (const emails of chunkArray(byEmail, 30)) {
             const snap = await getDocs(query(collection(db, 'users'), where('email', 'in', emails)))
             snap.docs.forEach(userDoc => {
                 const data = userDoc.data() as any
+                const photo = photoOf(data)
                 const email = String(data?.email || '').trim().toLowerCase()
-                if (data?.photoURL && email && !found.has(`e:${email}`)) found.set(`e:${email}`, data.photoURL)
+                if (photo && email && !found.has(`e:${email}`)) found.set(`e:${email}`, photo)
             })
         }
     } catch (error) {
@@ -737,5 +760,10 @@ export const lookupSmePhotos = async (
 }
 
 /** The photo lookupSmePhotos found for one SME, if any. */
-export const photoFrom = (found: Map<string, string>, item: { participantId?: string | null; email?: string | null }) =>
-    found.get(`p:${item.participantId}`) || found.get(`e:${String(item.email || '').trim().toLowerCase()}`)
+export const photoFrom = (
+    found: Map<string, string>,
+    item: { participantId?: string | null; email?: string | null; uid?: string | null }
+) =>
+    (item.uid ? found.get(`u:${item.uid}`) : undefined) ||
+    found.get(`p:${item.participantId}`) ||
+    found.get(`e:${String(item.email || '').trim().toLowerCase()}`)
