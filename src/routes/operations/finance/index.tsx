@@ -43,6 +43,9 @@ import {
     SearchOutlined,
     DollarOutlined,
     RiseOutlined,
+    SortAscendingOutlined,
+    FallOutlined,
+    CalendarOutlined,
 } from "@ant-design/icons";
 import axios from "axios";
 import dayjs, { Dayjs } from "dayjs";
@@ -60,7 +63,7 @@ import { loadSyntheticFinanceAccounts } from "@/services/syntheticFinance";
 import { useDataColor } from "@/lib/chartColors";
 import "./finance.css";
 import useIsMobile from "@/hooks/useIsMobile";
-import { EntityAvatar } from "@/components/workspace";
+import { EntityAvatar, SortSelect, type SortOption } from "@/components/workspace";
 import { useFullIdentity } from "@/hooks/useFullIdentity";
 import { loginToQuantNow } from "@/lib/quantNowAuth";
 import {
@@ -1457,8 +1460,18 @@ const TrendsPanel = ({
     );
 };
 
+type ListSort = "name" | "revenue" | "drop" | "latest";
+
+const LIST_SORTS: SortOption<ListSort>[] = [
+    { value: "name", label: "Name A–Z", icon: <SortAscendingOutlined /> },
+    { value: "revenue", label: "Revenue in period", icon: <DollarOutlined /> },
+    { value: "drop", label: "Biggest drop first", icon: <FallOutlined /> },
+    { value: "latest", label: "Latest month revenue", icon: <CalendarOutlined /> },
+];
+
 export const ParticipantsFinancialView: React.FC = () => {
     const isMobile = useIsMobile();
+    const [listSort, setListSort] = useState<ListSort>("name");
     const { user } = useFullIdentity() as any;
     const activeProgram = useActiveProgramId() as unknown as
         | string
@@ -2357,6 +2370,24 @@ export const ParticipantsFinancialView: React.FC = () => {
         return map;
     }, [filteredClients, dateRange]);
 
+    // Phones sort the list with the Sort control; the desktop table has its own column sorters.
+    const phoneRows = useMemo(() => {
+        const stats = (client: Participant) => periodStatsById.get(client.id);
+        const rows = [...filteredClients];
+        if (listSort === "revenue") {
+            rows.sort((a, b) => Number(stats(b)?.periodRevenue ?? -1) - Number(stats(a)?.periodRevenue ?? -1));
+        } else if (listSort === "latest") {
+            rows.sort((a, b) => Number(stats(b)?.latest?.revenue ?? -1) - Number(stats(a)?.latest?.revenue ?? -1));
+        } else if (listSort === "drop") {
+            // Biggest fall first; SMEs without a change last.
+            rows.sort(
+                (a, b) =>
+                    Number(stats(a)?.latest?.change ?? Infinity) - Number(stats(b)?.latest?.change ?? Infinity),
+            );
+        }
+        return rows;
+    }, [filteredClients, periodStatsById, listSort]);
+
     const overviewReady =
         !loading &&
         !scopedActiveClients.some((client) => client.loadingStats) &&
@@ -2627,6 +2658,16 @@ export const ParticipantsFinancialView: React.FC = () => {
                 dateRange={dateRange}
                 periodLabel={periodLabel}
                 onOpenClient={(client) => openClient(client)}
+                onShowMore={() => {
+                    setListView("supported");
+                    setSearch("");
+                    setListSort("drop");
+                    requestAnimationFrame(() =>
+                        document
+                            .querySelector('[data-guide="finance-table"]')
+                            ?.scrollIntoView({ behavior: "smooth", block: "start" }),
+                    );
+                }}
             />
 
             <MotionCard
@@ -2689,7 +2730,8 @@ export const ParticipantsFinancialView: React.FC = () => {
                                 style={{ flex: isMobile ? "1 1 100%" : "0 1 260px", minWidth: 180 }}
                             >
                                 <Select
-                                    showSearch
+                                    // Typing to search fights the phone keyboard; a plain picker there.
+                                    showSearch={!isMobile}
                                     optionFilterProp="label"
                                     value={selectedMemberId}
                                     onChange={setSelectedMemberId}
@@ -2757,8 +2799,10 @@ export const ParticipantsFinancialView: React.FC = () => {
                         }
                     />
                 ) : isMobile ? (
-                    <div data-guide="finance-table" className="ws-rows fin-rows" role="list" aria-label="SMEs">
-                        {filteredClients.map((record) => {
+                    <div data-guide="finance-table" className="fin-list">
+                    <SortSelect value={listSort} options={LIST_SORTS} onChange={setListSort} label="Sort SMEs" />
+                    <div className="ws-rows fin-rows" role="list" aria-label="SMEs">
+                        {phoneRows.map((record) => {
                             const stats = periodStatsById.get(record.id);
                             const change = changeOf(record);
                             const latest = stats?.latest;
@@ -2802,6 +2846,7 @@ export const ParticipantsFinancialView: React.FC = () => {
                                 </button>
                             );
                         })}
+                    </div>
                     </div>
                 ) : (
                     <div data-guide="finance-table" style={{ marginTop: 16 }}>

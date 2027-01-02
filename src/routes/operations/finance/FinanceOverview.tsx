@@ -58,6 +58,8 @@ type Props<T extends FinanceClientLike> = {
     /** e.g. "This month", from the topbar filter. */
     periodLabel: string;
     onOpenClient: (client: T) => void;
+    /** Shows every SME that needs attention in the list below (phones: sorts it by biggest drop). */
+    onShowMore?: () => void;
 };
 
 function FinanceOverview<T extends FinanceClientLike>({
@@ -66,6 +68,7 @@ function FinanceOverview<T extends FinanceClientLike>({
     dateRange,
     periodLabel,
     onOpenClient,
+    onShowMore,
 }: Props<T>) {
     const { token } = theme.useToken();
     // Phones show two tiles: revenue in period and the latest month.
@@ -432,9 +435,15 @@ function FinanceOverview<T extends FinanceClientLike>({
                                     ))}
                                 </div>
                                 {attention.length > MAX_ATTENTION_ROWS ? (
-                                    <Text type="secondary" style={{ display: "block", fontSize: 12, marginTop: 8 }}>
-                                        +{attention.length - MAX_ATTENTION_ROWS} more. Sort the table by Change to see them.
-                                    </Text>
+                                    isPhone && onShowMore ? (
+                                        <button type="button" className="finance-more-link" onClick={onShowMore}>
+                                            +{attention.length - MAX_ATTENTION_ROWS} more · show them in the list
+                                        </button>
+                                    ) : (
+                                        <Text type="secondary" style={{ display: "block", fontSize: 12, marginTop: 8 }}>
+                                            +{attention.length - MAX_ATTENTION_ROWS} more. Sort the table by Change to see them.
+                                        </Text>
+                                    )
                                 ) : null}
                             </>
                         )}
