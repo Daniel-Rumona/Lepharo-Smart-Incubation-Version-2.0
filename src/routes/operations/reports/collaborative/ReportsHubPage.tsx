@@ -270,7 +270,7 @@ const ReportsHubPage: React.FC<Props> = ({ user, onCreate, onManageTemplates, on
                         aria-label="Filter reports by status"
                         options={[
                             { value: 'writing', label: 'Writing', tone: 'info' },
-                            { value: 'review', label: 'Waiting for review', tone: 'warning' },
+                            { value: 'review', label: isMobile ? 'Review' : 'Waiting for review', tone: 'warning' },
                             { value: 'done', label: 'Done', tone: 'success' },
                             { value: 'all', label: 'All', tone: 'neutral' }
                         ].map(o => ({
