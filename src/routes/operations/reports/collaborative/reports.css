@@ -350,3 +350,14 @@
         width: 100%;
     }
 }
+
+/* Phones: the header's actions take a full row of their own. */
+@media (max-width: 767px) {
+    .cr-header-actions {
+        flex: 1 1 100%;
+    }
+
+    .cr-header-actions > .ant-btn {
+        flex: 1 1 0;
+    }
+}

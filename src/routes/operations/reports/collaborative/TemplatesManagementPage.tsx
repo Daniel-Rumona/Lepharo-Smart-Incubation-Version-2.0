@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Button, Card, Col, Dropdown, Empty, Input, Row, Segmented, Space, Tag, Typography, message } from 'antd'
-import { CopyOutlined, FileTextOutlined, MoreOutlined, PlusOutlined, SettingOutlined } from '@ant-design/icons'
+import { CopyOutlined, FileTextOutlined, MoreOutlined, PlusOutlined, SearchOutlined, SettingOutlined } from '@ant-design/icons'
 import { db } from '@/firebase'
 import { useActiveProgramId } from '@/lib/useActiveProgramId'
 import { archiveReportTemplate, duplicateReportTemplate, listenReportTemplatesForUser, activateReportTemplate } from './services/reportTemplatesService'
@@ -84,12 +84,25 @@ const TemplatesManagementPage: React.FC<Props> = ({ user, onBack, onUploadTempla
                     ]}
                 />
 
-                <Card className="report-soft-card" styles={{ body: { padding: 14 } }}>
-                    <Row gutter={[10, 10]} align="middle">
-                        <Col xs={24} md={16}><Input.Search allowClear placeholder="Search report templates" value={search} onChange={e => setSearch(e.target.value)} /></Col>
-                        <Col xs={24} md={8} style={{ textAlign: 'right' }}><Segmented value={filter} onChange={setFilter} options={['Active', 'Archived']} /></Col>
-                    </Row>
-                </Card>
+                <div className="ws-toolbar cr-templates-toolbar">
+                    <Segmented
+                        className="ws-toolbar-status"
+                        block
+                        value={filter}
+                        onChange={setFilter}
+                        options={['Active', 'Archived']}
+                        aria-label="Show templates"
+                    />
+                    <Input
+                        className="ws-toolbar-search"
+                        allowClear
+                        prefix={<SearchOutlined />}
+                        placeholder="Search report templates"
+                        aria-label="Search templates"
+                        value={search}
+                        onChange={e => setSearch(e.target.value)}
+                    />
+                </div>
 
                 {rows.length ? <Space direction="vertical" size={11} style={{ width: '100%' }}>
                     {rows.map(item => {
