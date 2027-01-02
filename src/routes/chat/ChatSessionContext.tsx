@@ -75,12 +75,15 @@ type ChatAction =
     | { type: 'SET_TYPING'; payload: boolean }
     | { type: 'ADD_STEP'; payload: string }
     | { type: 'SET_ERROR'; payload: string | null }
+    | { type: 'DROP_LAST_USER' }
     | { type: 'LOAD_MESSAGES'; payload: ChatMessage[] }
     | { type: 'RESET' }
 
 type ChatSessionValue = ChatState & {
     unreadCount: number
     startMessage: (rawContent: string) => boolean
+    /** Send the last question again after it failed. */
+    retryLast: () => void
     clearUnread: () => void
     startNewChat: () => void
     todaysSessions: ChatSessionSummary[]
@@ -134,6 +137,13 @@ const chatReducer = (state: ChatState, action: ChatAction): ChatState => {
             return state.steps.includes(action.payload) ? state : { ...state, steps: [...state.steps, action.payload] }
         case 'SET_ERROR':
             return { ...state, error: action.payload, isTyping: false }
+        case 'DROP_LAST_USER': {
+            // Retrying a failed question: its bubble is sent again, not kept twice.
+            const last = state.messages[state.messages.length - 1]
+            return last?.sender === 'user'
+                ? { ...state, messages: state.messages.slice(0, -1), error: null }
+                : { ...state, error: null }
+        }
         case 'LOAD_MESSAGES':
             return { messages: action.payload, isTyping: false, steps: [], error: null }
         case 'RESET':
@@ -425,7 +435,9 @@ export const ChatSessionProvider: React.FC<React.PropsWithChildren> = ({ childre
                     ? error.message
                     : 'The assistant is unavailable right now.'
                 dispatch({ type: 'SET_ERROR', payload: text })
-                AntdMessage.error(text)
+                // The chat page shows the error in the conversation with a retry;
+                // a pop-up is only for someone who has moved to another page.
+                if (locationRef.current !== '/chat') AntdMessage.error(text)
             })
             .finally(() => {
                 runningRef.current = false
@@ -435,6 +447,17 @@ export const ChatSessionProvider: React.FC<React.PropsWithChildren> = ({ childre
 
         return true
     }, [runAssistant, refreshHistory])
+
+    const retryLast = useCallback(() => {
+        const messages = stateRef.current.messages
+        const last = messages[messages.length - 1]
+        if (!last || last.sender !== 'user' || runningRef.current) return
+        dispatch({ type: 'DROP_LAST_USER' })
+        // stateRef follows the reducer on the next render; drop the bubble here
+        // too so the retried question isn't sent as its own history.
+        stateRef.current = { ...stateRef.current, messages: messages.slice(0, -1) }
+        startMessage(last.content)
+    }, [startMessage])
 
     const clearPendingAction = useCallback(() => setPendingAction(null), [])
 
@@ -500,6 +523,7 @@ export const ChatSessionProvider: React.FC<React.PropsWithChildren> = ({ childre
         openGuide,
         unreadCount,
         startMessage,
+        retryLast,
         clearUnread,
         startNewChat,
         todaysSessions,
@@ -509,6 +533,7 @@ export const ChatSessionProvider: React.FC<React.PropsWithChildren> = ({ childre
         refreshHistory,
         switchToSession
     }), [
+        retryLast,
         state,
         pendingAction,
         clearPendingAction,
