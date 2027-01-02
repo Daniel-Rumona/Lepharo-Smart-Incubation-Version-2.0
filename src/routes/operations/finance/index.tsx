@@ -143,6 +143,10 @@ type Participant = {
     statsError?: string;
     /** Seeded digital-twin account (syntheticFinanceAccounts), not from Qx. */
     isDemo?: boolean;
+    /** The Lepharo SME this Qx company was matched to, for its logo. */
+    participantId?: string;
+    /** That SME's own email, which can differ from the Qx company's. */
+    participantEmail?: string;
 };
 
 type FirestoreParticipant = {
@@ -414,6 +418,12 @@ const getFileIcon = (doc: FinanceDocument) => {
             return <FilePdfOutlined />;
     }
 };
+
+/** Which SME an avatar is for: the matched Lepharo SME first, then the Qx company's email. */
+const smeRef = (client: { participantId?: string; participantEmail?: string; email?: string }) => ({
+    participantId: client.participantId,
+    email: client.participantEmail || client.email,
+});
 
 const getCompanyName = (company: any) =>
     String(company.name || company.company || company.companyName || "Unknown");
@@ -2032,6 +2042,12 @@ export const ParticipantsFinancialView: React.FC = () => {
                 return {
                     company,
                     programmeMatchStatus,
+                    // The Lepharo SME behind this company, so its avatar shows the SME's logo.
+                    participantId:
+                        matchingApplications.find((application) => application.participantId)?.participantId ||
+                        matchedParticipant?.id ||
+                        undefined,
+                    participantEmail: participantEmail || undefined,
                 };
             });
 
@@ -2043,10 +2059,12 @@ export const ParticipantsFinancialView: React.FC = () => {
                 : classifiedCompanies;
 
             const initialClients: Participant[] = visibleClassifiedCompanies.map(
-                ({ company, programmeMatchStatus }) => ({
+                ({ company, programmeMatchStatus, participantId, participantEmail }) => ({
                     id: String(company.id),
                     name: getCompanyName(company),
                     email: getCompanyEmail(company),
+                    participantId,
+                    participantEmail,
                     isSupportedProgram: programmeMatchStatus === "supported",
                     programmeMatchStatus,
                     revenue: null,
@@ -2133,6 +2151,7 @@ export const ParticipantsFinancialView: React.FC = () => {
                         id: `demo:${account.id}`,
                         name: account.name,
                         email: account.email,
+                        participantId: account.participantId || undefined,
                         isSupportedProgram: true,
                         programmeMatchStatus: "supported" as const,
                         revenue: account.totalRevenue,
@@ -2471,7 +2490,7 @@ export const ParticipantsFinancialView: React.FC = () => {
             key: "name",
             render: (_: unknown, record: Participant) => (
                 <Space size={12}>
-                    <Avatar>{record.name.charAt(0).toUpperCase()}</Avatar>
+                    <EntityAvatar name={record.name} size={32} sme={smeRef(record)} />
                     <div style={{ minWidth: 0 }}>
                         <Space size={6} wrap>
                             <Text strong>{record.name}</Text>
@@ -2814,7 +2833,7 @@ export const ParticipantsFinancialView: React.FC = () => {
                                     className="ws-row"
                                     onClick={() => openClient(record)}
                                 >
-                                    <EntityAvatar name={record.name} size={36} sme={{ email: record.email }} />
+                                    <EntityAvatar name={record.name} size={36} sme={smeRef(record)} />
                                     <div className="ws-row-main">
                                         <div className="ws-row-name">{record.name}</div>
                                         <div className="ws-row-meta">
@@ -2920,11 +2939,7 @@ export const ParticipantsFinancialView: React.FC = () => {
                         </div>
                         {drawerParticipant && (
                             <div className="fin-drawer-head">
-                                <EntityAvatar
-                                    name={drawerParticipant.name}
-                                    size={52}
-                                    sme={{ email: drawerParticipant.email }}
-                                />
+                                <EntityAvatar name={drawerParticipant.name} size={52} sme={smeRef(drawerParticipant)} />
                                 <div className="fin-drawer-identity">
                                     <div className="fin-drawer-name">{drawerParticipant.name}</div>
                                     <div className="fin-drawer-sub">{drawerParticipant.email || "No email"}</div>

@@ -45,6 +45,9 @@ import { db } from '@/firebase'
 import { useFullIdentity } from '@/hooks/useFullIdentity'
 import { MotionCard, useMetricPalette } from '@/components/dashboards/metrics/Header'
 import { MetricsGrid, type DashboardMetric } from '@/components/dashboards/metrics/MetricsGrid'
+import { EntityAvatar } from '@/components/workspace'
+import useIsMobile from '@/hooks/useIsMobile'
+import './check-backs.css'
 
 dayjs.extend(relativeTime)
 
@@ -91,85 +94,12 @@ const SME_TEXT: Record<string, string> = {
 const clean = (value: unknown) => String(value ?? '').trim()
 const norm = (value: unknown) => clean(value).toLowerCase()
 
-/**
- * SME photos live on users/{uid}, matched by users.participantId. SMEs not
- * matched that way fall back to email: the follow-up's stored email, else the
- * participant record's. Photos are a nice-to-have, so any failure just leaves
- * the initials avatar.
- */
-const useSmePhotos = (items: FollowUp[]) => {
-    const [photos, setPhotos] = useState<Record<string, string>>({})
-    const key = useMemo(
-        () => Array.from(new Set(items.map((i) => `${clean(i.participantId)}|${norm(i.participantEmail)}`))).sort().join(','),
-        [items]
-    )
-
-    useEffect(() => {
-        let cancelled = false
-        const pairs = key ? key.split(',').map((pair) => pair.split('|')) : []
-        void (async () => {
-            const next: Record<string, string> = {}
-            const pids = Array.from(new Set(pairs.map(([pid]) => pid).filter(Boolean)))
-            for (let i = 0; i < pids.length; i += 10) {
-                try {
-                    const snap = await getDocs(query(collection(db, 'users'), where('participantId', 'in', pids.slice(i, i + 10))))
-                    snap.docs.forEach((d) => {
-                        const data = d.data() as any
-                        const url = clean(data.photoURL)
-                        if (url && data.participantId) next[data.participantId] = url
-                    })
-                } catch (error) {
-                    console.warn('Could not load SME photos', error)
-                }
-            }
-
-            // email fallback until Phase 4 (docs/sme-identity-migration-plan.md)
-            const emailByParticipant = new Map<string, string>()
-            await Promise.all(pairs.map(async ([pid, email]) => {
-                if (!pid || next[pid]) return
-                if (email) { emailByParticipant.set(pid, email); return }
-                try {
-                    const data = (await getDoc(doc(db, 'participants', pid))).data() as any
-                    const resolved = norm(data?.email || data?.participantEmail || data?.contactEmail || data?.contactInfo?.email)
-                    if (resolved) emailByParticipant.set(pid, resolved)
-                } catch {
-                    // No photo for this SME.
-                }
-            }))
-
-            const urlByEmail = new Map<string, string>()
-            const emails = Array.from(new Set(emailByParticipant.values()))
-            for (let i = 0; i < emails.length; i += 10) {
-                try {
-                    const snap = await getDocs(query(collection(db, 'users'), where('email', 'in', emails.slice(i, i + 10))))
-                    snap.docs.forEach((d) => {
-                        const data = d.data() as any
-                        const url = clean(data.photoURL)
-                        if (url && data.email) urlByEmail.set(norm(data.email), url)
-                    })
-                } catch (error) {
-                    console.warn('Could not load SME photos', error)
-                }
-            }
-
-            emailByParticipant.forEach((email, pid) => {
-                const url = urlByEmail.get(email)
-                if (url) next[pid] = url
-            })
-            if (!cancelled) setPhotos(next)
-        })()
-        return () => { cancelled = true }
-    }, [key])
-
-    return photos
-}
-
 const dueMillis = (item: FollowUp) => item.dueAt?.toMillis?.() ?? 0
 const initials = (name?: string) =>
     String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || '?'
 
 /** One check-back. The accent bar and chip say at a glance whether it is overdue, coming up or done. */
-const CheckBackCard: React.FC<{ item: FollowUp; uid: string; canAnswer: boolean; tab: TabKey; photoUrl?: string }> = ({ item, uid, canAnswer, tab, photoUrl }) => {
+const CheckBackCard: React.FC<{ item: FollowUp; uid: string; canAnswer: boolean; tab: TabKey }> = ({ item, uid, canAnswer, tab }) => {
     const palette = useMetricPalette()
     const [note, setNote] = useState('')
     const [showNote, setShowNote] = useState(false)
@@ -229,12 +159,13 @@ const CheckBackCard: React.FC<{ item: FollowUp; uid: string; canAnswer: boolean;
                 boxShadow: palette.isDark ? 'none' : '0 1px 2px rgba(0,0,0,0.04)',
             }}
         >
-            <div style={{ width: 5, background: accent, flex: '0 0 5px' }} />
             <div style={{ flex: 1, minWidth: 0, padding: '10px 14px' }}>
                 <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                    <Avatar size={32} src={photoUrl || undefined} style={{ background: `${accent}22`, color: accent, flex: '0 0 auto' }}>
-                        {item.participantName ? initials(item.participantName) : <UserOutlined />}
-                    </Avatar>
+                    <EntityAvatar
+                        name={item.participantName || 'SME'}
+                        size={36}
+                        sme={{ participantId: clean(item.participantId) || null, email: norm(item.participantEmail) || null }}
+                    />
                     <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                             <Text strong style={{ fontSize: 14, lineHeight: 1.35, minWidth: 0, maxWidth: '100%' }} ellipsis>
@@ -421,54 +352,59 @@ const CheckBacks: React.FC = () => {
         }
     }, [byId, search])
 
-    const allItems = useMemo(() => Object.values(byId), [byId])
-    const photos = useSmePhotos(allItems)
+    const isMobile = useIsMobile()
     const achieved = done.filter((i) => i.answer === 'achieved').length
     const canAnswer = (item: FollowUp) => item.assigneeId === uid || isOversight
 
-    const tabStyle = (key: TabKey): React.CSSProperties =>
-        tab === key ? { outline: '2px solid rgba(22,119,255,0.45)', outlineOffset: 0, borderRadius: 14 } : {}
+    // KPIs, not counts: the counts are on the Due now / Coming up / Answered switch.
+    const heldPct = done.length ? Math.round((achieved / done.length) * 100) : null
+    const oldestOverdue = due.reduce((max, item) => {
+        const days = dayjs().startOf('day').diff(dayjs(dueMillis(item)).startOf('day'), 'day')
+        return Math.max(max, days)
+    }, 0)
+    const answeredOnTime = done.filter((item) => {
+        const answered = item.answeredAt?.toMillis?.()
+        return answered && dueMillis(item) && answered - dueMillis(item) <= 7 * 86_400_000
+    }).length
+    const onTimePct = done.length ? Math.round((answeredOnTime / done.length) * 100) : null
+    const nextDue = upcoming[0] ? dayjs(dueMillis(upcoming[0])) : null
 
     const metrics: DashboardMetric[] = [
         {
-            key: 'due',
-            title: 'Due now',
-            value: due.length,
-            subtitle: due.length ? 'Waiting for an answer' : 'All caught up',
-            icon: <HourglassOutlined />,
-            tone: 'warning' as const,
-            important: true,
-            onClick: () => setTab('due'),
-            wrapperStyle: tabStyle('due'),
-        },
-        {
-            key: 'upcoming',
-            title: 'Coming up',
-            value: upcoming.length,
-            subtitle: 'Not due yet',
-            icon: <ClockCircleOutlined />,
-            tone: 'info' as const,
-            important: true,
-            onClick: () => setTab('upcoming'),
-            wrapperStyle: tabStyle('upcoming'),
-        },
-        {
-            key: 'done',
-            title: 'Answered',
-            value: done.length,
-            subtitle: 'Recorded so far',
-            icon: <CheckCircleOutlined />,
-            tone: 'success' as const,
-            onClick: () => setTab('done'),
-            wrapperStyle: tabStyle('done'),
-        },
-        {
-            key: 'achieved',
+            key: 'held',
             title: 'Change held',
-            value: done.length ? `${achieved} of ${done.length}` : '0',
-            subtitle: 'Answered "Achieved"',
+            value: heldPct === null ? '—' : `${heldPct}%`,
+            subtitle: done.length ? `${achieved} of ${done.length} answered "Achieved"` : 'No answers yet',
             icon: <CheckCircleOutlined />,
-            tone: 'info' as const,
+            tone: heldPct === null ? 'info' : heldPct >= 70 ? 'success' : heldPct >= 40 ? 'warning' : 'danger',
+            important: true,
+            info: 'Of the check-backs answered, the share where the change from the intervention was still in place.',
+        },
+        {
+            key: 'oldest',
+            title: 'Oldest overdue',
+            value: due.length ? `${oldestOverdue} day${oldestOverdue === 1 ? '' : 's'}` : 'None',
+            subtitle: due.length ? `${due.length} waiting for an answer` : 'All caught up',
+            icon: <HourglassOutlined />,
+            tone: !due.length ? 'success' : oldestOverdue > 7 ? 'danger' : 'warning',
+            important: true,
+            info: 'How long the longest-waiting check-back has been due.',
+        },
+        {
+            key: 'ontime',
+            title: 'Answered on time',
+            value: onTimePct === null ? '—' : `${onTimePct}%`,
+            subtitle: 'Within 7 days of falling due',
+            icon: <ClockCircleOutlined />,
+            tone: 'info',
+        },
+        {
+            key: 'next',
+            title: 'Next due',
+            value: nextDue ? nextDue.format('D MMM') : '—',
+            subtitle: nextDue ? nextDue.fromNow() : 'Nothing scheduled',
+            icon: <CalendarOutlined />,
+            tone: 'info',
         },
     ]
 
@@ -480,7 +416,7 @@ const CheckBacks: React.FC = () => {
     }
 
     return (
-        <div style={{ minHeight: '100vh', padding: 24 }}>
+        <div className="cb-page">
             <Helmet>
                 <title>Check-backs | Smart Incubation</title>
                 <meta name="description" content="Confirm whether the change from a finished intervention is still in place." />
@@ -491,24 +427,28 @@ const CheckBacks: React.FC = () => {
             </div>
 
             <MotionCard
+                className={isMobile ? 'cb-plain' : undefined}
+                filterBarProps={isMobile ? { className: 'cb-plain-filter' } : undefined}
                 filterBar={
                     <Row gutter={[12, 12]} align="middle" wrap>
                         <Col flex="auto" style={{ minWidth: 220 }}>
                             <Input.Search
                                 allowClear
-                                placeholder="Search intervention or SME"
+                                placeholder={isMobile ? 'Search' : 'Search intervention or SME'}
                                 value={search}
                                 onChange={(event) => setSearch(event.target.value)}
                             />
                         </Col>
-                        <Col flex="none" style={{ maxWidth: '100%', overflowX: 'auto' }}>
+                        <Col flex={isMobile ? '1 1 100%' : 'none'} style={{ maxWidth: '100%', overflowX: 'auto' }}>
+                            {/* Phones: the three fit across the row without icons. */}
                             <Segmented
+                                block={isMobile}
                                 value={tab}
                                 onChange={(value) => setTab(value as TabKey)}
                                 options={[
-                                    { value: 'due', icon: <BellOutlined />, label: `Due now (${due.length})` },
-                                    { value: 'upcoming', icon: <CalendarOutlined />, label: `Coming up (${upcoming.length})` },
-                                    { value: 'done', icon: <CheckCircleOutlined />, label: `Answered (${done.length})` },
+                                    { value: 'due', icon: isMobile ? undefined : <BellOutlined />, label: `${isMobile ? 'Due' : 'Due now'} (${due.length})` },
+                                    { value: 'upcoming', icon: isMobile ? undefined : <CalendarOutlined />, label: `${isMobile ? 'Upcoming' : 'Coming up'} (${upcoming.length})` },
+                                    { value: 'done', icon: isMobile ? undefined : <CheckCircleOutlined />, label: `Answered (${done.length})` },
                                 ]}
                             />
                         </Col>
@@ -526,7 +466,7 @@ const CheckBacks: React.FC = () => {
                 ) : current.length ? (
                     <Space direction="vertical" size={10} style={{ width: '100%' }}>
                         {current.map((item) => (
-                            <CheckBackCard key={item.id} item={item} uid={uid} canAnswer={canAnswer(item)} tab={tab} photoUrl={photos[clean(item.participantId)]} />
+                            <CheckBackCard key={item.id} item={item} uid={uid} canAnswer={canAnswer(item)} tab={tab} />
                         ))}
                     </Space>
                 ) : (

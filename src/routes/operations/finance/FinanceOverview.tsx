@@ -409,7 +409,11 @@ function FinanceOverview<T extends FinanceClientLike>({
                                             className="finance-attention-row"
                                             onClick={() => onOpenClient(client)}
                                         >
-                                            <EntityAvatar name={client.name} size={28} sme={{ email: client.email }} />
+                                            <EntityAvatar
+                                                name={client.name}
+                                                size={28}
+                                                sme={{ participantId: client.participantId, email: client.participantEmail || client.email }}
+                                            />
                                             <span style={{ minWidth: 0, flex: 1, textAlign: "left", lineHeight: 1.3 }}>
                                                 <Text strong ellipsis style={{ display: "block", fontSize: 13 }}>
                                                     {client.name}
