@@ -49,11 +49,13 @@ import ResponsiveTable from './ResponsiveTable'
 import '../plans.css'
 import { roundBtn } from '@/components/shared/StyledButton'
 import {
+    DownOutlined,
     EditOutlined,
     LockOutlined,
     ProfileOutlined,
     RiseOutlined
 } from '@ant-design/icons'
+import { StatusPill } from '@/routes/operations/movs/movParts'
 
 const { Text, Title } = Typography
 
@@ -288,7 +290,8 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
     // Support an HOD has closed for this SME (shared rule with the Assignments page).
     const [closures, setClosures] = useState<Map<string, SupportClosure>>(new Map())
     const [closeTarget, setCloseTarget] = useState<CloseSupportTarget | null>(null)
-    const mayCloseSupport = canCloseSupport(roleRaw)
+    // Closing support is the department head's call: not ROM's.
+    const mayCloseSupport = canCloseSupport(roleRaw) && isHOD && !isROM
     useEffect(() => {
         if (!open || !participantId) return
         return subscribeClosures(db, { participantId }, setClosures)
@@ -967,6 +970,34 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
         }
     }
 
+    /**
+     * Whole-plan viewers (ROM, and a department head with sub-departments) see
+     * the plan department by department: what each added and where its part
+     * stands. Tapping a department lists its interventions.
+     */
+    const showDeptGroups = isROM || isParentDeptUser
+    const [openDeptId, setOpenDeptId] = useState<string | null>(null)
+    const deptGroups = useMemo(() => {
+        if (!showDeptGroups || !latestPlanData) return []
+        const { byId: deptById } = getDeptConfirmMaps(latestPlanData)
+        const { byId: smeById } = getSmmeConfirmMaps(latestPlanData)
+        const ids = isParentDeptUser
+            ? myChildDeptIds.filter(id => id && id !== myDeptId)
+            : deptDocs
+                .map(d => d.id)
+                .filter(id => !(['rom', 'monitoring', 'inhouseFinance', 'hr'] as const).some(role => hasRole(id, role)))
+        return ids.map(deptId => ({
+            deptId,
+            deptName: deptIdToName[deptId] || '—',
+            interventions: confirmedInterventions.filter(
+                (it: any) => String(it?.submittedDeptId || it?.departmentId || '').trim() === deptId
+            ),
+            deptConfirmed: isConfirmed(deptById[deptId]),
+            smeConfirmed: isConfirmed(smeById[deptId])
+        }))
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [showDeptGroups, isParentDeptUser, latestPlanData, myChildDeptIds, myDeptId, deptDocs, deptIdToName, confirmedInterventions])
+
     const subDeptStatusRows = useMemo(() => {
         if (!latestPlanData) return []
         if (!isParentDeptUser) return []
@@ -1220,7 +1251,7 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
                             ]}
                         />
 
-                        {!isParentDeptUser && isHOD && (
+                        {!isParentDeptUser && isHOD && !isROM && (
                             <Button
                                 color="primary"
                                 variant="filled"
@@ -1262,6 +1293,64 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
 
 
 
+                            {showDeptGroups ? (
+                                deptGroups.length ? (
+                                    <div className="dp-dept-groups">
+                                        {deptGroups.map(g => {
+                                            const isOpen = openDeptId === g.deptId
+                                            const pill = !g.deptConfirmed
+                                                ? { tone: 'warning', label: 'Still to confirm' }
+                                                : g.smeConfirmed
+                                                    ? { tone: 'success', label: 'Signed off' }
+                                                    : { tone: 'info', label: 'Waiting on SME' }
+                                            return (
+                                                <div key={g.deptId} className={`dp-dept-group${isOpen ? ' is-open' : ''}`}>
+                                                    <button
+                                                        type="button"
+                                                        className="dp-dept-head"
+                                                        aria-expanded={isOpen}
+                                                        onClick={() => setOpenDeptId(isOpen ? null : g.deptId)}
+                                                    >
+                                                        <span className="dp-dept-main">
+                                                            <span className="dp-dept-name">{g.deptName}</span>
+                                                            <span className="dp-dept-meta">
+                                                                {g.deptConfirmed
+                                                                    ? `${g.interventions.length} intervention${g.interventions.length === 1 ? '' : 's'}`
+                                                                    : 'Nothing confirmed yet'}
+                                                            </span>
+                                                        </span>
+                                                        <StatusPill tone={pill.tone}>{pill.label}</StatusPill>
+                                                        <DownOutlined className="dp-dept-chevron" />
+                                                    </button>
+                                                    {isOpen ? (
+                                                        <div className="dp-dept-body">
+                                                            {g.interventions.length ? (
+                                                                g.interventions.map((it: any, index: number) => (
+                                                                    <div key={`${it.id}::${index}`} className="dp-dept-item">
+                                                                        <div className="dp-dept-item-title">{it.title || 'Untitled'}</div>
+                                                                        {it.confirmedAt ? (
+                                                                            <div className="dp-dept-meta">
+                                                                                Confirmed {it.confirmedAt.toLocaleDateString?.()}
+                                                                            </div>
+                                                                        ) : null}
+                                                                    </div>
+                                                                ))
+                                                            ) : (
+                                                                <div className="dp-dept-meta">
+                                                                    {g.deptConfirmed ? 'No interventions added.' : 'This department hasn’t confirmed its part yet.'}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    ) : null}
+                                                </div>
+                                            )
+                                        })}
+                                    </div>
+                                ) : (
+                                    <Empty description="No departments on this plan yet" style={{ margin: '24px 0' }} />
+                                )
+                            ) : (
+                                <>
                             {isParentDeptUser && (
                                 <Card type="inner" title="Subdepartment Status" style={{ marginBottom: 16 }}>
                                     <ResponsiveTable
@@ -1323,6 +1412,8 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
                                 />
                             ) : (
                                 <Empty description="No confirmed interventions found for this participant" style={{ margin: '24px 0' }} />
+                            )}
+                                </>
                             )}
                         </>
                     )}
@@ -1666,16 +1757,21 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
                             <Alert
                                 type="info"
                                 showIcon
-                                message="This unlocks editing for your department."
+                                message={(() => {
+                                    const edit = latestPlanData?.devPlanEdit || {}
+                                    const name = edit.changeRequested === true ? String(edit.changeRequestedByDeptName || '') : ''
+                                    return name
+                                        ? `This unlocks ${name}'s part of the plan for editing. Other departments' parts stay locked.`
+                                        : 'This unlocks your department’s part of the plan for editing. Other departments’ parts stay locked.'
+                                })()}
                                 style={{ marginBottom: 12 }}
                             />
-                            <Typography.Text>Optional reason (audit):</Typography.Text>
+                            <Typography.Text>Reason (optional, kept for the record)</Typography.Text>
                             <Input.TextArea
                                 rows={4}
                                 value={unlockReason}
                                 onChange={e => setUnlockReason(e.target.value)}
                                 maxLength={800}
-                                showCount
                             />
                         </Modal>
 
@@ -1700,7 +1796,6 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
                                 value={reqReason}
                                 onChange={e => setReqReason(e.target.value)}
                                 maxLength={800}
-                                showCount
                                 placeholder="Why do you need the plan unlocked?"
                             />
                         </Modal>

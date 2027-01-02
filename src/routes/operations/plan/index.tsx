@@ -1587,9 +1587,9 @@ const DiagnosticPlanConfirmations: React.FC = () => {
                 ]
                 : isROM
                     ? [
-                        { value: 'departments', label: 'Waiting on departments', short: 'Departments', tone: 'warning' },
+                        { value: 'departments', label: 'Waiting on departments', short: 'Depts', tone: 'warning' },
                         { value: 'sme', label: 'Waiting on SME', short: 'SME', tone: 'info' },
-                        { value: 'done', label: 'Finalised', tone: 'success' },
+                        { value: 'done', label: 'Finalised', short: 'Done', tone: 'success' },
                         { value: 'all', label: 'All', tone: 'neutral' }
                     ]
                     : [
@@ -1794,8 +1794,17 @@ const DiagnosticPlanConfirmations: React.FC = () => {
             const done = items.filter(x => x.status === 'Finalised').length
             parts.push(items.length ? `${done} of ${items.length} departments done` : 'No departments yet')
         } else if (isROM) {
-            parts.push(`${r.submittedDeptCount || 0} of ${r.requiredDeptCount ?? '–'} departments`)
-            parts.push(`${r.submittedSmmeCount || 0} of ${r.requiredSmmeCount ?? '–'} SME sign-offs`)
+            // Where each department's part stands: still to confirm, confirmed and
+            // waiting on the SME's signature, or signed off by the SME.
+            const required = r.requiredDeptCount ?? 0
+            const confirmed = Math.min(r.submittedDeptCount || 0, required || Infinity)
+            const signed = Math.min(r.submittedSmmeCount || 0, confirmed)
+            const toConfirm = Math.max(0, required - confirmed)
+            const waitingOnSme = Math.max(0, confirmed - signed)
+            if (toConfirm) parts.push(`${toConfirm} to confirm`)
+            if (waitingOnSme) parts.push(`${waitingOnSme} waiting on SME`)
+            if (signed) parts.push(`${signed} signed off`)
+            if (!parts.length) parts.push('No departments yet')
         } else if (r.deptStatus === 'Confirmed' && typeof r.deptInterventionsCount === 'number') {
             parts.push(`${r.deptInterventionsCount} intervention${r.deptInterventionsCount === 1 ? '' : 's'}`)
         }

@@ -240,3 +240,82 @@
         width: 100%;
     }
 }
+
+/* --- Whole plan, department by department (ROM, parent departments) ---------- */
+.dp-dept-groups {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--app-border);
+}
+
+.dp-dept-group {
+    border-bottom: 1px solid var(--app-border);
+}
+
+.dp-dept-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 12px 2px;
+    font: inherit;
+    color: inherit;
+    text-align: start;
+    background: none;
+    border: 0;
+    cursor: pointer;
+}
+
+.dp-dept-head:focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: 2px;
+    border-radius: 8px;
+}
+
+.dp-dept-main {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.dp-dept-name {
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--app-text);
+}
+
+.dp-dept-meta {
+    font-size: 12px;
+    color: var(--app-text-muted);
+}
+
+.dp-dept-head .mv-pill {
+    flex: 0 0 auto;
+}
+
+.dp-dept-chevron {
+    flex: 0 0 auto;
+    font-size: 11px;
+    color: var(--app-text-muted);
+    transition: transform 160ms ease;
+}
+
+.dp-dept-group.is-open .dp-dept-chevron {
+    transform: rotate(180deg);
+}
+
+.dp-dept-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 0 2px 14px 14px;
+    border-left: 2px solid var(--app-border);
+    margin-left: 2px;
+}
+
+.dp-dept-item-title {
+    line-height: 1.35;
+    color: var(--app-text);
+}
