@@ -85,6 +85,12 @@ export type GroupIntervention = {
     movApproved?: boolean
     departmentConfirmed?: boolean
     proofValidated?: boolean
+    /** The step of a multi-step intervention this assignment delivers. */
+    subInterventionTitle?: string
+    /** The cycle a recurring intervention was assigned for, e.g. "May 2026". */
+    cycleLabel?: string
+    /** Completed, else due, else assigned. */
+    when?: Date | null
 }
 
 export type GroupProgressionRules = {

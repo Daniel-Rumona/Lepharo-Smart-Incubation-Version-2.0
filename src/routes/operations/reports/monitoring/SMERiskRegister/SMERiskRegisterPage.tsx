@@ -199,6 +199,15 @@ export default function SMERiskRegisterPage({
 
     const metrics = useMemo(() => {
         const moves = filteredRows.map(row => riskMovement(row).kind)
+        const expected = filteredRows.reduce((sum, row) => sum + row.expectedDepartmentsCount, 0)
+        const serviced = filteredRows.reduce(
+            (sum, row) => sum + Math.min(row.servicedDepartmentsCount, row.expectedDepartmentsCount),
+            0
+        )
+        const gaps = filteredRows
+            .map(row => (row.lastInterventionDate ? row.daysSinceLastService : null))
+            .filter((days): days is number => typeof days === 'number')
+            .sort((a, b) => a - b)
         return {
             total: filteredRows.length,
             withStaffDelays: filteredRows.filter(row => row.staffDelayDepartments.length > 0).length,
@@ -206,7 +215,13 @@ export default function SMERiskRegisterPage({
                 row => row.expectedDepartmentsCount > 0 && row.servicedDepartmentsCount === 0
             ).length,
             critical: filteredRows.filter(row => row.riskLevel === 'Critical').length,
+            high: filteredRows.filter(row => row.riskLevel === 'High').length,
             rising: moves.filter(kind => kind === 'escalated' || kind === 'up').length,
+            averageScore: filteredRows.length
+                ? Math.round(filteredRows.reduce((sum, row) => sum + row.riskScore, 0) / filteredRows.length)
+                : 0,
+            coveragePercent: expected ? Math.round((serviced / expected) * 100) : 0,
+            medianDaysSinceService: gaps.length ? gaps[Math.floor(gaps.length / 2)] : null
         }
     }, [filteredRows])
 
@@ -226,6 +241,46 @@ export default function SMERiskRegisterPage({
         [rowsBeforeDriver, driverFilter]
     )
 
+    // Each focus chip's count: every other filter applies, the focus itself does not.
+    const focusCounts = useMemo(() => {
+        const text = normalizeLower(searchText)
+        const others = rows.filter(row => {
+            const matchesSearch =
+                !text ||
+                normalizeLower(row.smeName).includes(text) ||
+                normalizeLower(row.ownerName).includes(text)
+            const matchesRisk = riskFilter === 'all' || riskFilter === 'Critical' || row.riskLevel === riskFilter
+            const matchesCoverage =
+                coverageFilter === 'all' ||
+                coverageFilter === 'not_serviced' ||
+                (coverageFilter === 'fully_covered' &&
+                    row.expectedDepartmentsCount > 0 &&
+                    row.missingDepartmentsCount === 0) ||
+                (coverageFilter === 'partially_covered' &&
+                    row.expectedDepartmentsCount > 0 &&
+                    row.servicedDepartmentsCount > 0 &&
+                    row.missingDepartmentsCount > 0)
+            return (
+                matchesSearch &&
+                (groupFilter === 'all' || (row.currentGroup || '') === groupFilter) &&
+                matchesRisk &&
+                matchesCoverage &&
+                matchesServiceRecency(row, serviceRecencyFilter) &&
+                (departmentFilter === 'all' ||
+                    row.missingDepartments.some(department => department.departmentId === departmentFilter)) &&
+                (driverFilter === 'all' || rowHasDriver(row, driverFilter))
+            )
+        })
+        return {
+            critical: others.filter(row => row.riskLevel === 'Critical').length,
+            rising: others.filter(row => ['escalated', 'up'].includes(riskMovement(row).kind)).length,
+            staff_delays: others.filter(row => row.staffDelayDepartments.length > 0).length,
+            not_serviced: others.filter(
+                row => row.expectedDepartmentsCount > 0 && row.servicedDepartmentsCount === 0
+            ).length
+        }
+    }, [rows, searchText, riskFilter, coverageFilter, groupFilter, serviceRecencyFilter, departmentFilter, driverFilter])
+
     // Wide screens always show someone: the chosen SME while it is in the list, else the first.
     const chosenRow = listRows.find(row => row.participantId === selectedId) ?? null
     const selectedRow: SMERow | null = twoPanel ? chosenRow ?? listRows[0] ?? null : chosenRow
@@ -244,24 +299,12 @@ export default function SMERiskRegisterPage({
                     ? 'critical'
                     : null
 
-    const filtersCleared = {
-        q: null,
-        risk: null,
-        coverage: null,
-        service: null,
-        driver: null,
-        dept: null,
-        group: null,
-        focus: null
-    }
-
-    const onMetricClick = (focus: MetricFocus | 'all') => {
-        if (focus === 'all' || focus === activeFocus) {
-            updateParams(filtersCleared)
+    const onFocusChange = (focus: MetricFocus | null) => {
+        if (!focus || focus === activeFocus) {
+            updateParams({ risk: null, coverage: null, focus: null })
             return
         }
         updateParams({
-            ...filtersCleared,
             list: 'all',
             risk: focus === 'critical' ? 'Critical' : null,
             coverage: focus === 'not_serviced' ? 'not_serviced' : null,
@@ -331,11 +374,7 @@ export default function SMERiskRegisterPage({
 
     return (
         <div style={{ padding: parentPadding, minHeight: '100vh' }}>
-            <RegisterMetricsRow
-                metrics={metrics}
-                activeFocus={activeFocus}
-                onFocusClick={onMetricClick}
-            />
+            <RegisterMetricsRow metrics={metrics} />
 
             <div style={{ height: 16 }} />
 
@@ -374,6 +413,9 @@ export default function SMERiskRegisterPage({
                     })
                 }
                 onOpenAnalytics={() => setAnalyticsOpen(true)}
+                focus={activeFocus}
+                focusCounts={focusCounts}
+                onFocusChange={onFocusChange}
             />
 
             <div

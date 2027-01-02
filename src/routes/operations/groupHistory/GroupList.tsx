@@ -130,16 +130,22 @@ export const GroupList: React.FC<Props> = ({
                                         }
                                     }}
                                 >
-                                    {selection && (
-                                        // Its own click target: ticking doesn't open the SME.
-                                        <span className='gpx-tick' onClick={e => e.stopPropagation()}>
-                                            <Checkbox
-                                                checked={ticked.includes(row.key)}
-                                                disabled={!canTick}
-                                                onChange={e => toggle(row.key, e.target.checked)}
-                                                aria-label={`Select ${row.name}`}
-                                            />
-                                        </span>
+                                    {/* A box only where the bulk action applies (ROM: ready to move;
+                                        M&E: awaiting confirmation). Rows that can't be picked keep the
+                                        column's width but show no box, and with nothing to pick the
+                                        column goes. Its own click target: ticking doesn't open the SME. */}
+                                    {selection && selectable.length > 0 && (
+                                        canTick ? (
+                                            <span className='gpx-tick' onClick={e => e.stopPropagation()}>
+                                                <Checkbox
+                                                    checked={ticked.includes(row.key)}
+                                                    onChange={e => toggle(row.key, e.target.checked)}
+                                                    aria-label={`Select ${row.name}`}
+                                                />
+                                            </span>
+                                        ) : (
+                                            <span className='gpx-tick gpx-tick-empty' aria-hidden='true' />
+                                        )
                                     )}
                                     <EntityAvatar name={row.name} photo={row.photoUrl} size={36} />
                                     <div className='ws-row-main'>

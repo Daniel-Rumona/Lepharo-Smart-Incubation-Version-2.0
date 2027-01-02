@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { photoOf } from '@/lib/smePhoto'
 import { App } from 'antd'
 import {
     collection,
@@ -462,7 +463,7 @@ export function useSMERiskRegisterData(programIdProp?: string, options: RiskRegi
         const photoByParticipant = new Map<string, string>()
         const photoByUid = new Map<string, string>()
         smeUsers.forEach((smeUser) => {
-            const photo = normalizeText(smeUser.photoURL || smeUser.photoUrl)
+            const photo = photoOf(smeUser)
             if (!photo) return
             const uid = normalizeText(smeUser.uid) || String(smeUser.id)
             photoByUid.set(uid, photo)
@@ -472,11 +473,7 @@ export function useSMERiskRegisterData(programIdProp?: string, options: RiskRegi
         const photoFor = (participantId: string, participant?: AnyDoc, application?: AnyDoc) =>
             photoByParticipant.get(participantId) ||
             photoByUid.get(normalizeText(participant?.uid)) ||
-            [
-                application?.photoURL, application?.logoUrl, application?.logoURL, application?.companyLogoUrl,
-                participant?.photoURL, participant?.logoUrl
-            ].map(normalizeText).find(Boolean) ||
-            undefined
+            photoOf(application, participant)
 
         const builtRows = applications
             // A current list: exited SMEs (smeExit.ts) are kept elsewhere, not risk-rated.

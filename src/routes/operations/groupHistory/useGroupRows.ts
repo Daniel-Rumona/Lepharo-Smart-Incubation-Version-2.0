@@ -13,6 +13,7 @@ import {
 } from '@/services/groupLifecycleService'
 import { resolveComplianceRequirements, type RequirementsSource } from '@/services/complianceResolver'
 import { lookupSmePhotos, photoFrom } from '@/routes/shared/incubatees/participantsData'
+import { photoOf } from '@/lib/smePhoto'
 import {
     getEmail,
     getName,
@@ -113,7 +114,7 @@ export const useGroupRows = ({ activeProgramId, isAllPrograms }: Scope) => {
                     ])
                     // Stored photos only here; the rest are looked up in
                     // batches once the list is on screen (below).
-                    const photoUrl = String(participantData.photoURL || application.photoURL || '').trim() || reuse?.photoUrl || undefined
+                    const photoUrl = photoOf(participantData, application) || reuse?.photoUrl || undefined
                     return {
                         key: application.id,
                         applicationId: application.id,
@@ -121,6 +122,7 @@ export const useGroupRows = ({ activeProgramId, isAllPrograms }: Scope) => {
                         name: getName(application, participantData),
                         email: getEmail(application, participantData),
                         photoUrl,
+                        uid: String(participantData.uid || application.uid || '').trim() || undefined,
                         stage: participantData.stage || participantData.phase || application.stage || application.phase,
                         programId,
                         programName: application.programName || application.program || application.incubationProgram,

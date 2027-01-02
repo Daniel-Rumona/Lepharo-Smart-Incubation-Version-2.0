@@ -65,52 +65,21 @@ function ReasonRow({
 
     return (
         <div
-            style={{
-                display: 'grid',
-                gridTemplateColumns:
-                    '28px minmax(0, 1fr) auto',
-                alignItems: 'center',
-                gap: 10,
-                minHeight: 48,
-                padding: '8px 10px',
-                border: `1px solid ${palette.border}`,
-                borderRadius: 10,
-                background: palette.background
-            }}
+            className={`rr-reason${action ? ' has-action' : ''}`}
+            style={{ border: `1px solid ${palette.border}`, background: palette.background }}
         >
-            <div
-                style={{
-                    width: 26,
-                    height: 26,
-                    display: 'grid',
-                    placeItems: 'center',
-                    color: palette.icon
-                }}
-            >
-                <ExclamationCircleOutlined />
-            </div>
+            <ExclamationCircleOutlined className="rr-reason-icon" style={{ color: palette.icon }} />
 
-            <div style={{ minWidth: 0 }}>
+            <div className="rr-reason-text">
                 <Text strong>{title}</Text>
                 {detail ? (
-                    <Text
-                        type="secondary"
-                        style={{
-                            display: 'block',
-                            marginTop: 2,
-                            fontSize: 11
-                        }}
-                    >
+                    <Text type="secondary" style={{ display: 'block', marginTop: 2, fontSize: 12 }}>
                         {detail}
                     </Text>
                 ) : null}
             </div>
 
-            {action ? (
-                <div style={{ flex: '0 0 auto' }}>
-                    {action}
-                </div>
-            ) : null}
+            {action ? <div className="rr-reason-action">{action}</div> : null}
         </div>
     )
 }
@@ -242,7 +211,6 @@ export default function FlaggedReasonsPanel({
                             cancelText="Cancel"
                         >
                             <Button
-                                size="small"
                                 shape="round"
                                 icon={<MailOutlined />}
                                 loading={
@@ -272,7 +240,6 @@ export default function FlaggedReasonsPanel({
                             bounceStatus ? (
                                 <Tooltip title="This email previously bounced. Update the participant email before retrying.">
                                     <Button
-                                        size="small"
                                         shape="round"
                                         icon={<MailOutlined />}
                                         disabled
@@ -294,7 +261,6 @@ export default function FlaggedReasonsPanel({
                                     cancelText="Cancel"
                                 >
                                     <Button
-                                        size="small"
                                         shape="round"
                                         icon={<MailOutlined />}
                                         loading={

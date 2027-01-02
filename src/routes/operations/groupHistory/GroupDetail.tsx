@@ -3,6 +3,7 @@ import { Alert, Button, Empty, Modal, Segmented, Tag } from 'antd'
 import {
     ArrowLeftOutlined,
     ArrowRightOutlined,
+    DownOutlined,
     CheckCircleFilled,
     CheckOutlined,
     CloseCircleFilled,
@@ -199,23 +200,96 @@ const RequirementsTab: React.FC<{ eligibility: GroupEligibility }> = ({ eligibil
     )
 }
 
+const isDone = (status?: string) => /complete|done|closed/i.test(String(status || ''))
+
+/**
+ * One row per intervention, not per assignment: a recurring or multi-step
+ * intervention delivered many times showed as many identical rows, which read
+ * as duplicates. The row shows how often it was delivered and how many are
+ * done; tapping it lists each session (its step or cycle, who ran it, when).
+ */
 const InterventionsTab: React.FC<{ row: SmeGroupRow }> = ({ row }) => {
+    const [open, setOpen] = useState<string | null>(null)
+    useEffect(() => setOpen(null), [row.key])
     if (!row.interventions.length) return <Empty description='No interventions assigned yet' />
+
+    const groups = new Map<string, { title: string; department: string; items: typeof row.interventions }>()
+    row.interventions.forEach(item => {
+        const title = item.title || 'Untitled intervention'
+        const key = `${title.trim().toLowerCase()}|${item.departmentName || ''}`
+        const group = groups.get(key) || { title, department: item.departmentName || '', items: [] }
+        group.items.push(item)
+        groups.set(key, group)
+    })
+    const list = Array.from(groups.entries())
+        .map(([key, group]) => ({
+            key,
+            ...group,
+            items: [...group.items].sort((x, y) => (y.when?.getTime() || 0) - (x.when?.getTime() || 0)),
+            done: group.items.filter(item => isDone(item.status)).length
+        }))
+        .sort((x, y) => y.items.length - x.items.length || x.title.localeCompare(y.title))
+
     return (
-        <ul className='gpx-items'>
-            {row.interventions.map(item => (
-                <li key={item.id} className='gpx-item'>
-                    <div className='gpx-item-main'>
-                        <div className='gpx-item-title'>{item.title || 'Untitled intervention'}</div>
-                        <div className='gpx-item-sub'>
-                            {[item.departmentName, item.facilitatorName].filter(Boolean).join(' · ') || 'Not yet assigned'}
-                        </div>
-                    </div>
-                    <Tag color={interventionColor(item.status)} bordered={false}>
-                        {statusText(item.status)}
-                    </Tag>
-                </li>
-            ))}
+        <ul className='gpx-items gpx-groups-list'>
+            {list.map(group => {
+                const count = group.items.length
+                const expanded = open === group.key
+                const facilitators = Array.from(new Set(group.items.map(item => item.facilitatorName).filter(Boolean))) as string[]
+                const people = facilitators.length > 2 ? `${facilitators.slice(0, 2).join(', ')} +${facilitators.length - 2}` : facilitators.join(', ')
+                const single = count === 1 ? group.items[0] : null
+                return (
+                    <li key={group.key} className={`gpx-group${expanded ? ' is-open' : ''}`}>
+                        <button
+                            type='button'
+                            className='gpx-item gpx-group-head'
+                            aria-expanded={count > 1 ? expanded : undefined}
+                            onClick={() => count > 1 && setOpen(expanded ? null : group.key)}
+                        >
+                            <div className='gpx-item-main'>
+                                <div className='gpx-item-title'>
+                                    {group.title}
+                                    {count > 1 && <span className='gpx-count'>×{count}</span>}
+                                </div>
+                                <div className='gpx-item-sub'>
+                                    {[group.department, people].filter(Boolean).join(' · ') || 'Not yet assigned'}
+                                </div>
+                            </div>
+                            {single ? (
+                                <Tag color={interventionColor(single.status)} bordered={false}>{statusText(single.status)}</Tag>
+                            ) : (
+                                <span className='gpx-group-side'>
+                                    <Tag color={group.done === count ? 'success' : group.done ? 'processing' : 'default'} bordered={false}>
+                                        {group.done === count ? 'All completed' : `${group.done} of ${count} done`}
+                                    </Tag>
+                                    <DownOutlined className='gpx-group-caret' aria-hidden='true' />
+                                </span>
+                            )}
+                        </button>
+                        {expanded && (
+                            <ol className='gpx-sessions'>
+                                {group.items.map((item, index) => (
+                                    <li key={item.id} className='gpx-session'>
+                                        <div className='gpx-item-main'>
+                                            <div className='gpx-session-title'>
+                                                {item.subInterventionTitle || item.cycleLabel || `Session ${count - index}`}
+                                            </div>
+                                            <div className='gpx-item-sub'>
+                                                {[
+                                                    item.subInterventionTitle && item.cycleLabel,
+                                                    item.facilitatorName,
+                                                    item.when && item.when.toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric' })
+                                                ].filter(Boolean).join(' · ') || '—'}
+                                            </div>
+                                        </div>
+                                        <Tag color={interventionColor(item.status)} bordered={false}>{statusText(item.status)}</Tag>
+                                    </li>
+                                ))}
+                            </ol>
+                        )}
+                    </li>
+                )
+            })}
         </ul>
     )
 }
@@ -258,6 +332,9 @@ export const GroupDetail: React.FC<Props> = props => {
         ? eligibility.requirements.filter(item => !item.met).length
         : eligibility.missing.length
     const pending = row.pendingMovement
+    const interventionCount = new Set(
+        row.interventions.map(item => `${(item.title || '').trim().toLowerCase()}|${item.departmentName || ''}`)
+    ).size
 
     return (
         <div className={props.onBack ? 'ws-detail ws-phone-detail' : 'ws-detail'}>
@@ -324,14 +401,14 @@ export const GroupDetail: React.FC<Props> = props => {
                             {
                                 value: 'requirements',
                                 label: `Requirements${outstanding ? ` (${outstanding})` : ''}`,
-                                icon: <FileDoneOutlined />
+                                icon: props.onBack ? undefined : <FileDoneOutlined />
                             },
                             {
                                 value: 'interventions',
-                                label: `Interventions${row.interventions.length ? ` (${row.interventions.length})` : ''}`,
-                                icon: <SolutionOutlined />
+                                label: `Interventions${interventionCount ? ` (${interventionCount})` : ''}`,
+                                icon: props.onBack ? undefined : <SolutionOutlined />
                             },
-                            { value: 'history', label: 'History', icon: <HistoryOutlined /> }
+                            { value: 'history', label: 'History', icon: props.onBack ? undefined : <HistoryOutlined /> }
                         ]}
                     />
                     <div className='ws-detail-pane'>

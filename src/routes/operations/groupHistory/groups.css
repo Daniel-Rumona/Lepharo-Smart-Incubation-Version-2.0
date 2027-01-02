@@ -277,3 +277,95 @@ html[data-theme="dark"] {
     align-items: center;
     gap: 6px;
 }
+
+/* Keeps rows aligned where some can be ticked and others can't. */
+.gpx-tick-empty {
+    width: 16px;
+}
+
+/* --- Interventions grouped by intervention --------------------------------- */
+.gpx-group {
+    border-top: 1px solid var(--app-border);
+}
+
+.gpx-group:first-child {
+    border-top: 0;
+}
+
+.gpx-group-head {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    text-align: left;
+    color: inherit;
+    cursor: pointer;
+}
+
+.gpx-group-head:focus-visible {
+    outline: 2px solid var(--app-primary, #1677ff);
+    outline-offset: -2px;
+}
+
+.gpx-group.is-open .gpx-group-head {
+    background: var(--app-surface-muted, rgba(0, 0, 0, 0.03));
+}
+
+.gpx-count {
+    display: inline-block;
+    margin-inline-start: 8px;
+    padding: 0 7px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 20px;
+    color: var(--app-text-muted);
+    background: var(--app-surface-muted, rgba(0, 0, 0, 0.05));
+    vertical-align: 1px;
+}
+
+.gpx-group-side {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 8px;
+}
+
+.gpx-group-side .ant-tag {
+    margin-inline-end: 0;
+}
+
+.gpx-group-caret {
+    font-size: 11px;
+    color: var(--app-text-muted);
+    transition: transform 0.2s ease;
+}
+
+.gpx-group.is-open .gpx-group-caret {
+    transform: rotate(180deg);
+}
+
+.gpx-sessions {
+    margin: 0;
+    padding: 2px 0 6px;
+    list-style: none;
+}
+
+.gpx-session {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px 8px 24px;
+}
+
+.gpx-session .ant-tag {
+    flex: 0 0 auto;
+    margin-inline-end: 0;
+}
+
+.gpx-session-title {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--app-text);
+    overflow-wrap: anywhere;
+}

@@ -47,7 +47,7 @@ export default function CompliancePanel({ row }: Props) {
 
     return (
         <Space direction="vertical" size={14} style={{ width: '100%' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 }}>
+            <div className="rr-doc-cards">
                 {cards.map(card => (
                     <div
                         key={card.label}

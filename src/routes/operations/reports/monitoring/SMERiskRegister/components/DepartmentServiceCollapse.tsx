@@ -1,8 +1,6 @@
 import {
-    Col,
     Empty,
     Progress,
-    Row,
     Space,
     Tag,
     Typography,
@@ -101,7 +99,8 @@ function getDepartmentState(department: DepartmentSummary) {
             label: 'Awaiting department review',
             color: 'gold',
             attention: 'Review DP',
-            attentionColor: 'gold'
+            attentionColor: 'gold',
+            next: 'The department reviews the plan'
         }
     }
 
@@ -110,7 +109,8 @@ function getDepartmentState(department: DepartmentSummary) {
             label: 'Awaiting SME confirmation',
             color: 'blue',
             attention: 'Confirm DP',
-            attentionColor: 'blue'
+            attentionColor: 'blue',
+            next: 'The SME confirms the plan'
         }
     }
 
@@ -119,7 +119,8 @@ function getDepartmentState(department: DepartmentSummary) {
             label: 'Ready for delivery',
             color: 'green',
             attention: 'Service needed',
-            attentionColor: 'volcano'
+            attentionColor: 'volcano',
+            next: 'The department delivers its first service'
         }
     }
 
@@ -128,7 +129,8 @@ function getDepartmentState(department: DepartmentSummary) {
             label: 'Delivery active',
             color: 'green',
             attention: `${department.declinedCount} declined`,
-            attentionColor: 'red'
+            attentionColor: 'red',
+            next: `Follow up: the SME declined ${department.declinedCount} service${department.declinedCount === 1 ? '' : 's'}`
         }
     }
 
@@ -138,7 +140,8 @@ function getDepartmentState(department: DepartmentSummary) {
             color: 'green',
             attention: `${department.pendingCount} service${department.pendingCount === 1 ? '' : 's'
                 } pending`,
-            attentionColor: 'gold'
+            attentionColor: 'gold',
+            next: `${department.pendingCount} service${department.pendingCount === 1 ? ' is' : 's are'} in progress`
         }
     }
 
@@ -153,7 +156,8 @@ function getDepartmentState(department: DepartmentSummary) {
             label: 'Delivery complete',
             color: 'green',
             attention: 'Complete',
-            attentionColor: 'green'
+            attentionColor: 'green',
+            next: 'Nothing: every expected service is delivered'
         }
     }
 
@@ -170,7 +174,8 @@ function getDepartmentState(department: DepartmentSummary) {
             label: 'Delivery active',
             color: 'green',
             attention: `${outstanding} not delivered`,
-            attentionColor: 'gold'
+            attentionColor: 'gold',
+            next: `The department delivers ${outstanding} more service${outstanding === 1 ? '' : 's'}`
         }
     }
 
@@ -178,7 +183,8 @@ function getDepartmentState(department: DepartmentSummary) {
         label: 'Delivery active',
         color: 'green',
         attention: 'Monitoring',
-        attentionColor: 'default'
+        attentionColor: 'default',
+        next: 'Nothing for now: delivery is on track'
     }
 }
 
@@ -187,7 +193,6 @@ function DepartmentRow({
 }: {
     department: DepartmentSummary
 }) {
-    const { token } = theme.useToken()
 
     const expectedCount =
         department.expectedInterventionTitles?.length || 0
@@ -208,134 +213,52 @@ function DepartmentRow({
 
     const state = getDepartmentState(department)
 
+    const done = state.attention === 'Complete' || state.attention === 'Monitoring'
+
     return (
-        <div
-            style={{
-                border: `1px solid ${token.colorBorderSecondary}`,
-                borderRadius: 11,
-                padding: '10px 12px',
-                background: token.colorBgContainer
-            }}
-        >
-            <Row gutter={[12, 8]} align="middle">
-                <Col xs={24} md={7}>
-                    <Text
-                        strong
-                        ellipsis={{
-                            tooltip: department.departmentName
-                        }}
-                        style={{
-                            display: 'block',
-                            fontSize: 13
-                        }}
-                    >
+        <div className="rr-dept">
+            <div className="rr-dept-head">
+                <div className="rr-dept-name">
+                    <Text strong style={{ fontSize: 13 }}>
                         {department.departmentName}
                     </Text>
-
-                    <Text
-                        type="secondary"
-                        style={{
-                            display: 'block',
-                            marginTop: 2,
-                            fontSize: 10
-                        }}
-                    >
-                        {expectedCount} expected service
-                        {expectedCount === 1 ? '' : 's'}
+                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                        {expectedCount} expected service{expectedCount === 1 ? '' : 's'}
                     </Text>
-                </Col>
+                </div>
+                <Tag color={state.color} bordered={false} style={{ marginInlineEnd: 0, borderRadius: 999 }}>
+                    {state.label}
+                </Tag>
+            </div>
 
-                <Col xs={24} sm={12} md={6}>
-                    <Text
-                        type="secondary"
-                        style={{
-                            display: 'block',
-                            fontSize: 10,
-                            marginBottom: 4
-                        }}
-                    >
-                        Developmental Plan
-                    </Text>
+            <div className="rr-dept-delivery">
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                    Delivered
+                </Text>
+                <Progress
+                    percent={coveragePercent}
+                    showInfo={false}
+                    size="small"
+                    status={
+                        department.declinedCount > 0
+                            ? 'exception'
+                            : coveragePercent >= 100
+                                ? 'success'
+                                : 'normal'
+                    }
+                    style={{ margin: 0 }}
+                />
+                <Text strong style={{ fontSize: 12 }}>
+                    {deliveredCount}
+                    {expectedCount > 0 ? ` of ${expectedCount}` : ''}
+                </Text>
+            </div>
 
-                    <Tag
-                        color={state.color}
-                        style={{
-                            marginInlineEnd: 0,
-                            borderRadius: 999
-                        }}
-                    >
-                        {state.label}
-                    </Tag>
-                </Col>
-
-                <Col xs={24} sm={12} md={7}>
-                    <div
-                        style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 8,
-                            marginBottom: 3
-                        }}
-                    >
-                        <Text
-                            type="secondary"
-                            style={{ fontSize: 10 }}
-                        >
-                            Delivery
-                        </Text>
-
-                        <Text
-                            strong
-                            style={{ fontSize: 11 }}
-                        >
-                            {deliveredCount}
-                            {expectedCount > 0
-                                ? ` / ${expectedCount}`
-                                : ''}
-                        </Text>
-                    </div>
-
-                    <Progress
-                        percent={coveragePercent}
-                        showInfo={false}
-                        size="small"
-                        status={
-                            department.declinedCount > 0
-                                ? 'exception'
-                                : coveragePercent >= 100
-                                    ? 'success'
-                                    : 'active'
-                        }
-                        style={{
-                            marginBottom: 0
-                        }}
-                    />
-                </Col>
-
-                <Col xs={24} md={4}>
-                    <Text
-                        type="secondary"
-                        style={{
-                            display: 'block',
-                            fontSize: 10,
-                            marginBottom: 4
-                        }}
-                    >
-                        Attention
-                    </Text>
-
-                    <Tag
-                        color={state.attentionColor}
-                        style={{
-                            marginInlineEnd: 0,
-                            borderRadius: 999
-                        }}
-                    >
-                        {state.attention}
-                    </Tag>
-                </Col>
-            </Row>
+            {/* What has to happen next, in words: replaces the old "Attention" code. */}
+            <div className={`rr-dept-next${done ? ' is-done' : ''}`}>
+                <span className="rr-dept-next-label">Next</span>
+                <span>{state.next}</span>
+            </div>
         </div>
     )
 }
@@ -413,12 +336,7 @@ export default function DepartmentServiceCollapse({
             style={{ width: '100%' }}
         >
             <div
-                style={{
-                    display: 'flex',
-                    alignItems: 'stretch',
-                    gap: 8,
-                    flexWrap: 'wrap'
-                }}
+                className="rr-pills"
             >
                 <SummaryPill
                     icon={<PauseCircleOutlined />}

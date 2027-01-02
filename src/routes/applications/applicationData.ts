@@ -2,6 +2,7 @@ import { applicationDecisionStatus, applicationProgramId } from '@/lib/applicati
 import { collection, doc, getDoc, getDocs, query, where, type DocumentSnapshot } from 'firebase/firestore'
 import dayjs, { type Dayjs } from 'dayjs'
 import { db } from '@/firebase'
+import { photoOf } from '@/lib/smePhoto'
 
 /**
  * Pure helpers for the Applications page: turning an `applications` document
@@ -360,15 +361,15 @@ export const loadApplicantPhotos = async (refs: ApplicantPhotoRef[]) => {
             })
         )
     }
-    const hasPhoto = (url: unknown): url is string => typeof url === 'string' && !!url.trim()
 
     const pids = Array.from(new Set(items.map(i => String(i.participantId || '').trim()).filter(Boolean)))
     const emailByPid = new Map(items.filter(i => i.participantId).map(i => [String(i.participantId).trim(), emailKey(i.email)]))
     await inBatches('participantId', pids, data => {
-        if (!hasPhoto(data.photoURL)) return
-        photos.set(data.participantId, data.photoURL)
+        const photo = photoOf(data)
+        if (!photo) return
+        photos.set(data.participantId, photo)
         const key = emailByPid.get(data.participantId)
-        if (key) photos.set(key, data.photoURL)
+        if (key) photos.set(key, photo)
     })
 
     // email fallback until Phase 4 (docs/sme-identity-migration-plan.md)
@@ -382,7 +383,8 @@ export const loadApplicantPhotos = async (refs: ApplicantPhotoRef[]) => {
     )
     await inBatches('email', variants, data => {
         const key = emailKey(data.email)
-        if (hasPhoto(data.photoURL) && !photos.has(key)) photos.set(key, data.photoURL)
+        const photo = photoOf(data)
+        if (photo && !photos.has(key)) photos.set(key, photo)
     })
     return photos
 }

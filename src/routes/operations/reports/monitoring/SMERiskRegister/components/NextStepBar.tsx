@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Button, Tooltip, Typography, theme } from 'antd'
+import { Button, Tooltip, Typography } from 'antd'
 import { BulbOutlined, OpenAIOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 
@@ -20,7 +20,6 @@ export const isActionableReason = (item: SMERow['riskBreakdown'][number]) =>
 
 /** The suggested next step for one SME, who is best placed to take it, and a hand-off to the assistant. */
 export default function NextStepBar({ row }: { row: SMERow }) {
-    const { token } = theme.useToken()
     const navigate = useNavigate()
     const { startMessage } = useChatSession()
     const { idForRole, nameOf } = useDepartmentRoles()
@@ -61,35 +60,30 @@ export default function NextStepBar({ row }: { row: SMERow }) {
     }
 
     return (
-        <div
-            style={{
-                marginTop: 14,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 12,
-                padding: '10px 12px',
-                borderRadius: 12,
-                border: `1px solid ${token.colorPrimaryBorder}`,
-                background: token.colorPrimaryBg
-            }}
-        >
-            <BulbOutlined style={{ color: token.colorPrimary, fontSize: 16, flex: '0 0 auto' }} />
-            <div style={{ minWidth: 0, flex: '1 1 auto' }}>
-                <Text strong style={{ fontSize: 13 }}>
-                    Next step: {suggestion.text}
-                </Text>
-                <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
-                    {owner}
-                    {row.staffDelayDepartments.length
-                        ? ` · also waiting on staff: ${row.staffDelayDepartments.join(', ')}`
-                        : ''}
-                </Text>
+        <section className="rr-next" aria-label="Suggested next step">
+            <div className="rr-next-label">
+                <BulbOutlined /> Suggested next step
             </div>
+            <Text strong className="rr-next-text">
+                {suggestion.text}
+            </Text>
+            <dl className="rr-next-facts">
+                <div>
+                    <dt>Who</dt>
+                    <dd>{owner}</dd>
+                </div>
+                {row.staffDelayDepartments.length ? (
+                    <div>
+                        <dt>Also waiting on</dt>
+                        <dd>{row.staffDelayDepartments.join(', ')}</dd>
+                    </div>
+                ) : null}
+            </dl>
             <Tooltip title="The assistant prepares the next step for you to confirm">
-                <Button size="small" shape="round" icon={<OpenAIOutlined />} onClick={askAssistant}>
-                    Ask assistant
+                <Button className="rr-next-button" icon={<OpenAIOutlined />} onClick={askAssistant}>
+                    Ask the assistant to prepare it
                 </Button>
             </Tooltip>
-        </div>
+        </section>
     )
 }
