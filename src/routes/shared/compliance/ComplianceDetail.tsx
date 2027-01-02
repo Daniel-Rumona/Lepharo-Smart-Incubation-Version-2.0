@@ -153,7 +153,7 @@ export const ComplianceDetail: React.FC<Props> = ({ view, entries, headerActions
                     </div>
                 )}
                 <motion.header key={`head-${view.participantId}`} className='ws-detail-head' {...enter()}>
-                    <EntityAvatar name={view.name} size={52} />
+                    <EntityAvatar name={view.name} size={52} sme={{ participantId: view.participantId, email: view.email }} />
                     <div className='ws-detail-identity'>
                         <h2 className='ws-detail-name'>{view.name}</h2>
                         <div className='ws-detail-sub'>

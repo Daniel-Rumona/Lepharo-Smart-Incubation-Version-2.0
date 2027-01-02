@@ -457,7 +457,7 @@ const VerifiedInterventions: React.FC = () => {
                     </div>
                 )}
                 <header className='ws-detail-head'>
-                    <EntityAvatar name={r.name} size={52} />
+                    <EntityAvatar name={r.name} size={52} sme={{ participantId: r.participantId }} />
                     <div className='ws-detail-identity'>
                         <h2 className='ws-detail-name'>{r.name}</h2>
                         {r.contact && r.contact !== r.name && <div className='ws-detail-sub'>{r.contact}</div>}
@@ -515,7 +515,7 @@ const VerifiedInterventions: React.FC = () => {
                                     className={`ws-row vfx-row${!isPhone && r.participantId === selectedId ? ' is-selected' : ''}`}
                                     onClick={() => setSelectedId(r.participantId)}
                                 >
-                                    <EntityAvatar name={r.name} size={38} />
+                                    <EntityAvatar name={r.name} size={38} sme={{ participantId: r.participantId }} />
                                     <span className='ws-row-main'>
                                         <span className='ws-row-name'>{r.name}</span>
                                         <span className='vfx-counts'>

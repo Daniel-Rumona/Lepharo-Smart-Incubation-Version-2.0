@@ -271,7 +271,11 @@ export const MovDetail: React.FC<Props> = ({ mov, ws, canApprove, currentUid, ac
         <div className='ws-detail' data-guide='mov-detail'>
             <MotionCard>
                 <motion.header key={`h-${mov.id}`} className='ws-detail-head' {...enter}>
-                    <EntityAvatar name={current.smmeCompanyName || 'SME'} size={52} />
+                    <EntityAvatar
+                        name={current.smmeCompanyName || 'SME'}
+                        size={52}
+                        sme={{ participantId: current.participantId || (current as any).beneficiaryId || (current as any).smmeId }}
+                    />
                     <div className='ws-detail-identity'>
                         <h2 className='ws-detail-name'>{current.smmeCompanyName || current.smmeName || 'SME'}</h2>
                         {sub && <div className='ws-detail-sub'>{sub}</div>}

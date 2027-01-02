@@ -399,7 +399,7 @@ export const SentSurveyDetail: React.FC<Props> = ({
                                                     title={recipient.completed ? 'Open response' : undefined}
                                                     onClick={() => setOpenRecipientId(recipient.id)}
                                                 >
-                                                    <EntityAvatar name={recipient.companyName} size={32} />
+                                                    <EntityAvatar name={recipient.companyName} size={32} sme={{ email: recipient.email }} />
                                                     <div className='ws-row-main'>
                                                         <div className='ws-row-name'>{recipient.companyName}</div>
                                                         <div className='ws-row-meta'>
@@ -456,7 +456,7 @@ export const SentSurveyDetail: React.FC<Props> = ({
                 title={
                     openRecipient ? (
                         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', paddingRight: 28 }}>
-                            <EntityAvatar name={openRecipient.companyName} size={36} />
+                            <EntityAvatar name={openRecipient.companyName} size={36} sme={{ email: openRecipient.email }} />
                             <div style={{ flex: '1 1 200px', minWidth: 0, textAlign: 'left' }}>
                                 <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                     {openRecipient.companyName}

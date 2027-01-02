@@ -669,7 +669,7 @@ export const SendSurveyModal: React.FC<Props> = ({
                                         className={`ws-row${isChosen ? ' is-selected' : ''}`}
                                         onClick={() => toggle(r.key)}
                                     >
-                                        <EntityAvatar name={r.companyName} size={32} />
+                                        <EntityAvatar name={r.companyName} size={32} sme={{ email: r.email }} />
                                         <div className='ws-row-main'>
                                             <div className='ws-row-name'>{r.companyName}</div>
                                             <div className='ws-row-meta'>

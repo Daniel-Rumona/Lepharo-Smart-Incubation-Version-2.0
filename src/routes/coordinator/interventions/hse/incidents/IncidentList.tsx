@@ -67,7 +67,7 @@ export const IncidentList: React.FC<Props> = ({ views, loading, selectedId, onSe
                                     className={`ws-row${selected ? ' is-selected' : ''}`}
                                     onClick={() => onSelect(view)}
                                 >
-                                    <EntityAvatar name={view.sme.smmeName} size={36} />
+                                    <EntityAvatar name={view.sme.smmeName} size={36} sme={{ participantId: view.sme.participantId }} />
                                     <div className='ws-row-main'>
                                         <div className='ws-row-name'>{view.sme.smmeName}</div>
                                         <div className='ws-row-meta'>{breakdown || view.riskSector}</div>
