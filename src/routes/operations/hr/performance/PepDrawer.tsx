@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react'
 import {
     Alert,
     Button,
-    Card,
     Checkbox,
     Col,
     DatePicker,
@@ -24,6 +23,7 @@ import dayjs from 'dayjs'
 import { addDoc, collection, doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore'
 import { db } from '@/firebase'
 import { useIsMobile } from '@/hooks/useIsMobile'
+import './pep-drawer.css'
 import { EditableRows } from './EditableRows'
 import { clean, newId, signatureFor } from './signature'
 import {
@@ -183,8 +183,47 @@ export const PepDrawer: React.FC<{
     const readOnly = !isManage
     const acknowledged = draft?.signoff?.employee
 
+    const ROW_WORDS = { deficiencies: 'deficiency', actions: 'action', reviews: 'review' } as const
+    // A row's remove button: an icon in the desktop table, a full-width button under the row on phones.
+    const removeButton = (key: 'deficiencies' | 'actions' | 'reviews', id: string) =>
+        readOnly ? null : isMobile ? (
+            <Button danger block icon={<DeleteOutlined />} onClick={() => removeRow(key, id)}>
+                {`Remove ${ROW_WORDS[key]}`}
+            </Button>
+        ) : (
+            <Tooltip title='Remove'>
+                <Button type='text' danger icon={<DeleteOutlined />} onClick={() => removeRow(key, id)} />
+            </Tooltip>
+        )
+
+    // Earlier plans, and starting a new one: managers only, once there is more than the one plan.
+    const planPicker =
+        isManage && (sorted.length > 1 || (draft?.id && sorted.length)) ? (
+            <div className='pep-plan-picker'>
+                <Text type='secondary' style={{ fontSize: 12 }}>Plan</Text>
+                <Select
+                    style={{ width: '100%' }}
+                    value={draft?.id || 'new'}
+                    onChange={id => {
+                        const plan = sorted.find(p => p.id === id)
+                        setDraft(plan ? clean(plan) : blankPlan(cycle?.id))
+                    }}
+                    options={[
+                        ...sorted.map(p => ({ value: p.id, label: `${dayjs(p.startDate).format('MMM YYYY')} · ${PEP_STATUSES.find(s => s.value === p.status)?.label}` })),
+                        { value: 'new', label: 'New plan' }
+                    ]}
+                />
+            </div>
+        ) : null
+
+    const saveButton = isManage ? (
+        <Button type='primary' icon={<SaveOutlined />} loading={saving} onClick={save} block={isMobile} size={isMobile ? 'large' : 'middle'}>
+            Save
+        </Button>
+    ) : null
+
     const body = draft ? (
-        <Space direction='vertical' size={16} style={{ width: '100%' }}>
+        <div className='pep-body'>
             {problems.length ? (
                 <Alert
                     type='warning'
@@ -200,7 +239,8 @@ export const PepDrawer: React.FC<{
                 />
             ) : null}
 
-            <Card size='small'>
+            <section className='pep-section is-first'>
+                {planPicker}
                 <Row gutter={[12, 12]}>
                     <Col xs={24} md={8}>
                         <Text type='secondary' style={{ fontSize: 12 }}>Status</Text>
@@ -229,9 +269,10 @@ export const PepDrawer: React.FC<{
                         />
                     </Col>
                 </Row>
-            </Card>
+            </section>
 
-            <Card size='small' title='Performance deficiencies'>
+            <section className='pep-section'>
+                <h3 className='pep-section-title'>Performance deficiencies</h3>
                 <EditableRows<PepDeficiency>
                     rows={draft.deficiencies}
                     isMobile={isMobile}
@@ -264,11 +305,7 @@ export const PepDrawer: React.FC<{
                             key: 'remove',
                             width: 48,
                             render: (_: unknown, row: PepDeficiency) =>
-                                readOnly ? null : (
-                                    <Tooltip title='Remove'>
-                                        <Button type='text' danger icon={<DeleteOutlined />} onClick={() => removeRow('deficiencies', row.id)} />
-                                    </Tooltip>
-                                )
+                                removeButton('deficiencies', row.id)
                         }
                     ]}
                 />
@@ -277,9 +314,10 @@ export const PepDrawer: React.FC<{
                         Add deficiency
                     </Button>
                 )}
-            </Card>
+            </section>
 
-            <Card size='small' title='Improvement actions and support'>
+            <section className='pep-section'>
+                <h3 className='pep-section-title'>Improvement actions and support</h3>
                 <EditableRows<PepAction>
                     rows={draft.actions}
                     isMobile={isMobile}
@@ -345,11 +383,7 @@ export const PepDrawer: React.FC<{
                             key: 'remove',
                             width: 48,
                             render: (_: unknown, row: PepAction) =>
-                                readOnly ? null : (
-                                    <Tooltip title='Remove'>
-                                        <Button type='text' danger icon={<DeleteOutlined />} onClick={() => removeRow('actions', row.id)} />
-                                    </Tooltip>
-                                )
+                                removeButton('actions', row.id)
                         }
                     ]}
                 />
@@ -358,9 +392,10 @@ export const PepDrawer: React.FC<{
                         Add action
                     </Button>
                 )}
-            </Card>
+            </section>
 
-            <Card size='small' title='Progress reviews'>
+            <section className='pep-section'>
+                <h3 className='pep-section-title'>Progress reviews</h3>
                 <EditableRows<PepReview>
                     rows={draft.reviews}
                     isMobile={isMobile}
@@ -401,11 +436,7 @@ export const PepDrawer: React.FC<{
                             key: 'remove',
                             width: 48,
                             render: (_: unknown, row: PepReview) =>
-                                readOnly ? null : (
-                                    <Tooltip title='Remove'>
-                                        <Button type='text' danger icon={<DeleteOutlined />} onClick={() => removeRow('reviews', row.id)} />
-                                    </Tooltip>
-                                )
+                                removeButton('reviews', row.id)
                         }
                     ]}
                 />
@@ -414,9 +445,10 @@ export const PepDrawer: React.FC<{
                         Add review
                     </Button>
                 )}
-            </Card>
+            </section>
 
-            <Card size='small' title='Outcome'>
+            <section className='pep-section'>
+                <h3 className='pep-section-title'>Outcome</h3>
                 <Row gutter={[12, 12]}>
                     <Col xs={24} md={8}>
                         {readOnly ? (
@@ -440,9 +472,10 @@ export const PepDrawer: React.FC<{
                         )}
                     </Col>
                 </Row>
-            </Card>
+            </section>
 
-            <Card size='small' title='Employee response'>
+            <section className='pep-section'>
+                <h3 className='pep-section-title'>Employee response</h3>
                 <Space direction='vertical' size={8} style={{ width: '100%' }}>
                     {acknowledged ? (
                         <Space size={6}>
@@ -472,54 +505,56 @@ export const PepDrawer: React.FC<{
                         </>
                     )}
                 </Space>
-            </Card>
-        </Space>
+            </section>
+        </div>
     ) : (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description='No enhancement plan.' />
     )
 
-    return (
+    const title = (
+        <div className='pep-title'>
+            <Text strong className='pep-title-name'>
+                {isManage ? `Enhancement plan · ${employee?.name || 'Employee'}` : 'My enhancement plan'}
+            </Text>
+            {draft ? (
+                <Space size={6}>
+                    {statusTag(draft.status)}
+                    <Text type='secondary' style={{ fontSize: 12, fontWeight: 400 }}>
+                        {dayjs(draft.startDate).format('D MMM YYYY')} – {dayjs(draft.endDate).format('D MMM YYYY')}
+                    </Text>
+                </Space>
+            ) : null}
+        </div>
+    )
+
+    // Phones: a bottom sheet like the rest of the app's sheets (swipe down or
+    // the X to close, Save fixed at the bottom). Desktop: a side drawer.
+    return isMobile ? (
         <Drawer
             open={open}
             onClose={onClose}
-            width={isMobile ? '100%' : 980}
+            placement='bottom'
+            height='92dvh'
             destroyOnClose
-            title={
-                <Space direction='vertical' size={0}>
-                    <Text strong>{isManage ? `Enhancement plan · ${employee?.name || 'Employee'}` : 'My enhancement plan'}</Text>
-                    {draft ? (
-                        <Space size={6}>
-                            {statusTag(draft.status)}
-                            <Text type='secondary' style={{ fontSize: 12, fontWeight: 400 }}>
-                                {dayjs(draft.startDate).format('D MMM YYYY')} – {dayjs(draft.endDate).format('D MMM YYYY')}
-                            </Text>
-                        </Space>
-                    ) : null}
-                </Space>
-            }
-            extra={
-                isManage ? (
-                    <Space>
-                        {sorted.length > 1 || (draft?.id && sorted.length) ? (
-                            <Select
-                                style={{ width: isMobile ? 120 : 200 }}
-                                value={draft?.id || 'new'}
-                                onChange={id => {
-                                    const plan = sorted.find(p => p.id === id)
-                                    setDraft(plan ? clean(plan) : blankPlan(cycle?.id))
-                                }}
-                                options={[
-                                    ...sorted.map(p => ({ value: p.id, label: `${dayjs(p.startDate).format('MMM YYYY')} · ${PEP_STATUSES.find(s => s.value === p.status)?.label}` })),
-                                    { value: 'new', label: 'New plan' }
-                                ]}
-                            />
-                        ) : null}
-                        <Button type='primary' icon={<SaveOutlined />} loading={saving} onClick={save}>
-                            Save
-                        </Button>
-                    </Space>
-                ) : null
-            }
+            rootClassName='modal-style-drawer responsive-sheet-drawer pep-drawer is-phone'
+            title={title}
+            footer={saveButton}
+            styles={{
+                body: { padding: '4px 16px 24px' },
+                footer: saveButton ? { padding: '12px 16px calc(12px + env(safe-area-inset-bottom))' } : { display: 'none' }
+            }}
+        >
+            {body}
+        </Drawer>
+    ) : (
+        <Drawer
+            open={open}
+            onClose={onClose}
+            width={980}
+            destroyOnClose
+            rootClassName='pep-drawer'
+            title={title}
+            extra={saveButton}
         >
             {body}
         </Drawer>
