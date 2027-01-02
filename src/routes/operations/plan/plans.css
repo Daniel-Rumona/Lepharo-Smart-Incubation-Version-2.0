@@ -1,0 +1,242 @@
+/* Development plans: the list page and the plan window. */
+
+.dp-row-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+}
+
+.dp-row-head .ws-row-name {
+    min-width: 0;
+}
+
+.dp-row-head .mv-pill {
+    flex: 0 0 auto;
+}
+
+@media (max-width: 767px) {
+    /* Filters and rows straight on the page, divided by a line. */
+    .dp-filter-bar {
+        padding: 0 !important;
+        background: transparent !important;
+        border: 0 !important;
+        box-shadow: none !important;
+    }
+
+    .dp-list-card .ant-card {
+        background: transparent;
+        border: 0;
+        box-shadow: none;
+    }
+
+    .dp-list-card .ant-card-body {
+        padding: 0 !important;
+    }
+
+    .dp-page .dp-list-card .ws-rows {
+        gap: 0;
+    }
+
+    /* Avatar and name (with the status on the right) on top; the row's
+       action is a full-width button underneath. */
+    .dp-page .ws-row.dp-row {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        column-gap: 12px;
+        row-gap: 10px;
+        align-items: start;
+        padding: 14px 0;
+        background: transparent;
+        border: 0;
+        border-bottom: 1px solid var(--app-border);
+        border-radius: 0;
+        box-shadow: none;
+    }
+
+    .dp-page .ws-row.dp-row:last-child {
+        border-bottom: 0;
+    }
+
+    .dp-page .dp-row .ws-row-name {
+        display: -webkit-box;
+        white-space: normal;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        line-height: 1.35;
+    }
+
+    .dp-row-action {
+        grid-column: 1 / -1;
+    }
+
+    .dp-row-action > .ant-btn,
+    .dp-row-action .dp-row-buttons {
+        display: flex;
+        width: 100%;
+    }
+
+    .dp-row-action .dp-row-buttons > .ant-space-item {
+        flex: 1 1 0;
+    }
+
+    .dp-row-action .dp-row-buttons .ant-btn {
+        width: 100%;
+    }
+
+    /* The four status tabs fit the width: no sideways scrolling. */
+    .dp-filter-bar .mv-status-strip.ant-segmented .ant-segmented-group {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .dp-filter-bar .mv-status-strip.ant-segmented.ant-segmented-block .ant-segmented-item {
+        flex: 1 1 0;
+        min-width: 0;
+    }
+
+    .dp-filter-bar .mv-status-strip .ant-segmented-item-label {
+        padding-inline: 4px;
+    }
+
+    .dp-filter-bar .mv-status-strip .mv-seg {
+        gap: 4px;
+    }
+}
+
+/* --- The plan window --------------------------------------------------------- */
+.dp-plan-head {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.dp-plan-name {
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--app-text);
+}
+
+.dp-plan-sub {
+    font-size: 13px;
+    color: var(--app-text-muted);
+}
+
+.dp-flat-rows {
+    display: flex;
+    flex-direction: column;
+}
+
+.dp-flat-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--app-border);
+}
+
+.dp-flat-row:first-child {
+    padding-top: 4px;
+}
+
+.dp-flat-row:last-child {
+    border-bottom: 0;
+}
+
+.dp-flat-row-title {
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--app-text);
+}
+
+.dp-flat-row-field {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 13px;
+}
+
+.dp-flat-row-label {
+    flex: 0 0 auto;
+    color: var(--app-text-muted);
+}
+
+.dp-flat-row-value {
+    min-width: 0;
+    text-align: end;
+}
+
+.dp-flat-row-action .ant-btn {
+    width: 100%;
+}
+
+@media (max-width: 767px) {
+    .dp-plan-sheet .ant-drawer-title {
+        text-align: start;
+    }
+
+    /* No boxes inside the sheet: sections sit straight on it. */
+    .dp-plan-body .ant-card,
+    .dp-plan-body .ant-card-bordered {
+        background: transparent;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+    }
+
+    .dp-plan-body .ant-card-body {
+        padding: 0;
+    }
+
+    .dp-plan-body .ant-card-type-inner {
+        margin-top: 8px;
+        padding-top: 12px;
+        border-top: 1px solid var(--app-border);
+    }
+
+    .dp-plan-body .ant-card-type-inner > .ant-card-head {
+        min-height: 0;
+        margin-bottom: 8px;
+        padding: 0;
+        background: transparent;
+        border: 0;
+    }
+
+    .dp-plan-body .ant-card-type-inner > .ant-card-head .ant-card-head-wrapper {
+        flex-wrap: wrap;
+        gap: 2px 8px;
+    }
+
+    /* Plan, Delivery and Signatures across the width; the plan's action
+       (Unlock Plan, Request DP Edit) a full-width button underneath. */
+    .dp-plan-switch {
+        flex-direction: column;
+        align-items: stretch !important;
+        gap: 10px !important;
+    }
+
+    .dp-plan-switch > .ant-segmented {
+        width: 100%;
+    }
+
+    .dp-plan-switch .ant-segmented-item-label .anticon {
+        display: none;
+    }
+
+    .dp-plan-switch .ant-segmented-item-label {
+        padding-inline: 4px;
+    }
+
+    .dp-plan-switch > .ant-btn {
+        width: 100%;
+        height: 40px;
+        border-radius: 10px !important;
+    }
+
+    .dp-plan-body .ant-card-type-inner .ant-btn-primary {
+        width: 100%;
+    }
+}

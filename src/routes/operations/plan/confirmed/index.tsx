@@ -3,13 +3,13 @@ import {
     Alert,
     Button,
     Card,
+    Drawer,
     Empty,
     message,
     Modal,
     Popconfirm,
     Progress,
     Segmented,
-    Table,
     Tag,
     Typography,
     Divider,
@@ -44,6 +44,9 @@ import {
 } from '@/services/interventionClosureService'
 import { canCloseSupport, closeReasonLabel } from '@/services/interventionClosureRules'
 import { DocumentHeader } from '@/components/documents/DocumentHeader'
+import { useIsMobile } from '@/hooks/useIsMobile'
+import ResponsiveTable from './ResponsiveTable'
+import '../plans.css'
 import { roundBtn } from '@/components/shared/StyledButton'
 import {
     EditOutlined,
@@ -245,6 +248,7 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
     onClose
 }) => {
     const { user } = useFullIdentity()
+    const isMobile = useIsMobile()
     const { activeProgramId } = useActiveProgramId()
     const roleRaw = String((user as any)?.role || (user as any)?.userRole || (user as any)?.position || '')
         .toLowerCase()
@@ -1133,24 +1137,23 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
         }
     }
 
-    return (
-        <Modal
-            centered
-            title={'Confirmed Interventions'}
-            open={open}
-            onCancel={onClose}
-            footer={null}
-            width={1100}
-            style={{ top: 24 }}
-            destroyOnClose
-        >
-            <div style={{ minHeight: 520 }}>
-                <Card loading={loading} bordered={false}>
-                    <DocumentHeader
-                        title={participantInfo?.beneficiaryName || '—'}
-                        subtitle="Developmental Plan"
-                        programName={participantInfo?.programName || '_'}
-                    />
+    const body = (
+            <div className="dp-plan-body" style={isMobile ? undefined : { minHeight: 520 }}>
+                <Card loading={loading} bordered={false} className="dp-plan-card">
+                    {isMobile ? (
+                        <div className="dp-plan-head">
+                            <div className="dp-plan-name">{participantInfo?.beneficiaryName || '—'}</div>
+                            <div className="dp-plan-sub">
+                                {['Developmental plan', participantInfo?.programName].filter(Boolean).join(' · ')}
+                            </div>
+                        </div>
+                    ) : (
+                        <DocumentHeader
+                            title={participantInfo?.beneficiaryName || '—'}
+                            subtitle="Developmental Plan"
+                            programName={participantInfo?.programName || '_'}
+                        />
+                    )}
 
                     {/*
                       * Section switcher and the plan action share one row: the
@@ -1158,6 +1161,7 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
                       * end so it stays in a predictable place across sections.
                       */}
                     <div
+                        className="dp-plan-switch"
                         style={{
                             display: 'flex',
                             alignItems: 'center',
@@ -1260,7 +1264,8 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
 
                             {isParentDeptUser && (
                                 <Card type="inner" title="Subdepartment Status" style={{ marginBottom: 16 }}>
-                                    <Table
+                                    <ResponsiveTable
+                                        isMobile={isMobile}
                                         dataSource={subDeptStatusRows}
                                         rowKey="deptId"
                                         size="small"
@@ -1305,7 +1310,8 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
                                 </Card>
                             )}
                             {confirmedInterventions.length > 0 ? (
-                                <Table
+                                <ResponsiveTable
+                                        isMobile={isMobile}
                                     dataSource={confirmedInterventions}
                                     columns={columns}
                                     // Index keeps the key unique even if a duplicate slips
@@ -1402,7 +1408,8 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
                                             style={{ marginBottom: 12 }}
                                         />
 
-                                        <Table
+                                        <ResponsiveTable
+                                        isMobile={isMobile}
                                             dataSource={coverageRows}
                                             rowKey={(row, index) => `${row.key}::${index}`}
                                             size="small"
@@ -1700,12 +1707,45 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
                     </>
                 )}
             </div>
-            <CloseSupportModal
-                target={closeTarget}
-                user={{ uid: String((user as any)?.uid || ''), name: String((user as any)?.name || ''), role: roleRaw }}
-                onClose={() => setCloseTarget(null)}
-                onDone={() => setCloseTarget(null)}
-            />
+    )
+
+    const closeSupport = (
+        <CloseSupportModal
+            target={closeTarget}
+            user={{ uid: String((user as any)?.uid || ''), name: String((user as any)?.name || ''), role: roleRaw }}
+            onClose={() => setCloseTarget(null)}
+            onDone={() => setCloseTarget(null)}
+        />
+    )
+
+    // Phones: a bottom sheet (swipe down or the X to close). Desktop: a wide window.
+    return isMobile ? (
+        <Drawer
+            open={open}
+            onClose={onClose}
+            placement="bottom"
+            height="92dvh"
+            destroyOnClose
+            title="Development plan"
+            rootClassName="modal-style-drawer responsive-sheet-drawer dp-plan-sheet"
+            styles={{ body: { padding: '4px 16px 24px' } }}
+        >
+            {body}
+            {closeSupport}
+        </Drawer>
+    ) : (
+        <Modal
+            centered
+            title="Development plan"
+            open={open}
+            onCancel={onClose}
+            footer={null}
+            width={1100}
+            style={{ top: 24 }}
+            destroyOnClose
+        >
+            {body}
+            {closeSupport}
         </Modal>
     )
 }
