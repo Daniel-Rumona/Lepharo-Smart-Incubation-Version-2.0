@@ -521,3 +521,42 @@
         border-top: 1px solid var(--app-border);
     }
 }
+
+/* Phones: the workspace's Preview and Download Word share the row; the ⋮ keeps its size. */
+@media (max-width: 767px) {
+    .cr-header-actions > .ant-space {
+        display: flex;
+        width: 100%;
+    }
+
+    .cr-header-actions > .ant-space > .ant-space-item {
+        flex: 1 1 0;
+    }
+
+    .cr-header-actions > .ant-space > .ant-space-item:has(> .ant-dropdown-trigger) {
+        flex: 0 0 auto;
+    }
+
+    .cr-header-actions > .ant-space > .ant-space-item > .ant-btn:not(.ant-dropdown-trigger) {
+        width: 100%;
+    }
+
+    /* The hub's four status tabs fit the phone's width: no sideways scrolling. */
+    .report-phase-two .cr-filter-bar .mv-status-strip.ant-segmented .ant-segmented-group {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .report-phase-two .cr-filter-bar .mv-status-strip.ant-segmented.ant-segmented-block .ant-segmented-item {
+        flex: 1 1 0;
+        min-width: 0;
+    }
+
+    .report-phase-two .cr-filter-bar .mv-status-strip .ant-segmented-item-label {
+        padding-inline: 4px;
+    }
+
+    .report-phase-two .cr-filter-bar .mv-status-strip .mv-seg {
+        gap: 4px;
+    }
+}
