@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import '../riskRegister.css'
 import {
     Button,
     Col,
@@ -12,14 +13,14 @@ import {
 } from 'antd'
 import {
     ApartmentOutlined,
+    ArrowLeftOutlined,
     ClockCircleOutlined,
     DeploymentUnitOutlined,
     FileDoneOutlined,
     FileProtectOutlined,
     HistoryOutlined,
     MessageOutlined,
-    SafetyCertificateOutlined,
-    ShopOutlined
+    SafetyCertificateOutlined
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { useNavigate } from 'react-router-dom'
@@ -37,6 +38,7 @@ import FlaggedReasonsPanel from './FlaggedReasonsPanel'
 import { isOverdueForService } from '../riskEngine'
 import { getRiskTag } from './riskPresentation'
 import CommunicationPanel from './CommunicationPanel'
+import { EntityAvatar } from '@/components/workspace'
 
 const { Text } = Typography
 
@@ -52,6 +54,8 @@ export type SMEDetailPanelProps = {
     headerInsetRight?: number
     /** Shown between the header and the section tabs, e.g. the suggested next step. */
     nextStep?: React.ReactNode
+    /** Phone layout: a back bar, the actions on their own row and tabs without icons. */
+    onBack?: () => void
     isDepartmentScopedView: boolean
     resolvedProgramId?: string
     scopedDepartmentId?: string
@@ -120,6 +124,7 @@ export default function SMEDetailPanel({
     row,
     headerInsetRight = 0,
     nextStep,
+    onBack,
     isDepartmentScopedView,
     resolvedProgramId,
     scopedDepartmentId,
@@ -179,148 +184,71 @@ export default function SMEDetailPanel({
             },
             {
                 key: 'services',
-                label: `Services (${row.expectedDepartmentsCount})`,
+                label: onBack ? `Services ${row.expectedDepartmentsCount}` : `Services (${row.expectedDepartmentsCount})`,
                 icon: <ApartmentOutlined />
             },
             {
                 key: 'compliance',
-                label: `Compliance (${documentsCompleted}/${documentsTotal})`,
+                label: onBack
+                    ? `Docs ${documentsCompleted}/${documentsTotal}`
+                    : `Compliance (${documentsCompleted}/${documentsTotal})`,
                 icon: <FileProtectOutlined />
             },
             {
                 key: 'communication',
-                label: `Communication (${communicationCount})`,
+                label: onBack ? `Comms ${communicationCount}` : `Communication (${communicationCount})`,
                 icon: <MessageOutlined />
             }
         ]
 
+    const joined = row.dateJoined ? dayjs(row.dateJoined).format('D MMM YYYY') : null
+    const lastAccess = row.hasAccessedSystem
+        ? row.lastSystemAccessDate
+            ? `last signed in ${dayjs(row.lastSystemAccessDate).format('D MMM YYYY')}`
+            : 'has signed in'
+        : 'never signed in'
+
     return (
-        <div style={{ minWidth: 0 }}>
-            <div
-                style={{
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: 12,
-                    minWidth: 0,
-                    paddingRight: headerInsetRight,
-                    paddingBottom: 14,
-                    borderBottom: `1px solid ${token.colorBorderSecondary}`
-                }}
-            >
-                <div
-                    style={{
-                        width: 46,
-                        height: 46,
-                        borderRadius: 13,
-                        display: 'grid',
-                        placeItems: 'center',
-                        background: token.colorPrimaryBg,
-                        color: token.colorPrimary,
-                        fontSize: 20,
-                        flex: '0 0 auto'
-                    }}
-                >
-                    <ShopOutlined />
+        <div className={onBack ? 'rr-detail is-phone' : 'rr-detail'} style={{ minWidth: 0 }}>
+            {onBack && (
+                <div className="ws-sheet-bar">
+                    <button type="button" className="ws-sheet-back" onClick={onBack} aria-label="Back to SMEs">
+                        <ArrowLeftOutlined />
+                    </button>
+                    <span className="ws-sheet-bar-title">Risk detail</span>
                 </div>
+            )}
 
-                <div
-                    style={{
-                        minWidth: 0,
-                        flex: '1 1 auto'
-                    }}
-                >
-                    <div
-                        style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 8,
-                            flexWrap: 'wrap'
-                        }}
-                    >
-                        <Text
-                            strong
-                            ellipsis={{ tooltip: row.smeName }}
-                            style={{
-                                display: 'block',
-                                fontSize: 18,
-                                maxWidth: 420
-                            }}
-                        >
-                            {row.smeName}
-                        </Text>
+            <div className="rr-head" style={{ paddingRight: onBack ? 0 : headerInsetRight }}>
+                <EntityAvatar name={row.smeName} photo={row.photoUrl} size={onBack ? 52 : 48} />
 
-                        {getRiskTag(row.riskLevel)}
-
-                        <Text strong>
-                            Risk score {row.riskScore}/100
-                        </Text>
-
-                        <Tag
-                            style={{
-                                marginInlineEnd: 0,
-                                borderRadius: 999
-                            }}
-                        >
-                            Group {row.currentGroup || 'Not recorded'}
+                <div className="rr-head-identity">
+                    <Text strong className="rr-head-name">
+                        {row.smeName}
+                    </Text>
+                    <Text type="secondary" className="rr-head-sub">
+                        {[row.ownerName || 'Owner not recorded', joined && `joined ${joined}`].filter(Boolean).join(' · ')}
+                    </Text>
+                    <div className="rr-head-tags">
+                        {getRiskTag(row.riskLevel, `${row.riskScore}/100`)}
+                        <Tag bordered={false} style={{ marginInlineEnd: 0, borderRadius: 999 }}>
+                            Group {row.currentGroup || '—'}
                         </Tag>
-
                         <Tag
-                            style={{
-                                marginInlineEnd: 0,
-                                borderRadius: 999
-                            }}
-                        >
-                            Joined:{' '}
-                            {row.dateJoined
-                                ? dayjs(row.dateJoined).format('DD MMM YYYY')
-                                : 'Not recorded'}
-                        </Tag>
-
-                        <Tag
-                            color={documentsMissing > 0 ? 'gold' : 'green'}
-                            style={{
-                                marginInlineEnd: 0,
-                                borderRadius: 999
-                            }}
-                        >
-                            Documents: {documentsCompleted}/{documentsTotal}
-                        </Tag>
-
-                        <Tag
+                            bordered={false}
                             color={row.hasAccessedSystem ? 'blue' : 'default'}
-                            style={{
-                                marginInlineEnd: 0,
-                                borderRadius: 999
-                            }}
+                            style={{ marginInlineEnd: 0, borderRadius: 999 }}
                         >
-                            System:{' '}
-                            {row.hasAccessedSystem
-                                ? row.lastSystemAccessDate
-                                    ? `last accessed ${dayjs(
-                                        row.lastSystemAccessDate
-                                    ).format('DD MMM YYYY')}`
-                                    : 'accessed'
-                                : 'never accessed'}
+                            {lastAccess.charAt(0).toUpperCase() + lastAccess.slice(1)}
                         </Tag>
                     </div>
-
-                    <Text
-                        type="secondary"
-                        style={{
-                            display: 'block',
-                            marginTop: 4,
-                            fontSize: 12
-                        }}
-                    >
-                        {row.ownerName || 'Owner not recorded'}
-                    </Text>
                 </div>
 
                 {row.applicationId && (
                     <Button
+                        className="rr-head-action"
                         icon={<DeploymentUnitOutlined />}
                         onClick={() => navigate(`/twin/${row.applicationId}`)}
-                        style={{ flex: '0 0 auto' }}
                     >
                         Open digital twin
                     </Button>
@@ -329,20 +257,20 @@ export default function SMEDetailPanel({
 
             {nextStep}
 
-            <Segmented<Section>
-                block
-                value={section}
-                onChange={setSection}
-                options={sections.map(item => ({ value: item.key, label: item.label, icon: item.icon }))}
-                style={{ marginTop: 14 }}
-            />
+            <div className="rr-tabs">
+                <Segmented<Section>
+                    block={!onBack}
+                    value={section}
+                    onChange={setSection}
+                    options={sections.map(item => ({
+                        value: item.key,
+                        label: item.label,
+                        icon: onBack ? undefined : item.icon
+                    }))}
+                />
+            </div>
 
-            <div
-                style={{
-                    marginTop: 14,
-                    minHeight: 340
-                }}
-            >
+            <div className="rr-pane" style={{ marginTop: 14, minHeight: onBack ? 0 : 340 }}>
                 {section === 'overview' && (
                     <Space
                         direction="vertical"
@@ -350,29 +278,6 @@ export default function SMEDetailPanel({
                         style={{ width: '100%' }}
                     >
                         <Row gutter={[10, 10]}>
-                            <Col xs={12} lg={6}>
-                                <SummaryItem
-                                    icon={
-                                        <SafetyCertificateOutlined />
-                                    }
-                                    label="Risk"
-                                >
-                                    <Space size={6} wrap>
-                                        {getRiskTag(
-                                            row.riskLevel
-                                        )}
-                                        <Text
-                                            strong
-                                            style={{
-                                                fontSize: 16
-                                            }}
-                                        >
-                                            {row.riskScore}/100
-                                        </Text>
-                                    </Space>
-                                </SummaryItem>
-                            </Col>
-
                             <Col xs={12} lg={6}>
                                 <SummaryItem
                                     icon={
@@ -471,6 +376,20 @@ export default function SMEDetailPanel({
                                         ]
                                             .filter(Boolean)
                                             .join(' · ')}
+                                    </Text>
+                                </SummaryItem>
+                            </Col>
+                            <Col xs={12} lg={6}>
+                                <SummaryItem icon={<FileProtectOutlined />} label="Documents">
+                                    <Text
+                                        strong
+                                        type={documentsMissing > 0 ? 'warning' : undefined}
+                                        style={{ fontSize: 16 }}
+                                    >
+                                        {documentsCompleted}/{documentsTotal}
+                                    </Text>
+                                    <Text type="secondary" style={{ display: 'block', fontSize: 11 }}>
+                                        {documentsMissing > 0 ? `${documentsMissing} outstanding` : 'All in order'}
                                     </Text>
                                 </SummaryItem>
                             </Col>

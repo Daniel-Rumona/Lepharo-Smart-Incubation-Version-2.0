@@ -6,7 +6,9 @@ import { DashboardFilterBar } from '@/components/dashboards/metrics/Header'
 import { ChoiceFilter, FilterPanel } from '@/components/workspace'
 import type { RiskDriverKey, RiskLevel, ServiceRecencyFilter } from '../types'
 import type { ListMode } from './SMEList'
+import type { MetricFocus } from './RegisterMetricsRow'
 import RiskScoreGuide from './RiskScoreGuide'
+import '../riskRegister.css'
 
 export type CoverageFilter = 'all' | 'fully_covered' | 'partially_covered' | 'not_serviced'
 
@@ -57,7 +59,18 @@ type Props = {
     groupOptions: string[]
     onResetFilters: () => void
     onOpenAnalytics: () => void
+    /** The quick focus in force, if any, and how many SMEs each would show. */
+    focus: MetricFocus | null
+    focusCounts: Record<MetricFocus, number>
+    onFocusChange: (focus: MetricFocus | null) => void
 }
+
+const FOCUS_CHIPS: Array<{ key: MetricFocus; label: string }> = [
+    { key: 'critical', label: 'Critical' },
+    { key: 'rising', label: 'Rising' },
+    { key: 'staff_delays', label: 'Staff delays' },
+    { key: 'not_serviced', label: 'Not serviced' }
+]
 
 /** One-line register toolbar, as on the Applications page: search, the list switch, a Filters popover and Analytics. */
 export default function RegisterFilterBar({
@@ -84,7 +97,10 @@ export default function RegisterFilterBar({
     onGroupFilterChange,
     groupOptions,
     onResetFilters,
-    onOpenAnalytics
+    onOpenAnalytics,
+    focus,
+    focusCounts,
+    onFocusChange
 }: Props) {
     const [guideOpen, setGuideOpen] = useState(false)
     const activeCount =
@@ -170,8 +186,8 @@ export default function RegisterFilterBar({
     )
 
     return (
-        <DashboardFilterBar>
-            <div className="ws-toolbar">
+        <DashboardFilterBar className="rr-filterbar">
+            <div className="ws-toolbar rr-toolbar">
                 <Input
                     className="ws-toolbar-search"
                     placeholder="Search SME or owner"
@@ -206,12 +222,30 @@ export default function RegisterFilterBar({
                 </Button>
 
                 <Button
-                    className="ws-toolbar-button"
+                    className="ws-toolbar-button rr-guide-button"
                     icon={<QuestionCircleOutlined />}
                     onClick={() => setGuideOpen(true)}
+                    aria-label="How the score works"
+                    title="How the score works"
                 >
-                    How the score works
+                    <span className="rr-guide-label">How the score works</span>
                 </Button>
+
+                {/* Quick focuses, with how many SMEs each shows; tap again to clear. */}
+                <div className="rr-chips" role="group" aria-label="Focus on">
+                    {FOCUS_CHIPS.map(chip => (
+                        <button
+                            key={chip.key}
+                            type="button"
+                            className={`rr-chip rr-chip-${chip.key}${focus === chip.key ? ' is-active' : ''}`}
+                            aria-pressed={focus === chip.key}
+                            onClick={() => onFocusChange(focus === chip.key ? null : chip.key)}
+                        >
+                            {chip.label}
+                            <span className="rr-chip-count">{focusCounts[chip.key]}</span>
+                        </button>
+                    ))}
+                </div>
             </div>
             <RiskScoreGuide open={guideOpen} onClose={() => setGuideOpen(false)} />
         </DashboardFilterBar>

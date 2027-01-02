@@ -1,0 +1,449 @@
+/* ---------------------------------------------------------------------------
+   SME Risk Register (rr-)
+   ---------------------------------------------------------------------------
+   Builds on the shared workspace rows, toolbar and phone sheet
+   (components/workspace/workspace.css). Colours come from the --app-* tokens,
+   so light, dark and every accent work.
+   ------------------------------------------------------------------------- */
+
+/* --- Toolbar ---------------------------------------------------------------- */
+.rr-toolbar .rr-guide-button {
+    flex: 1 1 180px;
+}
+
+.rr-chips {
+    display: flex;
+    flex: 1 1 100%;
+    gap: 8px;
+    min-width: 0;
+    padding: 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.rr-chips::-webkit-scrollbar {
+    display: none;
+}
+
+.rr-chip {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    font: inherit;
+    font-size: 13px;
+    color: var(--app-text);
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.rr-chip:focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: 2px;
+}
+
+.rr-chip.is-active {
+    color: var(--app-accent-strong, var(--app-accent));
+    background: var(--app-accent-wash);
+    border-color: var(--app-accent-border-strong, var(--app-accent));
+}
+
+.rr-chip-count {
+    min-width: 20px;
+    padding: 0 6px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+    background: color-mix(in srgb, var(--app-text) 8%, transparent);
+    border-radius: 999px;
+}
+
+/* --- List ------------------------------------------------------------------- */
+.rr-list {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: 14px;
+}
+
+.rr-list-sort {
+    padding: 10px 10px 0;
+}
+
+.rr-list-rows {
+    flex: 1 1 auto;
+    align-content: start;
+    padding: 0 10px 10px;
+    overflow-y: auto;
+}
+
+.rr-row-side {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 3px;
+}
+
+/* The score, tinted by its risk level: the level reads at a glance without a
+   coloured edge on the row. */
+.rr-score {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 38px;
+    height: 24px;
+    padding: 0 8px;
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    border-radius: 999px;
+}
+
+.rr-move {
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+.rr-move.is-up {
+    color: var(--ant-color-error, #d03b3b);
+}
+
+.rr-move.is-down {
+    color: var(--ant-color-success, #0ca30c);
+}
+
+/* --- Detail: header --------------------------------------------------------- */
+.rr-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 14px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--app-border);
+}
+
+.rr-head-identity {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.rr-head-name.ant-typography {
+    display: block;
+    font-size: 18px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+
+.rr-head-sub.ant-typography {
+    display: block;
+    margin-top: 2px;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.rr-head-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.rr-head-action {
+    flex: 0 0 auto;
+}
+
+/* --- Detail: suggested next step -------------------------------------------- */
+.rr-next {
+    display: grid;
+    gap: 6px;
+    margin-top: 14px;
+    padding: 12px 14px;
+    background: var(--app-accent-wash);
+    border: 1px solid var(--app-accent-border, var(--app-border));
+    border-radius: 12px;
+}
+
+.rr-next-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--app-accent-strong, var(--app-accent));
+}
+
+.rr-next-text.ant-typography {
+    font-size: 14px;
+    line-height: 1.45;
+}
+
+.rr-next-facts {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    font-size: 12px;
+}
+
+.rr-next-facts > div {
+    display: flex;
+    gap: 6px;
+}
+
+.rr-next-facts dt {
+    flex: 0 0 auto;
+    color: var(--app-text-muted);
+}
+
+.rr-next-facts dt::after {
+    content: ':';
+}
+
+.rr-next-facts dd {
+    margin: 0;
+    color: var(--app-text);
+}
+
+.rr-next-button.ant-btn {
+    justify-self: start;
+    margin-top: 4px;
+    border-radius: 999px;
+}
+
+/* --- Detail: tabs ------------------------------------------------------------ */
+.rr-tabs {
+    margin-top: 14px;
+}
+
+/* --- Detail: flags (reminders) ---------------------------------------------- */
+.rr-reason {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    min-height: 48px;
+    padding: 10px 12px;
+    border-radius: 10px;
+}
+
+.rr-reason-icon {
+    justify-self: center;
+    font-size: 15px;
+}
+
+.rr-reason-text {
+    min-width: 0;
+}
+
+/* --- Detail: department services -------------------------------------------- */
+.rr-pills {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.rr-pills > div {
+    min-width: 0 !important;
+}
+
+.rr-dept {
+    display: grid;
+    gap: 10px;
+    padding: 12px 14px;
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: 12px;
+}
+
+.rr-dept-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.rr-dept-name {
+    min-width: 0;
+}
+
+.rr-dept-delivery {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+}
+
+.rr-dept-next {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 8px 10px;
+    font-size: 13px;
+    color: var(--app-text);
+    background: color-mix(in srgb, #d97706 8%, var(--app-surface));
+    border-radius: 8px;
+}
+
+.rr-dept-next.is-done {
+    background: var(--app-surface-sunken);
+    color: var(--app-text-muted);
+}
+
+.rr-dept-next-label {
+    flex: 0 0 auto;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--app-text-muted);
+}
+
+/* --- Detail: compliance ------------------------------------------------------ */
+.rr-doc-cards {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+}
+
+@media (max-width: 991px) {
+    .rr-pills,
+    .rr-doc-cards {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+/* --- Phones ------------------------------------------------------------------ */
+@media (max-width: 767px) {
+    /* The toolbar sits on the page, not in a card. */
+    .rr-filterbar {
+        padding: 0 !important;
+        background: transparent !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        overflow: visible !important;
+    }
+
+    /* Filters and Analytics share a row; the score guide is a round icon. */
+    .rr-toolbar .ws-toolbar-button {
+        flex: 1 1 0;
+    }
+
+    .rr-toolbar .rr-guide-button.ant-btn {
+        flex: 0 0 40px;
+        width: 40px;
+        padding: 0;
+    }
+
+    .rr-toolbar .rr-guide-label {
+        display: none;
+    }
+
+    /* The list sits straight on the page. */
+    .rr-list {
+        overflow: visible;
+        background: transparent;
+        border: 0;
+        border-radius: 0;
+    }
+
+    .rr-list-sort {
+        padding: 0;
+    }
+
+    .rr-list-rows {
+        padding: 0;
+        overflow: visible;
+    }
+
+    /* The sheet: edge-to-edge sections under the back bar. */
+    .rr-drawer .ant-drawer-body {
+        padding: 0;
+    }
+
+    .rr-detail.is-phone > .rr-head,
+    .rr-detail.is-phone > .rr-next,
+    .rr-detail.is-phone > .rr-tabs,
+    .rr-detail.is-phone > .rr-pane {
+        margin-inline: 16px;
+    }
+
+    .rr-detail.is-phone > .rr-head {
+        padding-top: 18px;
+    }
+
+    .rr-detail.is-phone .rr-head-name.ant-typography {
+        font-size: 20px;
+    }
+
+    .rr-detail.is-phone .rr-head-action {
+        flex: 1 1 100%;
+        height: 44px;
+        border-radius: 12px;
+    }
+
+    .rr-detail.is-phone .rr-next-button.ant-btn {
+        justify-self: stretch;
+        height: 40px;
+    }
+
+    /* Tabs scroll sideways rather than cut their words off. */
+    .rr-detail.is-phone > .rr-tabs > .ant-segmented {
+        display: flex;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+
+    .rr-detail.is-phone > .rr-tabs > .ant-segmented::-webkit-scrollbar {
+        display: none;
+    }
+
+    .rr-detail.is-phone > .rr-tabs .ant-segmented-group {
+        width: max-content;
+        min-width: 100%;
+    }
+
+    .rr-detail.is-phone > .rr-tabs .ant-segmented-item {
+        flex: 1 0 auto;
+    }
+
+    .rr-detail.is-phone > .rr-tabs .ant-segmented-item-label {
+        padding-inline: 8px;
+        font-size: 13px;
+    }
+
+    .rr-detail.is-phone > .rr-pane {
+        padding-bottom: 24px;
+    }
+
+    /* Flags stack: the words on top, the reminder button across the full row. */
+    .rr-reason.has-action {
+        grid-template-columns: 22px minmax(0, 1fr);
+        align-items: start;
+    }
+
+    .rr-reason.has-action .rr-reason-icon {
+        margin-top: 3px;
+    }
+
+    .rr-reason-action {
+        grid-column: 1 / -1;
+    }
+
+    .rr-reason-action .ant-btn {
+        width: 100%;
+        height: 40px;
+    }
+}

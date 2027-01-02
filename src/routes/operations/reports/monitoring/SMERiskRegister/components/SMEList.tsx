@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
-import { Button, Empty, Typography, theme } from 'antd'
+import '../riskRegister.css'
+import { Button, Empty } from 'antd'
 import {
     ArrowDownOutlined,
     ArrowUpOutlined,
@@ -17,13 +18,12 @@ import { SAMPLE_TWIN_ID } from '@/services/digitalTwinService'
 import {
     isOverdueForService,
     RISK_LEVEL_COLORS,
+    RISK_LEVEL_TINTS,
     riskMovement,
     serviceGapText,
     type RiskMovement
 } from '../riskEngine'
 import type { SMERow } from '../types'
-
-const { Text } = Typography
 
 export type ListMode = 'attention' | 'all'
 export type ListSort = 'risk' | 'last_service' | 'coverage' | 'name'
@@ -143,7 +143,6 @@ export default function SMEList({
     isDepartmentScopedView,
     height
 }: Props) {
-    const { token } = theme.useToken()
     const navigate = useNavigate()
     const itemRefs = useRef(new Map<string, HTMLButtonElement>())
 
@@ -163,25 +162,15 @@ export default function SMEList({
     }
 
     return (
-        <div
-            style={{
-                height,
-                display: 'flex',
-                flexDirection: 'column',
-                minWidth: 0,
-                border: `1px solid ${token.colorBorderSecondary}`,
-                borderRadius: 14,
-                background: token.colorBgContainer,
-                overflow: 'hidden'
-            }}
-        >
-            <div style={{ padding: '10px 10px 0' }}>
+        <div className="rr-list" style={{ height }}>
+            <div className="rr-list-sort">
                 <SortSelect value={sort} options={SORT_OPTIONS} onChange={onSortChange} label="Sort SMEs" />
             </div>
 
             <div
                 role="listbox"
                 aria-label="SMEs"
+                className="rr-list-rows ws-rows"
                 onKeyDown={event => {
                     if (event.key === 'ArrowDown') {
                         event.preventDefault()
@@ -192,7 +181,6 @@ export default function SMEList({
                         move(-1)
                     }
                 }}
-                style={{ flex: '1 1 auto', overflowY: 'auto', padding: 6 }}
             >
                 {!rows.length ? (
                     <Empty
@@ -231,48 +219,27 @@ export default function SMEList({
                                 tabIndex={selected || (!selectedKey && row === rows[0]) ? 0 : -1}
                                 onClick={() => onSelect(row)}
                                 aria-label={`${row.smeName}, ${row.riskLevel} risk, score ${row.riskScore}`}
-                                onMouseEnter={event => {
-                                    if (!selected) event.currentTarget.style.background = token.colorFillQuaternary
-                                }}
-                                onMouseLeave={event => {
-                                    if (!selected) event.currentTarget.style.background = 'transparent'
-                                }}
-                                style={{
-                                    width: '100%',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: 10,
-                                    padding: '9px 10px 9px 8px',
-                                    marginBottom: 2,
-                                    border: `1px solid ${selected ? token.colorPrimaryBorder : 'transparent'}`,
-                                    borderLeft: `4px solid ${RISK_LEVEL_COLORS[row.riskLevel]}`,
-                                    borderRadius: 10,
-                                    background: selected ? token.colorPrimaryBg : 'transparent',
-                                    color: 'inherit',
-                                    textAlign: 'left',
-                                    cursor: 'pointer'
-                                }}
+                                className={`ws-row rr-row${selected ? ' is-selected' : ''}`}
                             >
-                                <EntityAvatar name={row.smeName} photo={row.photoUrl} size={34} />
-                                <div style={{ minWidth: 0, flex: '1 1 auto' }}>
-                                    <Text strong ellipsis style={{ display: 'block', fontSize: 13.5 }}>
-                                        {row.smeName}
-                                    </Text>
-                                    <Text
-                                        type="secondary"
-                                        ellipsis
-                                        style={{ display: 'block', fontSize: 12 }}
-                                    >
+                                <EntityAvatar name={row.smeName} photo={row.photoUrl} size={36} />
+                                <div className="ws-row-main">
+                                    <div className="ws-row-name">{row.smeName}</div>
+                                    <div className="ws-row-meta">
                                         {getAttentionSummary(row, isDepartmentScopedView)}
-                                    </Text>
-                                </div>
-                                <div style={{ flex: '0 0 auto', textAlign: 'right' }}>
-                                    <Text strong style={{ fontSize: 15 }}>
-                                        {row.riskScore}
-                                    </Text>
-                                    <div style={{ fontSize: 11, lineHeight: 1.2 }}>
-                                        <MovementMark movement={movement} />
                                     </div>
+                                </div>
+                                <div className="rr-row-side">
+                                    <span
+                                        className="rr-score"
+                                        title={`${row.riskLevel} risk`}
+                                        style={{
+                                            color: RISK_LEVEL_COLORS[row.riskLevel],
+                                            background: RISK_LEVEL_TINTS[row.riskLevel]
+                                        }}
+                                    >
+                                        {row.riskScore}
+                                    </span>
+                                    <MovementMark movement={movement} />
                                 </div>
                             </button>
                         )
@@ -283,26 +250,28 @@ export default function SMEList({
     )
 }
 
+/** How the risk moved in the last 7 days: up a level ("was High"), or by 5+ points. */
 function MovementMark({ movement }: { movement: RiskMovement }) {
+    const week = 'in the last 7 days'
     if (movement.kind === 'escalated') {
         return (
-            <Text type="danger" style={{ fontSize: 11 }}>
-                <ArrowUpOutlined /> {movement.previousLevel ? `from ${movement.previousLevel}` : 'new'}
-            </Text>
+            <span className="rr-move is-up" title={`Moved up from ${movement.previousLevel ?? 'a lower level'} ${week}`}>
+                <ArrowUpOutlined /> {movement.previousLevel ? `was ${movement.previousLevel}` : 'new'}
+            </span>
         )
     }
     if (movement.kind === 'up') {
         return (
-            <Text type="danger" style={{ fontSize: 11 }}>
-                <ArrowUpOutlined /> {movement.delta}
-            </Text>
+            <span className="rr-move is-up" title={`Score up ${movement.delta} points ${week}`}>
+                <ArrowUpOutlined /> {movement.delta} pts
+            </span>
         )
     }
     if (movement.kind === 'down') {
         return (
-            <Text type="success" style={{ fontSize: 11 }}>
-                <ArrowDownOutlined /> {-movement.delta}
-            </Text>
+            <span className="rr-move is-down" title={`Score down ${-movement.delta} points ${week}`}>
+                <ArrowDownOutlined /> {-movement.delta} pts
+            </span>
         )
     }
     return null
