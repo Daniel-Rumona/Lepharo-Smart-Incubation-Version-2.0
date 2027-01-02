@@ -157,8 +157,11 @@ const countConfirmedSmmeTotal = (plan: any, confirmDeptIds: string[]) => {
     return confirmDeptIds.filter(id => isSmmeConfirmedValue(byId[id])).length
 }
 
-/** Departments that sit outside the Developmental Plan confirmation chain. */
-const SKIP_ROLES: DepartmentRoleKey[] = ['monitoring', 'inhouseFinance', 'rom', 'hr']
+/** Departments that sit outside the Developmental Plan confirmation chain. ROM is in it: it builds its own part. */
+const SKIP_ROLES: DepartmentRoleKey[] = ['monitoring', 'inhouseFinance', 'hr']
+
+type RomView = 'mine' | 'all'
+const ROM_VIEW_KEY = 'dp.romView'
 
 async function fetchApplicationRows(programId: string) {
     const qRef = query(
@@ -193,6 +196,8 @@ export type DpRow = {
     smmeStatus: 'Locked' | 'Pending' | 'Confirmed'
     isFinalisedForMe: boolean
     isFinalisedOverall: boolean
+    /** Every department built its part and the SME accepted it: waiting on ROM. */
+    readyForSignOff?: boolean
 
     submittedDeptCount: number
     requiredDeptCount: number | null
@@ -320,7 +325,28 @@ const DiagnosticPlanConfirmations: React.FC = () => {
 
     const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
-    const isROM = userDepartmentRole === 'rom'
+    // ROM builds its own part of each plan like any department (My department)
+    // and oversees and signs off the whole plan (Whole plan). isROM means the
+    // whole-plan view; in My department ROM works like every other department.
+    const isROMDept = userDepartmentRole === 'rom'
+    const [romView, setRomViewState] = useState<RomView>(() => {
+        try {
+            return localStorage.getItem(ROM_VIEW_KEY) === 'mine' ? 'mine' : 'all'
+        } catch {
+            return 'all'
+        }
+    })
+    const setRomView = (view: RomView) => {
+        setRomViewState(view)
+        setStatusFilter('')
+        setListPage(1)
+        try {
+            localStorage.setItem(ROM_VIEW_KEY, view)
+        } catch {
+            /* private mode: the choice lasts for this visit */
+        }
+    }
+    const isROM = isROMDept && romView === 'all'
 
     const roleRaw = String(
         (user as any)?.role ||
@@ -1170,9 +1196,13 @@ const DiagnosticPlanConfirmations: React.FC = () => {
                     deptStatus === 'Confirmed' &&
                     smmeStatus === 'Confirmed'
 
-                // ROM's Finalise (finalConfirmation) settles the plan, as the plan view shows it.
-                const isFinalisedOverall =
-                    final || (deptAllConfirmed && smmeAllConfirmed)
+                // Only ROM's sign-off (finalConfirmation) settles the plan. Once every
+                // department has built its part and the SME has accepted it all, the
+                // plan waits for that sign-off.
+                const isFinalisedOverall = final
+                const readyForSignOff =
+                    !final && deptAllConfirmed &&
+                    (plan?.incubateeConfirmation === true || smmeAllConfirmed)
 
                 let deptInterventionsCount = 0
                 let deptHasInterventions = false
@@ -1249,6 +1279,7 @@ const DiagnosticPlanConfirmations: React.FC = () => {
                     smmeStatus,
                     isFinalisedForMe,
                     isFinalisedOverall,
+                    readyForSignOff,
                     submittedDeptCount,
                     requiredDeptCount: effectiveTotal,
                     submittedSmmeCount,
@@ -1568,9 +1599,9 @@ const DiagnosticPlanConfirmations: React.FC = () => {
      * - a parent department: watch its child departments for hold-ups.
      */
     const stageOf = useCallback(
-        (r: DpRow): 'build' | 'departments' | 'sme' | 'done' => {
+        (r: DpRow): 'build' | 'departments' | 'sme' | 'signoff' | 'done' => {
             if (isParentDeptUser) return (r.childDeptStatuses || []).length > 0 && (r.holdUpDepts || []).length === 0 ? 'done' : 'departments'
-            if (isROM) return r.isFinalisedOverall ? 'done' : r.overallDeptStatus === 'Confirmed' ? 'sme' : 'departments'
+            if (isROM) return r.isFinalisedOverall ? 'done' : r.readyForSignOff ? 'signoff' : r.overallDeptStatus === 'Confirmed' ? 'sme' : 'departments'
             if (r.devPlanUnlocked || r.deptStatus === 'Pending') return 'build'
             return r.isFinalisedForMe ? 'done' : 'sme'
         },
@@ -1587,9 +1618,10 @@ const DiagnosticPlanConfirmations: React.FC = () => {
                 ]
                 : isROM
                     ? [
+                        { value: 'signoff', label: 'Ready for sign-off', short: 'Ready', tone: 'accent' },
                         { value: 'departments', label: 'Waiting on departments', short: 'Depts', tone: 'warning' },
                         { value: 'sme', label: 'Waiting on SME', short: 'SME', tone: 'info' },
-                        { value: 'done', label: 'Finalised', short: 'Done', tone: 'success' },
+                        { value: 'done', label: 'Signed off', short: 'Done', tone: 'success' },
                         { value: 'all', label: 'All', tone: 'neutral' }
                     ]
                     : [
@@ -1783,7 +1815,8 @@ const DiagnosticPlanConfirmations: React.FC = () => {
         build: { tone: 'warning', label: 'Needs your plan' },
         departments: { tone: 'warning', label: isParentDeptUser ? 'Hold-up' : 'Departments pending' },
         sme: { tone: 'info', label: 'Waiting on SME' },
-        done: { tone: 'success', label: isROM ? 'Finalised' : 'Done' }
+        signoff: { tone: 'accent', label: 'Ready for sign-off' },
+        done: { tone: 'success', label: isROM ? 'Signed off' : 'Done' }
     }
 
     /** One line of context per row, in the words of the row's stage. */
@@ -1852,10 +1885,11 @@ const DiagnosticPlanConfirmations: React.FC = () => {
                 {(r.hasAnyPlan || isROM || isParentDeptUser) && (
                     <Button
                         data-guide="dp-view-plan-action"
+                        type={isROM && stage === 'signoff' ? 'primary' : 'default'}
                         size={isMobile ? 'middle' : 'small'}
-                            onClick={() => openConfirmedModal(r.participantId)}
+                        onClick={() => openConfirmedModal(r.participantId)}
                     >
-                        View
+                        {isROM && stage === 'signoff' ? 'Review and sign off' : 'View'}
                     </Button>
                 )}
             </Space>
@@ -1874,6 +1908,20 @@ const DiagnosticPlanConfirmations: React.FC = () => {
                 />
             </Helmet>
 
+            {isROMDept && (
+                <Segmented
+                    className="dp-view-switch"
+                    block
+                    value={romView}
+                    onChange={value => setRomView(value as RomView)}
+                    aria-label="Show"
+                    options={[
+                        { value: 'mine', label: 'My department' },
+                        { value: 'all', label: 'Whole plan' }
+                    ]}
+                />
+            )}
+
             {/* KPIs (the stage counts are on the status strip); phones show the
                 first two, as on every page. */}
             <div style={{ marginBottom: 12 }}>
@@ -1889,9 +1937,20 @@ const DiagnosticPlanConfirmations: React.FC = () => {
                         const smeNeeded = sum(r => r.requiredSmmeCount)
                         const finalised = rows.filter(r => r.isFinalisedOverall).length
                         const changes = rows.filter(r => r.devPlanChangeRequested).length
+                        if (isROMDept && !isROM) {
+                            // ROM's own part, as any department sees its own.
+                            const built = rows.filter(r => r.deptStatus === 'Confirmed').length
+                            const signed = rows.filter(r => r.deptStatus === 'Confirmed' && r.smmeStatus === 'Confirmed').length
+                            return [
+                                { key: 'built', title: 'Your part built', mobileTitle: 'Part built', value: pct(built, rows.length), subtitle: `${built} of ${rows.length} SMEs`, icon: <TeamOutlined />, tone: 'info', important: true, loading: listLoading },
+                                { key: 'signed', title: 'SME signed your part', mobileTitle: 'SME signed', value: pct(signed, built), subtitle: `${signed} of ${built} built parts`, icon: <CheckCircleOutlined />, tone: 'success', important: true, loading: listLoading },
+                                { key: 'final', title: 'Plans signed off', value: pct(finalised, rows.length), subtitle: `${finalised} of ${rows.length} SMEs, signed off by ROM`, icon: <FileTextOutlined />, tone: 'accent', loading: listLoading },
+                                { key: 'changes', title: 'Change requests open', value: changes, subtitle: 'Plans reopened for edits', icon: <ClockCircleOutlined />, tone: changes ? 'warning' : 'neutral', loading: listLoading }
+                            ] as DashboardMetric[]
+                        }
                         return [
                             { key: 'depts', title: 'Departments confirmed', mobileTitle: 'Depts confirmed', value: pct(deptIn, deptNeeded), subtitle: `${deptIn} of ${deptNeeded} department plans`, icon: <TeamOutlined />, tone: 'info', important: true, loading: listLoading },
-                            { key: 'final', title: 'Plans finalised', mobileTitle: 'Finalised', value: pct(finalised, rows.length), subtitle: `${finalised} of ${rows.length} SMEs`, icon: <CheckCircleOutlined />, tone: 'success', important: true, loading: listLoading },
+                            { key: 'final', title: 'Plans signed off', mobileTitle: 'Signed off', value: pct(finalised, rows.length), subtitle: `${finalised} of ${rows.length} SMEs, signed off by ROM`, icon: <CheckCircleOutlined />, tone: 'success', important: true, loading: listLoading },
                             { key: 'sme', title: 'SME sign-off', value: pct(smeIn, smeNeeded), subtitle: 'Department plans the SME confirmed', icon: <FileTextOutlined />, tone: 'accent', loading: listLoading },
                             { key: 'changes', title: 'Change requests open', value: changes, subtitle: 'Plans reopened for edits', icon: <ClockCircleOutlined />, tone: changes ? 'warning' : 'neutral', loading: listLoading }
                         ] as DashboardMetric[]
@@ -2068,6 +2127,7 @@ const DiagnosticPlanConfirmations: React.FC = () => {
                     confirmedModalPid!
                 }
                 department={userDepartment}
+                viewAs={isROMDept && !isROM ? 'department' : 'overview'}
                 onClose={closeConfirmedModal}
             />
 

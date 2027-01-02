@@ -167,9 +167,10 @@ export const isCompulsoryOnlyDept = (plan: any, dept: DevPlanDept, catalog: any[
 }
 
 /**
- * Finalizes the plan once the SME has confirmed every department that needs
- * sign-off. Compulsory-only departments have nothing to confirm, so they never
- * hold finalization back. Pass the catalogs the caller already has; any other
+ * Records the SME's acceptance once they have confirmed every department that
+ * needs sign-off. Compulsory-only departments have nothing to confirm, so they
+ * never hold it back. This no longer finalises the plan: once everyone is done,
+ * ROM reviews the whole plan and signs it off (finalConfirmation). Pass the catalogs the caller already has; any other
  * department's catalog is read only if its sign-off is still outstanding.
  */
 export const finalizeIfAllSmeConfirmed = async ({
@@ -188,7 +189,7 @@ export const finalizeIfAllSmeConfirmed = async ({
     const planRef = doc(db, 'diagnosticPlans', planId)
     const snap = await getDoc(planRef)
     const data = snap.exists() ? (snap.data() as any) : {}
-    if (data?.finalConfirmation) return
+    if (data?.finalConfirmation || data?.incubateeConfirmation) return
 
     const conf: Record<string, SmeDeptConfirm> = data?.incubateeDepartmentConfirmationsByDeptId || {}
 
@@ -203,17 +204,15 @@ export const finalizeIfAllSmeConfirmed = async ({
         if (!isCompulsoryOnlyDept(data, dept, catalog)) return
     }
 
-    // Finalization records the SME's agreement, so at least one department
-    // must actually have been confirmed by them.
+    // This records the SME's agreement, so at least one department must
+    // actually have been confirmed by them.
     if (anyConfirmed) {
         onFinalizing?.(true)
         try {
             await updateDoc(planRef, {
                 incubateeConfirmation: true,
                 incubateeConfirmationAt: serverTimestamp(),
-                finalConfirmation: true,
-                finalConfirmationAt: serverTimestamp(),
-                finalConfirmationMode: 'incubatee_confirmed_all_departments_by_id'
+                incubateeConfirmationMode: 'incubatee_confirmed_all_departments_by_id'
             })
         } finally {
             onFinalizing?.(false)

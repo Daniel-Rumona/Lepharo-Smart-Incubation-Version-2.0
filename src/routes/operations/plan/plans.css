@@ -101,6 +101,18 @@
         min-width: 0;
     }
 
+    /* Five tabs (ROM's whole plan): share the width by content, not equally. */
+    .dp-filter-bar .mv-status-strip.ant-segmented.ant-segmented-block .ant-segmented-item:first-child:nth-last-child(5),
+    .dp-filter-bar .mv-status-strip.ant-segmented.ant-segmented-block .ant-segmented-item:first-child:nth-last-child(5) ~ .ant-segmented-item {
+        flex: 1 1 auto;
+    }
+
+    .dp-filter-bar .mv-status-strip .ant-segmented-item:first-child:nth-last-child(5) .ant-segmented-item-label,
+    .dp-filter-bar .mv-status-strip .ant-segmented-item:first-child:nth-last-child(5) ~ .ant-segmented-item .ant-segmented-item-label {
+        padding-inline: 2px;
+        font-size: 13px;
+    }
+
     .dp-filter-bar .mv-status-strip .ant-segmented-item-label {
         padding-inline: 4px;
     }
@@ -323,4 +335,58 @@
 .dp-dept-item-title {
     line-height: 1.35;
     color: var(--app-text);
+}
+
+/* ROM's sign-off, where the plan's action sits (beside the tabs on desktop). */
+.dp-signoff {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    max-width: 280px;
+    text-align: end;
+}
+
+.dp-signoff.is-done {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+}
+
+@media (max-width: 767px) {
+    .dp-signoff {
+        align-items: stretch;
+        max-width: none;
+        text-align: start;
+    }
+
+    .dp-signoff .ant-btn {
+        width: 100%;
+        height: 40px;
+    }
+
+    .dp-signoff.is-done {
+        justify-content: flex-start;
+    }
+}
+
+/* ROM: My department / Whole plan. */
+.dp-view-switch.ant-segmented {
+    width: 100%;
+    max-width: 420px;
+    margin-bottom: 12px;
+    padding: 3px;
+}
+
+.dp-view-switch .ant-segmented-item-label {
+    min-height: 34px;
+    line-height: 34px;
+    font-weight: 500;
+}
+
+@media (max-width: 767px) {
+    .dp-view-switch.ant-segmented {
+        max-width: none;
+    }
 }

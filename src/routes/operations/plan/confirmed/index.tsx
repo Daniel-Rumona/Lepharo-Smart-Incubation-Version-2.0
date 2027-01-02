@@ -49,6 +49,7 @@ import ResponsiveTable from './ResponsiveTable'
 import '../plans.css'
 import { roundBtn } from '@/components/shared/StyledButton'
 import {
+    CheckOutlined,
     DownOutlined,
     EditOutlined,
     LockOutlined,
@@ -87,6 +88,11 @@ export interface ConfirmedInterventionsModalProps {
     open: boolean
     participantId: string
     department: string
+    /**
+     * ROM opens a plan either for its own part (department: like any other
+     * department head) or to oversee and sign off the whole plan (overview).
+     */
+    viewAs?: 'department' | 'overview'
     onClose: () => void
 }
 
@@ -250,6 +256,7 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
     open,
     participantId,
     department,
+    viewAs = 'overview',
     onClose
 }) => {
     const { user } = useFullIdentity()
@@ -266,7 +273,7 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
     ).trim()
 
     const { hasRole } = useDepartmentRoles()
-    const isROM = hasRole(user?.departmentId, 'rom')
+    const isROM = hasRole(user?.departmentId, 'rom') && viewAs !== 'department'
 
 
     type SectionKey = 'plan' | 'delivery' | 'signatures'
@@ -988,7 +995,7 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
             ? myChildDeptIds.filter(id => id && id !== myDeptId)
             : deptDocs
                 .map(d => d.id)
-                .filter(id => !(['rom', 'monitoring', 'inhouseFinance', 'hr'] as const).some(role => hasRole(id, role)))
+                .filter(id => !(['monitoring', 'inhouseFinance', 'hr'] as const).some(role => hasRole(id, role)))
         return ids.map(deptId => ({
             deptId,
             deptName: deptIdToName[deptId] || '—',
@@ -1097,19 +1104,40 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
         return cols
     }, [isParentDeptUser])
 
-    const canShowFinalise =
-        isROM && !isFinalised && totalDepartments > 0 && submittedDeptNames.length >= totalDepartments
+    // ROM signs the plan off once everyone is happy with their part: every
+    // department has built its part and the SME has accepted every part that
+    // needs their signature (recorded as incubateeConfirmation).
+    const smeSignedAll = useMemo(() => {
+        if (latestPlanData?.incubateeConfirmation === true) return true
+        const { byId } = getSmmeConfirmMaps(latestPlanData)
+        return deptDocs.length > 0 && deptDocs.every(d => isConfirmed(byId[d.id]))
+    }, [latestPlanData, deptDocs])
+    const everyoneDone =
+        totalDepartments > 0 &&
+        submittedDeptNames.length >= totalDepartments &&
+        smeSignedAll
+    const canShowFinalise = isROM && !isFinalised && everyoneDone
+    const [signingOff, setSigningOff] = useState(false)
 
     const handleFinalisePlan = async () => {
         try {
             if (!latestPlanRef) return
-            if (!isROM) return message.error('Only ROM can finalise the Developmental Plan.')
+            if (!isROM) return message.error('Only ROM can sign off the Developmental Plan.')
+            if (!everyoneDone) return message.error('Every department and the SME must sign their parts first.')
+            setSigningOff(true)
 
             const programId = String(latestPlanData?.programId || activeProgramId || '')
 
-            await updateDoc(latestPlanRef, { finalConfirmation: true })
+            await updateDoc(latestPlanRef, {
+                finalConfirmation: true,
+                finalConfirmationAt: new Date(),
+                finalConfirmationMode: 'rom_signoff',
+                romSignedOffAt: new Date(),
+                romSignedOffBy: String((user as any)?.uid || (user as any)?.id || ''),
+                romSignedOffByName: String((user as any)?.name || (user as any)?.email || '')
+            })
             setIsFinalised(true)
-            message.success('Developmental Plan finalised')
+            message.success('Plan signed off')
 
             // One report per participant per programme, so a second programme doesn't overwrite the first.
             const fileRef = doc(db, 'diagnosticPlanReports', programId ? `${participantId}_${programId}` : participantId)
@@ -1173,9 +1201,40 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
             }
         } catch (err) {
             console.error(err)
-            message.error('Failed to finalise the plan')
+            message.error('Could not sign off the plan')
+        } finally {
+            setSigningOff(false)
         }
     }
+
+    // ROM's sign-off: where the plan's action goes for ROM, on every tab.
+    const signedOffBy = String(latestPlanData?.romSignedOffByName || '')
+    const signedOffAt = toDateSafe(latestPlanData?.romSignedOffAt || latestPlanData?.finalConfirmationAt)
+    const romSignOff = !isROM ? null : isFinalised ? (
+        <div className="dp-signoff is-done">
+            <StatusPill tone="success">Signed off</StatusPill>
+            <span className="dp-dept-meta">
+                {[signedOffBy && `by ${signedOffBy}`, signedOffAt && signedOffAt.toLocaleDateString()].filter(Boolean).join(' · ')}
+            </span>
+        </div>
+    ) : (
+        <div className="dp-signoff">
+            <Popconfirm
+                title="Sign off this plan?"
+                description="Every department and the SME have signed their parts. This closes the plan."
+                okText="Sign off"
+                disabled={!canShowFinalise}
+                onConfirm={handleFinalisePlan}
+            >
+                <Button type="primary" icon={<CheckOutlined />} disabled={!canShowFinalise} loading={signingOff}>
+                    Sign off plan
+                </Button>
+            </Popconfirm>
+            {!canShowFinalise ? (
+                <span className="dp-dept-meta">Available once every department and the SME have signed their parts.</span>
+            ) : null}
+        </div>
+    )
 
     const body = (
             <div className="dp-plan-body" style={isMobile ? undefined : { minHeight: 520 }}>
@@ -1259,6 +1318,8 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
                                 }
                             ]}
                         />
+
+                        {romSignOff}
 
                         {!isParentDeptUser && isHOD && !isROM && (
                             <Button
@@ -1652,23 +1713,6 @@ const ConfirmedInterventionsModal: React.FC<ConfirmedInterventionsModalProps> = 
                                     </>
                                 )}
 
-                                {isROM && (
-                                    <div style={{ marginTop: 12 }}>
-                                        <Button
-                                            type="primary"
-                                            style={roundBtn}
-                                            disabled={!canShowFinalise}
-                                            onClick={handleFinalisePlan}
-                                        >
-                                            Finalise Developmental Plan
-                                        </Button>
-                                        {!canShowFinalise && !isFinalised && (
-                                            <Text type="secondary" style={{ marginLeft: 10 }}>
-                                                Available once all departments have confirmed.
-                                            </Text>
-                                        )}
-                                    </div>
-                                )}
                             </Card>
                         </>
                     )}

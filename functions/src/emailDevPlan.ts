@@ -136,7 +136,8 @@ export const remindSmmeDpConfirmation = onRequest(
   }
 );
 
-const SKIP_DEPT_ROLES: DepartmentRoleKey[] = ['monitoring', 'inhouseFinance', 'rom', 'hr', 'stakeholder'];
+// ROM builds its own part of the plan (and signs the whole plan off), so it is included.
+const SKIP_DEPT_ROLES: DepartmentRoleKey[] = ['monitoring', 'inhouseFinance', 'hr', 'stakeholder'];
 
 interface DepartmentInfo {
   id: string;

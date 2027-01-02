@@ -342,7 +342,7 @@ const RoadmapFlow: React.FC = () => {
     // through the same service call a last confirmation would make.
     const finalizeAttemptedFor = useRef<string | null>(null)
     useEffect(() => {
-        if (!latestPlanId || finalized || loadingDeptInterventions) return
+        if (!latestPlanId || finalized || planData?.incubateeConfirmation || loadingDeptInterventions) return
         if (finalizeAttemptedFor.current === latestPlanId) return
         if (!departments.length || departments.some(d => !(d.id in deptInterventionsMap))) return
         const nothingLeft = planDepts.every(d => d.status === 'confirmed' || d.status === 'no-signoff')
@@ -355,7 +355,7 @@ const RoadmapFlow: React.FC = () => {
             catalogByDeptId: deptInterventionsMap,
             onFinalizing: setFinalizing
         }).catch(error => console.warn('Could not finalize the development plan:', error))
-    }, [latestPlanId, finalized, loadingDeptInterventions, departments, deptInterventionsMap, planDepts])
+    }, [latestPlanId, finalized, planData?.incubateeConfirmation, loadingDeptInterventions, departments, deptInterventionsMap, planDepts])
 
     return (
         <div className='dp-page'>
@@ -366,7 +366,7 @@ const RoadmapFlow: React.FC = () => {
                 </Title>
                 <Text type='secondary'>
                     Each department sets out what it will deliver for your business. Review each one and confirm it.
-                    Your plan is finalized once every department is confirmed.
+                    Once you have confirmed every department, ROM signs off your plan.
                 </Text>
             </header>
 

@@ -68,7 +68,8 @@ const PlanReview: React.FC = () => {
     const allConfirmed = !waiting.plans.length && !confirmingId && !finalizing
     // Confirming every department shown here only completes the plan when no
     // other department is still preparing its part; the plan says which.
-    const planFinalised = !!waiting.plan?.finalConfirmation
+    // Complete once the SME has accepted every part (ROM then signs it off).
+    const planFinalised = !!(waiting.plan?.finalConfirmation || waiting.plan?.incubateeConfirmation)
     const confirmedNames = stepDepts.map(d => d.name)
     const confirmedLabel = confirmedNames.length === 1
         ? confirmedNames[0]
@@ -125,7 +126,7 @@ const PlanReview: React.FC = () => {
                     <p className='pr-lead'>
                         {allConfirmed
                             ? planFinalised
-                                ? 'Every department has its part confirmed. They can now start delivering what they planned with you.'
+                                ? 'Every department has its part confirmed and can start delivering what it planned with you. ROM will now sign off your plan.'
                                 : `${confirmedLabel} can now start delivering what ${confirmedNames.length === 1 ? 'it' : 'they'} planned with you. Other departments may still be preparing their part of your plan; you will be asked to confirm each one when it is ready.`
                             : stepDepts.length === 1
                                 ? 'A department has added items to your development plan. Review them and confirm.'
