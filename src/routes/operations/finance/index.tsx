@@ -68,7 +68,8 @@ import {
     usePageGuides,
     type PageGuideRegistration,
 } from "@/components/guide-me";
-import { Chart as HighchartsChart } from "@highcharts/react";
+import Highcharts from "highcharts";
+import HighchartsReact from "highcharts-react-official";
 
 const { Text } = Typography;
 const { RangePicker } = DatePicker;
@@ -1022,6 +1023,7 @@ const TrendsPanel = ({
             chart: {
                 type: isRevenue ? "spline" : "column",
                 height: 300,
+                backgroundColor: "transparent",
                 spacingTop: 28,
                 spacingRight: 20,
                 spacingBottom: 12,
@@ -1378,7 +1380,9 @@ const TrendsPanel = ({
                                         },
                                     }}
                                 >
-                                    <HighchartsChart
+                                    {/* The app's Highcharts instance, so the light/dark chart theme applies. */}
+                                    <HighchartsReact
+                                        highcharts={Highcharts}
                                         options={chartOptions as any}
                                         containerProps={{
                                             style: {

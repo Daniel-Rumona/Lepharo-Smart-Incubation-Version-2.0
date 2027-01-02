@@ -309,7 +309,9 @@ function FinanceOverview<T extends FinanceClientLike>({
                                 </Text>
                             </div>
                             <Segmented
-                                size="small"
+                                size={isPhone ? "middle" : "small"}
+                                block={isPhone}
+                                style={isPhone ? { flex: "1 1 100%" } : undefined}
                                 value={trendView}
                                 onChange={(value) => setTrendView(value as "revenue" | "profit")}
                                 options={[
