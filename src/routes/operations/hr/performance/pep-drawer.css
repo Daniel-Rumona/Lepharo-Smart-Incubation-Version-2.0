@@ -1,0 +1,75 @@
+/* Enhancement plan drawer, and the stacked editing rows it shares with the
+   compact and review drawers. */
+
+/* Sections sit straight on the drawer, divided by a line, not boxed. */
+.pep-body {
+    display: flex;
+    flex-direction: column;
+}
+
+.pep-section {
+    padding: 18px 0;
+    border-top: 1px solid var(--app-border);
+}
+
+.pep-section.is-first {
+    padding-top: 4px;
+    border-top: 0;
+}
+
+.pep-section-title {
+    margin: 0 0 12px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--app-text);
+}
+
+.pep-plan-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 12px;
+}
+
+.pep-title {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.pep-title-name.ant-typography {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* Phones: the sheet's title reads left-aligned under the grab handle. */
+.pep-drawer.is-phone .ant-drawer-title {
+    min-width: 0;
+    text-align: start;
+}
+
+/* --- Stacked editing rows (phones) ------------------------------------------- */
+.editable-rows {
+    display: flex;
+    flex-direction: column;
+}
+
+.editable-row {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 0;
+    border-top: 1px solid var(--app-border);
+}
+
+.editable-row:first-child {
+    padding-top: 0;
+    border-top: 0;
+}
+
+.editable-row-actions {
+    display: flex;
+    justify-content: flex-end;
+}
